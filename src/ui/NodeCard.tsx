@@ -2,7 +2,7 @@ import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { REGISTRY } from '../model/registry';
 import { nameOf, remove, shownParams } from './actions';
 import { Icon } from './icons';
-import { registerThumb, registerValue } from './preview';
+import { registerThumb, registerTrace, registerValue } from './preview';
 import { useApp } from './store';
 import { Tip } from './Tip';
 
@@ -29,9 +29,10 @@ export function NodeCard({ id }: NodeProps) {
             style={{ top: 1 + (THUMB_H * (i + 1)) / (node.inputs.length + 1) }} />
         ))}
         {out}
-      </> : (
+      </> : <>
         <div className="name">{name}<span className="value" ref={(el) => registerValue(id, el)} />{out}</div>
-      )}
+        <canvas className="trace" ref={(c) => registerTrace(id, c)} width={264} height={48} />
+      </>}
       {shownParams(node).map((d) => {
         const from = node.params[d.name].from;
         const kind = from === null ? '' : ` from-${REGISTRY[project.nodes[from].type].family}`;

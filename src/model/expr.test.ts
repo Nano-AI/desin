@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
-import { compile } from './expr';
+import { compile, NAMES, WORDS } from './expr';
 
 const run = (code: string, vars = {}) => {
   const c = compile(code);
   if (!c.ok) throw new Error(c.error);
-  return c.run({ a: 0, b: 0, c: 0, d: 0, t: 0, beat: 0, progress: 0, bpm: 120, kick: 0, snare: 0, hat: 0, ...vars });
+  return c.run({ a: 0, b: 0, c: 0, d: 0, t: 0, beat: 0, bar: 0, progress: 0, length: 10, bpm: 120, kick: 0, snare: 0, hat: 0, ...vars });
 };
 
 test('arithmetic, precedence and functions', () => {
@@ -46,4 +46,71 @@ test('a deep formula is refused or run, never a crash', () => {
   const neg = '-'.repeat(1999) + '1';
   const c = compile(neg);
   expect(c.ok && c.run({})).toBe(-1);
+});
+
+test('if picks a branch and runs only that one', () => {
+  expect(run('if(1, 2, 3)')).toBe(2); expect(run('if(0, 2, 3)')).toBe(3); expect(run('if(0, 1/0, 5)')).toBe(5);
+  expect(run('if(t > 1, a, b)', { t: 2, a: 7, b: 8 })).toBe(7);
+  for (const bad of ['if(1, 2)', 'if(1, 2, 3, 4)', 'if()']) expect(compile(bad), bad).toMatchObject({ ok: false, error: 'wrong count' });
+});
+test('and, or and not are the signs in words, never names', () => {
+  expect(run('1 and 0')).toBe(0); expect(run('1 or 0')).toBe(1); expect(run('not 0')).toBe(1);
+  expect(run('1 and 1')).toBe(1); expect(run('not 1 or 0')).toBe(run('!1 || 0'));
+  for (const bad of ['and', 'or', 'not', 'and + 1', 'and(1)', 'not(1, 2)', '1 and', 'if'])
+    expect(compile(bad), bad).toMatchObject({ ok: false, error: expect.any(String) });
+});
+test('maths, waves and noise', () => {
+  expect(run('remap(5, 0, 10, 0, 1)')).toBe(0.5); expect(run('remap(5, 2, 2, 7, 9)')).toBe(7); expect(run('remap(20, 0, 10, 0, 1)')).toBe(2);
+  expect(run('tan(0) + round(2.5) + ceil(0.2) + sign(-3) + exp(0)')).toBe(0 + 3 + 1 - 1 + 1);
+  expect(run('log(0)')).toBe(0); expect(run('log(-1)')).toBe(0); expect(run('log(exp(2))')).toBeCloseTo(2);
+  expect(run('saw(0.25)')).toBe(0.25); expect(run('saw(1.25)')).toBe(0.25);
+  expect(run('tri(0.5)')).toBe(1); expect(run('tri(1)')).toBe(0); expect(run('tri(0.25)')).toBe(0.5);
+  expect(run('square(0.25)')).toBe(1); expect(run('square(0.75)')).toBe(0);
+  expect(run('pulse(0.1, 0.2)')).toBe(1); expect(run('pulse(0.3, 0.2)')).toBe(0);
+  expect(run('noise(3)')).toBe(run('random(3)'));
+  const n = run('noise(3.5)');
+  expect(n).toBeGreaterThanOrEqual(0); expect(n).toBeLessThanOrEqual(1);
+  expect(Math.abs(n - (run('random(3)') + run('random(4)')) / 2)).toBeLessThan(0.5);
+  expect(Math.abs(run('noise(3.999)') - run('noise(4)'))).toBeLessThan(0.01);   // smooth across a whole number
+  expect(run('tau')).toBe(2 * run('pi'));
+});
+test('every ease goes from 0 at 0 to 1 at 1', () => {
+  for (const f of ['easeIn', 'easeOut', 'easeInOut', 'bounce', 'elastic']) {
+    expect(run(`${f}(0)`), f).toBeCloseTo(0, 10); expect(run(`${f}(1)`), f).toBeCloseTo(1, 10);
+    expect(run(`${f}(-5)`), f).toBeCloseTo(0, 10); expect(run(`${f}(5)`), f).toBeCloseTo(1, 10);   // x is held to 0..1
+  }
+  expect(run('easeInOut(0.5)')).toBe(0.5); expect(run('easeIn(0.5)')).toBe(0.125); expect(run('easeOut(0.5)')).toBe(0.875);
+});
+test('five arguments are counted like any other', () => {
+  expect(compile('remap(1, 2)')).toMatchObject({ ok: false, error: 'wrong count' });
+  expect(compile('remap(1, 2, 3, 4, 5, 6)')).toMatchObject({ ok: false, error: 'wrong count' });
+  expect(compile('sin()')).toMatchObject({ ok: false, error: 'wrong count' });
+});
+test('bar and length are read like t, and no word of the language is taken for an input', () => {
+  expect(run('bar * 4 + length', { bar: 2, length: 30 })).toBe(38);
+  const c = compile('a and not b or if(c, bar, length) + tau');
+  expect(c.ok && [...c.uses].sort()).toEqual(['a', 'b', 'bar', 'c', 'length']);
+});
+test('the word list holds every name the language knows, and each word works', () => {
+  const words = WORDS.map((w) => w.word);
+  for (const name of NAMES) expect(words, name).toContain(name);
+  expect(new Set(words).size).toBe(words.length);
+  for (const s of ['>', '<', '>=', '<=', '==', '!=']) expect(WORDS.find((w) => w.word === s)?.group, s).toBe('logic');
+  const at = (group: string) => WORDS.filter((w) => w.group === group).map((w) => w.word);
+  expect(at('inputs')).toEqual(['a', 'b', 'c', 'd', 't', 'progress', 'length']);
+  expect(at('music')).toEqual(['beat', 'bar', 'bpm', 'kick', 'snare', 'hat']);
+  expect(at('logic').slice(0, 4)).toEqual(['if', 'and', 'or', 'not']);
+  expect(at('waves')).toEqual(['sin', 'cos', 'tan', 'saw', 'tri', 'square', 'pulse', 'noise', 'random']);
+  expect(at('ease')).toEqual(['easeIn', 'easeOut', 'easeInOut', 'bounce', 'elastic', 'smoothstep']);
+  expect(at('maths')).toContain('pi'); expect(at('maths')).toContain('tau'); expect(at('maths')).toContain('remap');
+  const insert = (word: string) => WORDS.find((w) => w.word === word)?.insert;
+  expect([insert('if'), insert('sin'), insert('kick'), insert('and'), insert('remap')]).toEqual(['if(, , )', 'sin()', 'kick', 'and', 'remap(, , , , )']);
+  for (const { word, insert } of WORDS) {
+    const filled = insert.replace(/(?<=\(|, )(?=,|\))/g, '0');   // a 0 in every empty argument
+    expect([filled, `0 ${insert} 0`, `${insert} 0`].some((s) => compile(s).ok), word).toBe(true);
+  }
+});
+test('hostile input is still refused', () => {
+  for (const bad of ['constructor', '__proto__', 'a.b', 'a[0]', 'if', 'if(', 'if.constructor', 'tau(1)', 'pi.x', 'length.x', 'noise.call'])
+    expect(compile(bad), bad).toMatchObject({ ok: false, error: expect.stringMatching(/^[a-z]+( [a-z]+)?$/) });
 });

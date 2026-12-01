@@ -71,7 +71,7 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .tools { display: flex; gap: 4px; margin: 8px; }
 .tools button { width: 32px; height: 32px; }
 
-/* a node: picture nodes show their picture, number nodes their value; a row per param below.
+/* a node: picture nodes show their picture, number nodes their value and its trace; a row per param below.
    Its size is estimated in src/model/layout.ts (cardHeight); keep the two in step. */
 .card { position: relative; width: 144px; padding: 1px 1px 5px; border: 1px solid #2a2a2a; background: #000; color: #8a8a8a; font-size: 12px; }
 .react-flow__node.selected .card { padding: 0 0 4px; border: 2px solid #fff; }
@@ -79,6 +79,7 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .card .name { position: relative; display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; color: #fff; font-size: 13px; }
 .card.number .name { color: #ff3ea5; }
 .card .value { color: #fff; font-variant-numeric: tabular-nums; }
+.card .trace { display: block; width: 132px; height: 24px; margin: 0 6px 4px; }
 .card .row { position: relative; padding: 1px 8px 1px 14px; line-height: 18px; }
 .card .remove { position: absolute; top: -34px; right: -2px; width: 28px; height: 28px; }
 /* ports: square for pictures, round for numbers; a param's port fills with the colour of what is wired in */
@@ -128,8 +129,20 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .keys .head { stroke: #ff3ea5; stroke-width: 1px; }
 .keys circle { fill: #000; stroke: #fff; stroke-width: 1.5px; cursor: grab; }
 .keys circle.on { fill: #fff; }
+/* a number's value over the clip; the playhead is the white line */
+.plot { display: block; outline: 1px solid #2a2a2a; outline-offset: -1px; }
+.plot svg { overflow: visible; }
+.plot polyline { fill: none; stroke: #ff3ea5; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.plot.broken polyline { stroke: #8a8a8a; }
+.plot text { fill: #8a8a8a; font-size: 10px; text-anchor: end; font-variant-numeric: tabular-nums; }
+.plot .head { stroke: #fff; stroke-width: 1px; }
 .code textarea { display: block; width: 100%; box-sizing: border-box; padding: 6px; font: 13px ui-monospace, Menlo, Consolas, monospace; resize: vertical; }
 .code .error { display: block; margin-top: 4px; font-size: 12px; color: #8a8a8a; }
+/* the words a formula may use, a row of buttons per group under its name */
+.words { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.words > div { display: flex; flex-wrap: wrap; gap: 4px; }
+.words span { flex-basis: 100%; font-size: 12px; color: #8a8a8a; }
+.words button { height: 24px; padding: 0 6px; font-size: 12px; }
 /* a song the project names that is not loaded yet, asked for where its strip goes */
 .missing { grid-column: 2; }
 

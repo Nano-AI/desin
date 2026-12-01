@@ -110,9 +110,16 @@ test('after tidy no two cards overlap, however tall they are', () => {
   expect(t.nodes[g.id].y).toBeLessThan(t.nodes[k.id].y);
   expect(overlaps(t)).toEqual([]);
   expect(overlaps(tidy(busy().p))).toEqual([]);
+  // a column of code nodes, each with its trace and four inputs, taller than a video
+  let p = createProject();
+  for (let i = 0; i < 4; i++) p = addNode(p, 'code', 0, 0).project;
+  expect(overlaps(tidy(p))).toEqual([]);
+});
+test('a number card is its name and value, its trace and a row per param', () => {
+  expect([cardHeight('kick'), cardHeight('keys'), cardHeight('code'), cardHeight('add')]).toEqual([35 + 28 + 20, 35 + 28, 35 + 28 + 80, 35 + 28 + 40]);
 });
 test('cards no taller than video keep rows 170 apart', () => {
-  expect([cardHeight('source'), cardHeight('glitch'), cardHeight('gradient'), cardHeight('kick'), cardHeight('keys')]).toEqual([116, 136, 236, 55, 35]);
+  expect([cardHeight('source'), cardHeight('glitch'), cardHeight('gradient'), cardHeight('kick'), cardHeight('keys')]).toEqual([116, 136, 236, 83, 63]);
   const k = addNode(createProject(), 'kick', 0, 0); const r = addNode(k.project, 'keys', 0, 0);
   const t = tidy(r.project);
   expect([xy(t, 'source'), xy(t, k.id), xy(t, r.id)]).toEqual([[0, 0], [0, 170], [0, 340]]);
@@ -139,7 +146,7 @@ test('a new card goes where it is asked when nothing is in the way', () => {
 });
 test('a new card asked to go on top of others goes to the nearest place where it overlaps none', () => {
   const p = createProject();   // video at 0, 0 and out at 260, 0
-  for (const type of ['kick', 'gradient'] as const) {
+  for (const type of ['kick', 'gradient', 'code'] as const) {
     const at = freeSpot(p, type, 100, 20);
     expect(at, type).not.toEqual({ x: 100, y: 20 });
     expect(overlaps(addNode(p, type, at.x, at.y).project), type).toEqual([]);

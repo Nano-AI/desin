@@ -86,7 +86,7 @@ function compute(p: Project, n: GraphNode, t: number, timing: Timing, seen: Seen
       const c = compile(n.code ?? '');
       if (!c.ok) return 0;
       return c.run({
-        a: arg('a'), b: arg('b'), c: arg('c'), d: arg('d'), t, beat: B, progress: progress(p, t), bpm: timing.bpm,
+        a: arg('a'), b: arg('b'), c: arg('c'), d: arg('d'), t, beat: B, bar: B / 4, progress: progress(p, t), length: p.duration, bpm: timing.bpm,
         kick: envelope(timing.hits.kick, s, 0.25), snare: envelope(timing.hits.snare, s, 0.25), hat: envelope(timing.hits.hat, s, 0.25),
       });
     }
@@ -96,6 +96,12 @@ function compute(p: Project, n: GraphNode, t: number, timing: Timing, seen: Seen
 
 export function numberValue(p: Project, id: NodeId, t: number, timing: Timing): number {
   return value(p, id, t, timing, new Map());
+}
+
+// a number node's value at n + 1 evenly spaced times from the start of the clip to its end, and the lowest and highest
+export function samples(p: Project, id: NodeId, timing: Timing, n: number): { values: number[]; lo: number; hi: number } {
+  const values = Array.from({ length: n + 1 }, (_, i) => numberValue(p, id, (p.duration * i) / n, timing));
+  return { values, lo: Math.min(...values), hi: Math.max(...values) };
 }
 
 // What the engine needs per slider: a slider is value + span * (the map's brightness at each pixel).

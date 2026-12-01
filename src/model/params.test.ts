@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { addNode, connectParam, createProject, setCode, setParam } from './graph';
-import { beatPosition, drivesOf, keysAt, numberValue } from './params';
+import { beatPosition, drivesOf, keysAt, numberValue, samples } from './params';
 import { onWire } from './fixtures';
 import { NUMBERS } from './registry';
 import type { NodeId, NumberType, Project, Timing } from './types';
@@ -87,6 +87,16 @@ test('a code node runs its formula over its inputs, time and beat', () => {
   expect(numberValue(p3, c, 0, T)).toBe(0);
   const p4 = setCode(n.project, c, 'kick + progress * 10 + bpm');
   expect(numberValue(p4, c, 1, T)).toBeCloseTo(1 + 1 + 120);
+});
+test('samples are a number\'s values over the whole clip, with the lowest and highest', () => {
+  const tm = addNode(createProject(), 'time', 0, 0);   // duration 10
+  expect(samples(tm.project, tm.id, T, 10)).toEqual({ values: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], lo: 0, hi: 10 });
+  const n = addNode(createProject(), 'code', 0, 0);
+  const bar = samples(setCode(n.project, n.id, 'bar'), n.id, T, 10);   // 120 bpm: 2 beats a second, half a bar
+  bar.values.forEach((v, i) => expect(v, `${i} s`).toBeCloseTo(i * 0.5));
+  expect([bar.lo, bar.hi]).toEqual([0, 5]);
+  expect(samples(setCode(n.project, n.id, 'length'), n.id, T, 4)).toEqual({ values: [10, 10, 10, 10, 10], lo: 10, hi: 10 });
+  expect(samples({ ...setCode(n.project, n.id, 'length'), duration: 30 }, n.id, T, 1).values).toEqual([30, 30]);
 });
 test('RF2: loops and bad numbers give 0, never NaN or a crash', () => {
   const add = addNode(createProject(), 'add', 0, 0);

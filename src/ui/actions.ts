@@ -1,6 +1,6 @@
 import { analyse, type Analysis } from '../audio/analyse';
 import type * as Exporter from '../export/exportMp4';
-import { compile } from '../model/expr';
+import { compile, MAX_CODE } from '../model/expr';
 import { parseProject, serialise } from '../model/file';
 import {
   addNode, connectParam, connectPicture, createProject, disconnect, MAX_NODES, moveNode, needsVideo, removeNode, setCode, setKeys, setParam,
@@ -175,6 +175,14 @@ export function dropOnWire(node: NodeId, edge: Edge): void {
 }
 export function place(node: NodeId, x: number, y: number): void { commit(setPosition(now(), node, x, y), {}, `place:${node}`); }
 export function setCodeText(node: NodeId, code: string): void { commit(setCode(now(), node, code), {}, `code:${node}`); }
+// A word from the word list put into a formula at the caret, in place of the selection, with the caret after it or
+// inside its first brackets; the formula as it was when the word would make it too long.
+export function insertWord(code: string, selectionStart: number, selectionEnd: number, insert: string): { code: string; caret: number } {
+  const next = code.slice(0, selectionStart) + insert + code.slice(selectionEnd);
+  if (next.length > MAX_CODE) return { code, caret: selectionStart };
+  const bracket = insert.indexOf('(');
+  return { code: next, caret: selectionStart + (bracket < 0 ? insert.length : bracket + 1) };
+}
 // false when the model refuses (too many keys)
 export function setKeyList(node: NodeId, keys: Key[]): boolean { return commit(setKeys(now(), node, keys), {}, `keys:${node}`); }
 export function tidyUp(): void { commit(tidy(now())); }

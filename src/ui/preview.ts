@@ -18,13 +18,13 @@ export function registerThumb(key: string, canvas: HTMLCanvasElement | null): ((
 // the open picker: the picture its effect tiles are wired from, and the tile under the pointer or keyboard
 export const picking: { from: NodeId; hover: NodeType | null } = { from: 'source', hover: null };
 
-// a number tile: its value over the next two beats as one line, lowest at the bottom, highest at the top
-function trace(c: HTMLCanvasElement, p: Project, type: NodeType, t: number, tm: Timing): void {
-  const { project, id } = addNode(p, type, 0, 0);
+// A number's value from `from` over `span` seconds as one accent line across c, lowest at the bottom, highest at the
+// top. The canvases are drawn at twice their size on screen, so the line shows 1.5 px wide.
+function trace(c: HTMLCanvasElement, p: Project, id: NodeId, from: number, span: number, tm: Timing): CanvasRenderingContext2D | null {
   const g = c.getContext('2d');
-  if (!id || !g) return;
-  const N = 48, span = 120 / tm.bpm, pad = 3;
-  const vs = Array.from({ length: N + 1 }, (_, i) => numberValue(project, id, t + (span * i) / N, tm));
+  if (!g) return null;
+  const N = 48, pad = 3;
+  const vs = Array.from({ length: N + 1 }, (_, i) => numberValue(p, id, from + (span * i) / N, tm));
   const lo = Math.min(...vs), hi = Math.max(...vs);
   g.clearRect(0, 0, c.width, c.height);
   g.beginPath();
@@ -32,6 +32,38 @@ function trace(c: HTMLCanvasElement, p: Project, type: NodeType, t: number, tm: 
   g.strokeStyle = '#ff3ea5';
   g.lineWidth = 3;
   g.stroke();
+  return g;
+}
+// a number tile: a new node of its type over the next two beats
+function tileTrace(c: HTMLCanvasElement, p: Project, type: NodeType, t: number, tm: Timing): void {
+  const { project, id } = addNode(p, type, 0, 0);
+  if (id) trace(c, project, id, t, 120 / tm.bpm, tm);
+}
+// a number card: its node from two beats before the playhead to two after, the playhead a white line in the middle
+function cardTrace(c: HTMLCanvasElement, p: Project, id: NodeId, t: number, tm: Timing): void {
+  const g = trace(c, p, id, t - 120 / tm.bpm, 240 / tm.bpm, tm);
+  if (!g) return;
+  g.beginPath();
+  g.moveTo(c.width / 2, 0);
+  g.lineTo(c.width / 2, c.height);
+  g.strokeStyle = '#fff';
+  g.lineWidth = 2;
+  g.stroke();
+}
+// each number card's trace and its node; only those on screen are drawn
+const traces = new Map<HTMLCanvasElement, NodeId>();
+const onScreen = new WeakSet<Element>();
+let watch: IntersectionObserver | null = null;
+export function registerTrace(node: NodeId, canvas: HTMLCanvasElement | null): (() => void) | undefined {
+  if (!canvas) return;
+  watch ??= new IntersectionObserver((seen) => {
+    for (const e of seen) {
+      if (e.isIntersecting) onScreen.add(e.target); else onScreen.delete(e.target);
+    }
+  });
+  traces.set(canvas, node);
+  watch.observe(canvas);
+  return () => { traces.delete(canvas); watch?.unobserve(canvas); };
 }
 // where a number node shows its current value
 const values = new Map<NodeId, HTMLElement>();
@@ -134,8 +166,9 @@ export function startPreview(canvas: HTMLCanvasElement): () => void {
     if (n % 6 === 0) {
       for (const [c, key] of thumbs) {
         if (!key.startsWith('+')) copy(key, c);
-        else if (REGISTRY[key.slice(1) as NodeType].family === 'number') trace(c, project, key.slice(1) as NodeType, clock.t, tm);
+        else if (REGISTRY[key.slice(1) as NodeType].family === 'number') tileTrace(c, project, key.slice(1) as NodeType, clock.t, tm);
       }
+      for (const [c, id] of traces) if (onScreen.has(c) && project.nodes[id]) cardTrace(c, project, id, clock.t, tm);
     }
     engine.present((hover && tile.get(hover)) || (selected ?? 'out'));
   };

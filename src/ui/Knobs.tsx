@@ -3,6 +3,7 @@ import type { Edge, NodeId, Port } from '../model/types';
 import { nameOf, shownParams, unwire, wire, wireOptions } from './actions';
 import { CodeEditor } from './CodeEditor';
 import { KeysEditor } from './KeysEditor';
+import { Plot } from './Plot';
 import { Slider } from './Slider';
 import { useApp } from './store';
 import { WireList } from './WireList';
@@ -22,6 +23,7 @@ export function Knobs() {
   return (
     <div className="knobs" role="group" aria-label={name}>
       <h2>{name}</h2>
+      {def.family === 'number' && node.type !== 'keys' && <Plot key={node.id} node={node} />}
       {node.inputs.map((from, i) => (
         <div key={i} className="slider input">
           <div className="head">

@@ -4,9 +4,9 @@ import type { GraphNode, NodeId, NodeType, Project } from './types';
 
 const W = 240, GAP = 54;
 // A card's size on the canvas (src/ui/NodeCard.tsx): 148 wide; a picture's thumbnail and name, or a number's name and
-// value, then a 20 px row per param. A code node shows only the inputs its formula reads, but is estimated here at all
-// four, so tidy leaves it room for any formula.
-const CARD_W = 148, PICTURE = 116, NUMBER = 35, ROW = 20;
+// value (35) and its 24 px trace with a 4 px gap, then a 20 px row per param. A code node shows only the inputs its
+// formula reads, but is estimated here at all four, so tidy leaves it room for any formula.
+const CARD_W = 148, PICTURE = 116, NUMBER = 35 + 24 + 4, ROW = 20;
 export const cardHeight = (type: NodeType) => (REGISTRY[type].family === 'picture' ? PICTURE : NUMBER) + ROW * REGISTRY[type].params.length;
 
 // would a card of `type` at (x, y) overlap node n's card?

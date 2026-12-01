@@ -3,8 +3,9 @@ import {
   add, addFrom, applyAnalysis, canWire, cancelExport, dropOnWire, offerFor, wire, exportVideo, loadSource, pictureFrom, place, remove,
   replacesSong, say, seek, select, setBpm, setCodeText, setDuration, setFirstBeat, setKeyList, setSlider, setSongOffset, shownParams, tidyUp,
   toggleRamp, unwire, usable, openProject, restore, undo, redo, newProject, sortDrop, missingSong, stillSize,
-  wireOptions, disconnectNode, hasOwnUndo,
+  wireOptions, disconnectNode, hasOwnUndo, insertWord,
 } from './actions';
+import { MAX_CODE } from '../model/expr';
 import { createProject, MAX_NODES } from '../model/graph';
 import { serialise } from '../model/file';
 import type { NodeId, PictureType } from '../model/types';
@@ -237,6 +238,27 @@ test('a code node shows the inputs its formula reads and the wired ones; a broke
   const k = add('kick', 0, 0); wire(k, { node: c, param: 'c' });
   expect(shown()).toEqual(['b', 'c', 'd']);                           // a wire never goes out of sight
   expect(shownParams(store.get().project.nodes[k]).map((d) => d.name)).toEqual(['decay']);
+});
+test('bar, length and the words of the language never show as inputs', () => {
+  const c = add('code', 0, 0);
+  setCodeText(c, 'if(bar > 1 and not kick, length, tau) or c');
+  expect(shownParams(store.get().project.nodes[c]).map((d) => d.name)).toEqual(['c']);
+});
+test('a word goes in at the caret', () => {
+  expect(insertWord('a + ', 4, 4, 'kick')).toEqual({ code: 'a + kick', caret: 8 });
+  expect(insertWord('a + b', 0, 0, 'kick')).toEqual({ code: 'kicka + b', caret: 4 });
+});
+test('a word replaces the selection', () => {
+  expect(insertWord('a + b * 2', 4, 9, 'hat')).toEqual({ code: 'a + hat', caret: 7 });
+});
+test('a word with brackets leaves the caret inside the first pair', () => {
+  expect(insertWord('1 + ', 4, 4, 'if(, , )')).toEqual({ code: '1 + if(, , )', caret: 7 });
+  expect(insertWord('t', 0, 1, 'sin()')).toEqual({ code: 'sin()', caret: 4 });
+});
+test('a word that would make the formula too long is refused, and the text stays as it was', () => {
+  const full = 'a'.repeat(MAX_CODE - 2);
+  expect(insertWord(full, 3, 3, 'sin()')).toEqual({ code: full, caret: 3 });
+  expect(insertWord(full, 3, 3, 'pi').code).toHaveLength(MAX_CODE);   // exactly full still fits
 });
 test('an opened project does not inherit the last formulas of the one before', async () => {
   const c = add('code', 0, 0); setCodeText(c, 'b');
