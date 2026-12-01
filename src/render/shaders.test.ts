@@ -45,9 +45,36 @@ test('ascii takes its ink from the colour map when one is wired', () => {
 });
 test('every shader declares uScale, and the pixel-measured effects scale by it', () => {
   for (const type of TYPES) expect(full(type), type).toMatch(/uniform float uScale\b/);
-  for (const type of ['ascii', 'pixelate', 'glow', 'crt', 'glitch'] as const) {
+  for (const type of ['ascii', 'pixelate', 'glow', 'crt', 'glitch', 'displace', 'blur', 'edge', 'halftone', 'dither', 'wave', 'vhs'] as const) {
     expect(SHADERS[type].slice(SHADERS[type].indexOf('void main')), type).toContain('uScale');
   }
+  // a slider measured in pixels is multiplied by uScale where it is read
+  const pixels: [ShaderType, string][] = [['displace', 'amount'], ['blur', 'size'], ['edge', 'size'], ['halftone', 'size'], ['dither', 'size'],
+    ['wave', 'amount'], ['wave', 'size']];
+  for (const [type, name] of pixels) expect(SHADERS[type], `${type}.${name}`).toContain(`P_${name} * uScale`);
+});
+const NINE = ['displace', 'blur', 'edge', 'halftone', 'dither', 'wave', 'move', 'vhs', 'palette'] as const;
+test('every effect has a shader and a registry entry, the nine newer ones among them', () => {
+  for (const type of NINE) expect(EFFECTS, type).toContain(type);
+  for (const type of EFFECTS) {
+    expect(REGISTRY[type], type).toMatchObject({ family: 'picture', inputs: expect.any(Number) });
+    expect(SHADERS[type as ShaderType], type).toBeTruthy();
+  }
+});
+test('a body reads each of its sliders once', () => {
+  for (const type of TYPES) for (const d of REGISTRY[type].params) {
+    if (!d.map) expect(SHADERS[type].match(new RegExp(`\\bP_${d.name}\\b`, 'g')), `${type}.${d.name}`).toHaveLength(1);
+  }
+});
+test('no shader calls a random function: noise is a hash of position and time', () => {
+  for (const type of TYPES) expect(full(type), type).not.toMatch(/\brand\w*\s*\(/);
+  expect(SHADERS.vhs).toMatch(/\blattice\(/); expect(SHADERS.vhs).toContain('uTime');
+});
+test('an effect with a map does nothing until one is wired', () => {
+  expect(SHADERS.displace).toMatch(/\* k_by\b/); expect(SHADERS.palette).toMatch(/\* k_colours\b/);
+});
+test('move makes its own black outside and its own repeats, whatever the wrap mode', () => {
+  expect(SHADERS.move).toContain('fract(uv)'); expect(SHADERS.move).toMatch(/inside \? c : vec3\(0\.0\)/);
 });
 test('the makers read no picture, and measure by the height', () => {
   for (const type of MAKERS) expect(SHADERS[type as ShaderType], type).not.toMatch(/\buTex/);

@@ -36,6 +36,12 @@ uniform float uScale;
 out vec4 outColor;
 const vec3 LUMA = vec3(0.299, 0.587, 0.114);
 float hash(float n) { return fract(sin(n * 91.345) * 47453.5453); }
+// a value in 0..1 for each lattice point: hash without sine (Dave Hoskins), steady for large coordinates
+float lattice(vec3 q) {
+  q = fract(q * 0.1031);
+  q += dot(q, q.zyx + 31.32);
+  return fract((q.x + q.y) * q.z);
+}
 // h in degrees
 vec3 hsv(float h, float s, float v) {
   vec3 k = clamp(abs(mod(h / 60.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
@@ -198,6 +204,142 @@ void main() {
   outColor = opaque(P_pick >= 0.5 ? b : a);
 }`,
 
+  // the map's brightness moves each pixel along the angle: by the amount times (brightness - 0.5), so mid-grey moves nothing
+  displace: `void main() {
+  float amount = P_amount * uScale;
+  float a = radians(P_angle);
+  vec2 uv = gl_FragCoord.xy / uRes;
+  float push = (dot(texture(m_by, uv).rgb, LUMA) - 0.5) * k_by;
+  outColor = opaque(texture(uTex, uv + push * amount * vec2(cos(a), sin(a)) / uRes).rgb);
+}`,
+
+  // ponytail: one pass of 16 taps on a golden-angle spiral, as glow; a separable two-pass blur if large sizes look grainy
+  blur: `const int TAPS = 16;
+void main() {
+  float radius = P_size * uScale;
+  vec2 uv = gl_FragCoord.xy / uRes;
+  vec3 sum = vec3(0.0);
+  for (int i = 0; i < TAPS; i++) {
+    float r = sqrt((float(i) + 0.5) / float(TAPS)) * radius;
+    float a = float(i) * 2.39996323;
+    sum += texture(uTex, uv + r * vec2(cos(a), sin(a)) / uRes).rgb;
+  }
+  outColor = opaque(sum / float(TAPS));
+}`,
+
+  // a Sobel of brightness, its taps size pixels apart
+  edge: `float lum(vec2 uv) { return dot(texture(uTex, uv).rgb, LUMA); }
+void main() {
+  float amount = P_amount;
+  float d = P_size * uScale;
+  float colour = P_colour;
+  vec2 uv = gl_FragCoord.xy / uRes;
+  vec2 dx = vec2(d / uRes.x, 0.0);
+  vec2 dy = vec2(0.0, d / uRes.y);
+  float tl = lum(uv - dx + dy), tr = lum(uv + dx + dy), bl = lum(uv - dx - dy), br = lum(uv + dx - dy);
+  vec2 g = vec2(tr + 2.0 * lum(uv + dx) + br - tl - 2.0 * lum(uv - dx) - bl, tl + 2.0 * lum(uv + dy) + tr - bl - 2.0 * lum(uv - dy) - br);
+  float e = min(1.0, length(g));
+  vec3 c = texture(uTex, uv).rgb;
+  // a line takes the colour of its brighter side (g points that way), at full strength as ascii's glyphs do
+  vec3 lit = texture(uTex, uv + g / max(length(g), 0.0001) * d / uRes).rgb;
+  vec3 own = lit / max(max(lit.r, max(lit.g, lit.b)), 0.05);
+  outColor = opaque(mix(c, e * mix(vec3(1.0), own, colour), amount));
+}`,
+
+  // round dots on a grid turned by the angle, each covering as much of its cell as the cell's centre is bright
+  halftone: `const float PI = 3.14159265;
+void main() {
+  float cell = P_size * uScale;
+  float a = radians(P_angle);
+  float colour = P_colour;
+  mat2 turn = mat2(cos(a), sin(a), -sin(a), cos(a));
+  vec2 q = transpose(turn) * gl_FragCoord.xy;   // this pixel on the turned grid
+  vec2 at = (floor(q / cell) + 0.5) * cell;      // the centre of its cell there
+  vec3 c = texture(uTex, turn * at / uRes).rgb;
+  // dot area = brightness * cell area, with a soft edge one pixel wide
+  float r = cell * sqrt(clamp(dot(c, LUMA), 0.0, 1.0) / PI);
+  float ink = clamp(r - length(q - at) + 0.5, 0.0, 1.0);
+  vec3 own = c / max(max(c.r, max(c.g, c.b)), 0.05);
+  outColor = opaque(ink * mix(vec3(1.0), own, colour));
+}`,
+
+  // ordered dither on a 4 x 4 Bayer matrix, each dot size pixels square
+  dither: `// the 2 x 2 Bayer matrix (0 2 / 3 1) / 4 at a whole position, repeating
+float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
+// the 4 x 4 one, 0..15 / 16: the 2 x 2 one times four within each 2 x 2 block, plus the block's own place
+float bayer4(vec2 a) { return bayer2(a) + 0.25 * bayer2(0.5 * a); }
+void main() {
+  // whole pixels per dot, so dots stay square and crisp; at 720 high a whole size is unchanged
+  float px = max(1.0, floor(P_size * uScale + 0.5));
+  float steps = floor(P_levels + 0.5) - 1.0;
+  float colour = P_colour;
+  vec2 at = floor(gl_FragCoord.xy / px);
+  vec3 c = texture(uTex, (at + 0.5) * px / uRes).rgb;
+  c = mix(vec3(dot(c, LUMA)), c, colour);
+  outColor = opaque(clamp(floor(c * steps + bayer4(at) + 0.5 / 16.0) / steps, 0.0, 1.0));
+}`,
+
+  // rows shifted along the angle by a sine running across them, travelling at speed cycles a second
+  wave: `const float TAU = 6.28318531;
+void main() {
+  float amount = P_amount * uScale;
+  float len = P_size * uScale;
+  float speed = P_speed;
+  float a = radians(P_angle);
+  vec2 along = vec2(cos(a), sin(a));
+  float shift = amount * sin(TAU * (dot(gl_FragCoord.xy, vec2(-along.y, along.x)) / len - speed * uTime));
+  outColor = opaque(texture(uTex, (gl_FragCoord.xy + shift * along) / uRes).rgb);
+}`,
+
+  // zoomed and turned about the picture's centre, keeping its shape, then moved by x picture widths and y heights
+  move: `void main() {
+  float zoom = P_zoom;
+  float a = radians(P_turn);
+  vec2 shift = vec2(P_x, P_y);
+  float tile = P_tile;
+  vec2 aspect = vec2(uRes.x / uRes.y, 1.0);
+  // back from this pixel to where it was in the picture: from the centre in picture heights, so turning keeps the shape
+  vec2 p = (gl_FragCoord.xy / uRes - 0.5 - shift) * aspect;
+  p = mat2(cos(a), -sin(a), sin(a), cos(a)) * p / zoom;
+  vec2 uv = p / aspect + 0.5;
+  // the repeats and the black outside are made here, whatever the texture's wrap mode
+  vec3 c = texture(uTex, fract(uv)).rgb;
+  bool inside = all(greaterThanEqual(uv, vec2(0.0))) && all(lessThanEqual(uv, vec2(1.0)));
+  outColor = opaque(mix(inside ? c : vec3(0.0), c, tile));
+}`,
+
+  // a tape played back: colour smeared sideways, a band of tracking noise rolling up, rows jittering, grain. All of it
+  // is a hash of position and time, and grows with amount.
+  vhs: `const int TAPS = 8;
+void main() {
+  float amount = P_amount;
+  float frame = floor(uTime * 30.0);
+  vec2 cell = floor(gl_FragCoord.xy / uScale);   // the pixel of a picture 720 high this one falls in
+  vec2 uv = gl_FragCoord.xy / uRes;
+  // the tracking band, a tenth of the height, rolls up the picture and comes round again every four seconds
+  float band = amount * (1.0 - smoothstep(0.0, 0.05, abs(uv.y - (fract(uTime * 0.25) * 1.2 - 0.1))));
+  // every row a little off sideways, the band's rows far off (in pixels of a picture 720 high)
+  uv.x += (lattice(vec3(-1.0, cell.y, frame)) - 0.5) * (4.0 * amount + 80.0 * band) * uScale / uRes.x;
+  // brightness from this pixel, colour from a run of pixels to its left
+  vec3 c = texture(uTex, uv).rgb;
+  vec3 smear = vec3(0.0);
+  for (int i = 0; i < TAPS; i++) smear += texture(uTex, uv - vec2((float(i) + 1.0) * 2.0 * amount * uScale / uRes.x, 0.0)).rgb;
+  smear /= float(TAPS);
+  c = smear + dot(c - smear, LUMA);
+  // grain everywhere; in the band, dashes of white
+  c += (lattice(vec3(cell, frame)) - 0.5) * 0.16 * amount;
+  c = mix(c, vec3(step(0.7, lattice(vec3(floor(cell.x / 8.0), cell.y, frame + 0.5)))), 0.8 * band);
+  outColor = opaque(c);
+}`,
+
+  // brightness picks a colour along the middle row of the colours map, dark at its left edge, bright at its right
+  palette: `void main() {
+  float amount = P_amount * k_colours;
+  vec3 c = texture(uTex, gl_FragCoord.xy / uRes).rgb;
+  vec3 pick = texture(m_colours, vec2(clamp(dot(c, LUMA), 0.0, 1.0), 0.5)).rgb;
+  outColor = opaque(mix(c, pick, amount));
+}`,
+
   // The makers draw from nothing. Every size is measured in picture heights, so a picture looks the same at any
   // resolution, and white is 1 so the picture works as a map.
   fill: `void main() {
@@ -251,13 +393,7 @@ void main() {
   outColor = opaque(vec3(1.0 - smoothstep(-w, w, d)));
 }`,
 
-  noise: `// a value in 0..1 for each lattice point: hash without sine (Dave Hoskins), steady for large coordinates
-float lattice(vec3 q) {
-  q = fract(q * 0.1031);
-  q += dot(q, q.zyx + 31.32);
-  return fract((q.x + q.y) * q.z);
-}
-// value noise, smoothly blended between the lattice points around q
+  noise: `// value noise, smoothly blended between the lattice points around q
 float smooth3(vec3 q) {
   vec3 i = floor(q);
   vec3 f = fract(q);

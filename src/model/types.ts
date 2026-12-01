@@ -1,5 +1,6 @@
 export type NodeId = string;
 export type PictureType = 'source'|'out'|'ascii'|'glitch'|'crt'|'pixelate'|'colour'|'glow'|'rgbsplit'|'mirror'|'mix'|'switch'
+  |'displace'|'blur'|'edge'|'halftone'|'dither'|'wave'|'move'|'vhs'|'palette'
   |'fill'|'gradient'|'shape'|'noise';
 export type NumberType = 'beat'|'kick'|'snare'|'hat'|'wobble'|'time'|'progress'|'beatcount'|'random'|'keys'
   |'add'|'multiply'|'invert'|'greater'|'pick'|'every'|'between'|'code';

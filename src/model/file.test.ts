@@ -34,6 +34,18 @@ test('a project with pictures wired into a slider and into a map survives a roun
   expect(parseProject(serialise(p))).toEqual(p);
   expect(parseProject(withNodes({ n1: glitch({ params: { amount: { start: 0.5, end: null, from: 'source' } } }) })).nodes.n1.params.amount.from).toBe('source');
 });
+test('a project using the nine newer effects, with maps wired into displace and palette, survives a round trip', () => {
+  let p = createProject();
+  const ids: Record<string, string> = {};
+  for (const type of ['displace', 'blur', 'edge', 'halftone', 'dither', 'wave', 'move', 'vhs', 'palette'] as const) {
+    const r = onWire(p, { to: 'out', index: 0 }, type);
+    p = r.project; ids[type] = r.id;
+  }
+  const n = addNode(p, 'noise', 10, 20); const g = addNode(n.project, 'gradient', 30, 40);
+  p = connectParam(connectParam(g.project, n.id, { node: ids.displace, param: 'by' }), g.id, { node: ids.palette, param: 'colours' });
+  expect(p.nodes[ids.displace].params.by.from).toBe(n.id); expect(p.nodes[ids.palette].params.colours.from).toBe(g.id);
+  expect(parseProject(serialise(p))).toEqual(p);
+});
 test('a file of 500 nodes opens', () => {
   expect(Object.keys(parseProject(chain(498)).nodes)).toHaveLength(500);
 });

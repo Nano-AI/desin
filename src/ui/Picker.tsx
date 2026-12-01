@@ -11,7 +11,7 @@ export interface Point { x: number; y: number }
 export interface Box { width: number; height: number }
 type Group = NodeDef['group'];
 
-const GROUPS: Group[] = ['picture', 'make', 'music', 'time', 'logic'];
+export const GROUPS: Group[] = ['look', 'tone', 'warp', 'blend', 'make', 'music', 'time', 'logic'];
 const GLYPH: Partial<Record<Group, IconName>> = { music: 'song', time: 'clock', logic: 'logic' };
 // an item is a 64 x 56 box, spaced as a circle 86 across (its diagonal), so no two overlap; the rings are 90 apart
 const SIZE = 86, INNER = 80, OUTER = 170, UP = -Math.PI / 2;
@@ -33,14 +33,15 @@ function ring(c: Point, count: number, r: number, at: number, spread: number): P
 // offers; `open` is the index of the open group. Groups go round an inner ring, the open group's types on an arc round
 // it, centred on that group's direction; with one group, its types are the only ring. Both rings share one centre,
 // moved as little as needed to keep the whole menu inside the box. On a box too small for that, the rings shrink, but
-// never below the radii at which items would overlap; below that the menu is centred and clipped.
+// never below the radii at which items would overlap; below that the menu is centred and clipped. Groups too many for
+// the inner ring's usual radius widen it, and the outer ring with it.
 export function rings(at: Point, box: Box, sizes: number[], open: number | null): { inner: Point[]; outer: Point[] } {
   const one = sizes.length === 1;
   const most = Math.max(0, ...sizes);   // sized for the largest group, so the menu stays put whichever opens
   const room = Math.min(box.width, box.height) / 2 - SIZE / 2;
   const smallest = one ? least(most) : Math.max(least(sizes.length) + SIZE, least(most));
   const outerR = Math.max(smallest, Math.min(one ? Math.max(INNER, least(most)) : OUTER, room));
-  const innerR = Math.min(INNER, outerR - SIZE);
+  const innerR = Math.min(Math.max(INNER, least(sizes.length)), outerR - SIZE);
   const reach = outerR + SIZE / 2;
   const fit = (v: number, size: number) => (size < 2 * reach ? size / 2 : Math.min(size - reach, Math.max(reach, v)));
   const c = { x: fit(at.x, box.width), y: fit(at.y, box.height) };

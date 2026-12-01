@@ -8,9 +8,10 @@ import {
 import { MAX_CODE } from '../model/expr';
 import { createProject, MAX_NODES } from '../model/graph';
 import { serialise } from '../model/file';
-import type { NodeId, PictureType } from '../model/types';
+import { REGISTRY } from '../model/registry';
+import type { NodeId, NodeType, PictureType } from '../model/types';
 import { media, timing } from './media';
-import { rings, type Point } from './Picker';
+import { GROUPS, rings, type Point } from './Picker';
 import { format, snap } from './Slider';
 import { clockText, lengthText, shouldCommit } from './Timeline';
 import { clock, store } from './store';
@@ -279,8 +280,25 @@ test('an opened project does not inherit the last formulas of the one before', a
   await openProject(new File([serialise({ ...p, nodes: { ...p.nodes, [c]: { ...p.nodes[c], code: 'b +' } } })], 'x.json'));
   expect(shownParams(store.get().project.nodes[c]).map((d) => d.name)).toEqual([]);
 });
-// the picker's groups as the menu sees them: picture 10, make 4, music 5, time 5, logic 8
-const GROUP_SIZES = [10, 4, 5, 5, 8];
+// the picker's groups as the menu sees them: look 7, tone 6, warp 4, blend 2, make 4, music 5, time 5, logic 8
+const GROUP_SIZES = [7, 6, 4, 2, 4, 5, 5, 8];
+const inGroups = (types: NodeType[]) => GROUPS.map((g) => types.filter((t) => REGISTRY[t].group === g));
+test('the menu\'s groups hold every type offered exactly once, and none more than ten', () => {
+  const offer = offerFor();
+  for (const t of offer) expect(GROUPS.filter((g) => REGISTRY[t].group === g), t).toHaveLength(1);
+  const groups = inGroups(offer);
+  expect(groups.map((g) => g.length)).toEqual(GROUP_SIZES);
+  for (const g of groups) expect(g.length).toBeLessThanOrEqual(10);
+  expect(groups.slice(0, 4)).toEqual([
+    ['ascii', 'crt', 'pixelate', 'halftone', 'dither', 'vhs', 'glitch'], ['colour', 'palette', 'glow', 'rgbsplit', 'edge', 'blur'],
+    ['mirror', 'move', 'wave', 'displace'], ['mix', 'switch'],
+  ]);
+});
+test('a picture let go offers the look, tone, warp and blend groups\' types', () => {
+  const offer = offerFor({ from: 'source' });
+  expect(new Set(offer.map((t) => REGISTRY[t].group))).toEqual(new Set(['look', 'tone', 'warp', 'blend']));
+  expect(inGroups(offer).slice(0, 4).flat()).toEqual(offer);   // every type, in its group's place
+});
 const SIZE = 86;
 const apart = (ps: Point[], why: string) => {
   for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++)
@@ -292,16 +310,20 @@ const inside = (ps: Point[], box: { width: number; height: number }, why: string
     expect(p.y - SIZE / 2, why).toBeGreaterThanOrEqual(-1e-9); expect(p.y + SIZE / 2, why).toBeLessThanOrEqual(box.height + 1e-9);
   }
 };
-const cases: [number[], number | null][] = [[GROUP_SIZES, 0], [GROUP_SIZES, 4], [GROUP_SIZES, null], [[10], 0], [[5, 8], 1], [[4], 0]];
+// every group of the full menu open in turn (look's 7 and logic's 8 the largest), and the four groups a picture wire offers
+const PICTURE_SIZES = GROUP_SIZES.slice(0, 4);
+const cases: [number[], number | null][] = [...GROUP_SIZES.map((_, i): [number[], number] => [GROUP_SIZES, i]), [GROUP_SIZES, null],
+  [PICTURE_SIZES, 0], [PICTURE_SIZES, null], [[10], 0], [[5, 8], 1], [[4], 0]];
 test('the menu keeps every item apart and inside the canvas, even from a corner', () => {
-  const box = { width: 800, height: 600 };
-  for (const at of [{ x: 0, y: 0 }, { x: 800, y: 600 }, { x: 800, y: 0 }, { x: 400, y: 300 }]) {
-    for (const [sizes, open] of cases) {
-      const { inner, outer } = rings(at, box, sizes, open);
-      const why = `${sizes} open ${open} at ${at.x},${at.y}`;
-      expect(inner, why).toHaveLength(sizes.length > 1 ? sizes.length : 0);
-      expect(outer, why).toHaveLength(sizes.length === 1 ? sizes[0] : open === null ? 0 : sizes[open]);
-      apart([...inner, ...outer], why); inside([...inner, ...outer], box, why);
+  for (const box of [{ width: 800, height: 600 }, { width: 1000, height: 800 }]) {
+    for (const at of [{ x: 0, y: 0 }, { x: box.width, y: box.height }, { x: box.width, y: 0 }, { x: box.width / 2, y: box.height / 2 }]) {
+      for (const [sizes, open] of cases) {
+        const { inner, outer } = rings(at, box, sizes, open);
+        const why = `${box.width}x${box.height} ${sizes} open ${open} at ${at.x},${at.y}`;
+        expect(inner, why).toHaveLength(sizes.length > 1 ? sizes.length : 0);
+        expect(outer, why).toHaveLength(sizes.length === 1 ? sizes[0] : open === null ? 0 : sizes[open]);
+        apart([...inner, ...outer], why); inside([...inner, ...outer], box, why);
+      }
     }
   }
 });
@@ -312,9 +334,13 @@ test('on a short canvas the rings shrink to fit, and never overlap even when the
       apart([...inner, ...outer], `${box.width}x${box.height} ${sizes} open ${open}`);
     }
   }
-  const box = { width: 800, height: 420 };   // too short for the full menu, tall enough for a smaller one
-  const { inner, outer } = rings({ x: 400, y: 0 }, box, GROUP_SIZES, 4);
+  // too short for the picture wire's full menu, tall enough for a smaller one
+  const box = { width: 800, height: 420 };
+  const { inner, outer } = rings({ x: 400, y: 0 }, box, PICTURE_SIZES, 0);
   inside([...inner, ...outer], box, 'shrunk');
+  // eight groups need a ring of at least 112 for their own size: the whole menu fits a canvas 490 high
+  const tall = { width: 800, height: 490 };
+  for (const open of [0, 7]) { const r = rings({ x: 400, y: 0 }, tall, GROUP_SIZES, open); inside([...r.inner, ...r.outer], tall, `8 groups open ${open}`); }
 });
 test('the clock reads position / length', () => {
   expect(clockText(4, 12.2)).toBe('0:04 / 0:12');
