@@ -43,3 +43,18 @@ test('RF2: steady tone with no beat gives finite numbers', () => {
   const a = analyse(tone440, 44100);
   expect(Number.isFinite(a.bpm)).toBe(true); expect(Number.isFinite(a.firstBeat)).toBe(true);
 });
+
+test.each([150, 173])('grid holds over a 120 s click track at %i BPM', (bpm) => {
+  const period = 60 / bpm, first = 0.25;
+  const x = new Float32Array(SR * 120);
+  let last = 0;
+  for (let t = first; t < 119.8; t += period) {
+    last = t;
+    const s = Math.round(t * SR);
+    for (let i = 0; i < 0.15 * SR; i++) x[s + i] += 0.9 * Math.sin((2 * Math.PI * 60 * i) / SR) * Math.exp(-i / SR / 0.04);
+  }
+  const a = analyse(x, SR);
+  expect(Math.abs(a.bpm - bpm)).toBeLessThanOrEqual(0.1);
+  const n = Math.round((last - a.firstBeat) / (60 / a.bpm));
+  expect(Math.abs(a.firstBeat + (n * 60) / a.bpm - last)).toBeLessThan(0.03);
+});

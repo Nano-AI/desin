@@ -87,17 +87,29 @@ export function analyse(samples: Float32Array, sampleRate: number): Analysis {
     if (s > best) { best = s; bestLag = lag; }
   }
   if (!bestLag) return { ...fallback, hits };
-  const bpm = Math.round((600 / (bestLag * frameSec))) / 10;
 
-  const period = 60 / bpm, centre = N / 2 / sampleRate;
-  let firstBeat = 0, bestGrid = -1;
-  for (let off = 0; off < period; off += 0.005) {
-    let s = 0;
-    for (let t = off; t < samples.length / sampleRate; t += period) {
-      const f = Math.round(((t - centre) / frameSec));
-      if (f >= 0 && f < frames) s += strength[f];
+  // Refine at sub-hop resolution: scan bpm +-3% and every phase, scoring mean strength per grid point.
+  // The half lag (double tempo) is also tried, since an integer lag can fit an octave below better.
+  const centre = N / 2 / sampleRate, seconds = samples.length / sampleRate;
+  const refine = (coarseBpm: number) => {
+    let top = { bpm: coarseBpm, firstBeat: 0, mean: -1 };
+    for (let bpm = coarseBpm * 0.97; bpm <= coarseBpm * 1.03; bpm += 0.05) {
+      const period = 60 / bpm;
+      for (let off = 0; off < period; off += 0.002) {
+        let sum = 0, n = 0;
+        for (let t = off; t < seconds; t += period, n++) {
+          const f = Math.round((t - centre) / frameSec);
+          if (f >= 0 && f < frames) sum += strength[f];
+        }
+        if (sum / n > top.mean) top = { bpm, firstBeat: off, mean: sum / n };
+      }
     }
-    if (s > bestGrid) { bestGrid = s; firstBeat = off; }
+    return top;
+  };
+  let pick = refine(60 / (bestLag * frameSec));
+  if (bestLag / 2 >= 60 / 180 / frameSec) {
+    const dbl = refine(120 / (bestLag * frameSec));
+    if (dbl.mean > pick.mean * 0.75) pick = dbl;
   }
-  return { bpm, firstBeat: Math.round(firstBeat * 1000) / 1000, hits };
+  return { bpm: Math.round(pick.bpm * 100) / 100, firstBeat: Math.round(pick.firstBeat * 1000) / 1000, hits };
 }
