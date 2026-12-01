@@ -1,9 +1,11 @@
 import { MAX_CODE } from './expr';
-import { cleanKeys } from './graph';
+import { cleanKeys, wiredInto } from './graph';
 import { REGISTRY } from './registry';
 import type { GraphNode, NodeId, NodeType, Param, Project } from './types';
 
 const BAD = "that file isn't a desin project";
+// evaluation and the loop check recurse once per node, so this also bounds their depth
+const MAX_NODES = 500;
 const fail = (): never => { throw new Error(BAD); };
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : fail());
@@ -15,17 +17,22 @@ export function serialise(p: Project): string {
   return JSON.stringify(p);
 }
 
+// whatever goes wrong while reading a file, the reader sees the one message
 export function parseProject(text: string): Project {
-  let raw: unknown;
-  try { raw = JSON.parse(text); } catch { return fail(); }
-  if (!isObj(raw) || raw.version !== 2 || !isObj(raw.nodes)) return fail();
+  try { return parse(text); } catch { return fail(); }
+}
+
+function parse(text: string): Project {
+  const raw: unknown = JSON.parse(text);
+  if (!isObj(raw) || raw.version !== 2 || !isObj(raw.nodes) || Object.keys(raw.nodes).length > MAX_NODES) return fail();
   const rawNodes = raw.nodes;
-  // a wire must name a node of the right family, or be null
-  const link = (v: unknown, want: 'picture' | 'number'): NodeId | null => {
+  // a wire must name a node of a family it accepts, never out, or be null
+  const link = (v: unknown, picture: boolean, number: boolean): NodeId | null => {
     if (v === null) return null;
     const n = typeof v === 'string' && Object.hasOwn(rawNodes, v) ? rawNodes[v] : undefined;
     const type = isObj(n) ? typeOf(n.type) : undefined;
-    return type && REGISTRY[type].family === want ? (v as NodeId) : fail();
+    const family = type && type !== 'out' ? REGISTRY[type].family : undefined;
+    return (family === 'picture' && picture) || (family === 'number' && number) ? (v as NodeId) : fail();
   };
 
   const nodes: Record<NodeId, GraphNode> = {};
@@ -34,7 +41,7 @@ export function parseProject(text: string): Project {
     if (id === '__proto__' || !isObj(n) || n.id !== id || !type) return fail();
     const def = REGISTRY[type];
     if (!Array.isArray(n.inputs) || n.inputs.length !== def.inputs) return fail();
-    const inputs = n.inputs.map((i) => link(i, 'picture'));
+    const inputs = n.inputs.map((i) => link(i, true, false));
     const rawParams = isObj(n.params) ? n.params : {};
     const params: Record<string, Param> = {};
     for (const d of def.params) {
@@ -44,7 +51,8 @@ export function parseProject(text: string): Project {
       params[d.name] = {
         start: clamp(r.start === undefined ? d.default : num(r.start), d.min, d.max),
         end: r.end === undefined || r.end === null ? null : clamp(num(r.end), d.min, d.max),
-        from: r.from === undefined ? null : link(r.from, 'number'),
+        // a number drives a slider; a picture drives a slider or a map, and only on a picture node
+        from: r.from === undefined ? null : link(r.from, def.family === 'picture', !d.map),
       };
     }
     // code on code nodes only, keys on keys nodes only
@@ -59,20 +67,16 @@ export function parseProject(text: string): Project {
   }
   if (nodes.source?.type !== 'source' || nodes.out?.type !== 'out') return fail();
 
-  // no loops among pictures or among numbers: depth-first, a node met again while still on the stack is a loop
-  const acyclic = (links: (n: GraphNode) => (NodeId | null)[]) => {
-    const state = new Map<NodeId, 1 | 2>();
-    const visit = (id: NodeId | null) => {
-      if (id === null || state.get(id) === 2) return;
-      if (state.get(id) === 1) fail();
-      state.set(id, 1);
-      links(nodes[id]).forEach(visit);
-      state.set(id, 2);
-    };
-    Object.keys(nodes).forEach(visit);
+  // no loops through picture inputs or param wires: depth-first, a node met again while still on the stack is a loop
+  const state = new Map<NodeId, 1 | 2>();
+  const visit = (id: NodeId | null) => {
+    if (id === null || state.get(id) === 2) return;
+    if (state.get(id) === 1) fail();
+    state.set(id, 1);
+    wiredInto(nodes[id]).forEach(visit);
+    state.set(id, 2);
   };
-  acyclic((n) => n.inputs);
-  acyclic((n) => Object.values(n.params).map((v) => v.from));
+  Object.keys(nodes).forEach(visit);
 
   // the bounds the app's own controls keep; songOffset's upper bound depends on the song, which only the interface sees
   const duration = num(raw.duration), bpm = num(raw.bpm);

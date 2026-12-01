@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest';
 import {
-  addNode, allPictures, canMove, connectNumber, connectPicture, createProject, disconnect, insertOnEdge, moveNode,
+  addNode, allPictures, canMove, connectParam, connectPicture, createProject, disconnect, insertOnEdge, moveNode,
   pictureOrder, removeNode, setCode, setKeys, setParam, setPosition,
 } from './graph';
+import { MAKERS, REGISTRY } from './registry';
 
 test('new project is video -> out', () => {
   const p = createProject();
@@ -30,7 +31,7 @@ test('edits do not mutate', () => {
   const p = createProject(); const snap = JSON.stringify(p);
   const g = insertOnEdge(p, { to: 'out', index: 0 }, 'crt');
   const k = addNode(g.project, 'kick', 0, 0); const snap2 = JSON.stringify(k.project);
-  connectNumber(k.project, k.id, { node: g.id, param: 'amount' });
+  connectParam(k.project, k.id, { node: g.id, param: 'amount' });
   disconnect(k.project, { to: 'out', index: 0 });
   removeNode(k.project, g.id);
   setPosition(k.project, g.id, 5, 5);
@@ -81,21 +82,75 @@ test('connectPicture wires, and refuses loops and wrong kinds', () => {
   expect(connectPicture(p, 'out', { to: b.id, index: 0 })).toBe(p);
   expect(connectPicture(p, a.id, { to: b.id, index: 5 })).toBe(p);
 });
-test('connectNumber gives an effect slider its second mark, and refuses loops', () => {
+test('connectParam gives an effect slider its second mark, and refuses loops', () => {
   const g = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'glitch'); const k = addNode(g.project, 'kick', 0, 0);
-  const p = connectNumber(k.project, k.id, { node: g.id, param: 'amount' });
+  const p = connectParam(k.project, k.id, { node: g.id, param: 'amount' });
   expect(p.nodes[g.id].params.amount).toEqual({ start: 0.5, end: 1, from: k.id });
   const x = addNode(p, 'add', 0, 0); const y = addNode(x.project, 'multiply', 0, 0);
-  let q = connectNumber(y.project, x.id, { node: y.id, param: 'a' });
+  let q = connectParam(y.project, x.id, { node: y.id, param: 'a' });
   expect(q.nodes[y.id].params.a).toEqual({ start: 1, end: null, from: x.id });   // number nodes keep end null
-  expect(connectNumber(q, y.id, { node: x.id, param: 'a' })).toBe(q);            // loop
-  expect(connectNumber(q, g.id, { node: x.id, param: 'a' })).toBe(q);            // a picture is not a number
-  expect(connectNumber(q, x.id, { node: g.id, param: 'nope' })).toBe(q);
-  expect(connectNumber(q, x.id, { node: g.id, param: 'constructor' })).toBe(q);
+  expect(connectParam(q, y.id, { node: x.id, param: 'a' })).toBe(q);            // loop
+  expect(connectParam(q, g.id, { node: x.id, param: 'a' })).toBe(q);            // a picture cannot drive a number node
+  expect(connectParam(q, x.id, { node: g.id, param: 'nope' })).toBe(q);
+  expect(connectParam(q, x.id, { node: g.id, param: 'constructor' })).toBe(q);
+  expect(connectParam(q, 'ghost', { node: g.id, param: 'amount' })).toBe(q);
+});
+test('a picture can be wired into a slider or a map input, and loops through sliders are refused', () => {
+  const a = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'ascii'); const n = addNode(a.project, 'noise', 0, 0); const g = addNode(n.project, 'gradient', 0, 0);
+  let p = connectParam(g.project, n.id, { node: a.id, param: 'size' });
+  expect(p.nodes[a.id].params.size).toEqual({ start: 12, end: 48, from: n.id });
+  p = connectParam(p, g.id, { node: a.id, param: 'colour' });
+  expect(p.nodes[a.id].params.colour.from).toBe(g.id);
+  expect(pictureOrder(p).indexOf(n.id)).toBeLessThan(pictureOrder(p).indexOf(a.id));
+  expect(pictureOrder(p)).toContain(g.id);
+  const k = addNode(p, 'kick', 0, 0);
+  expect(connectParam(k.project, k.id, { node: a.id, param: 'colour' })).toBe(k.project);   // a number cannot be a map
+  expect(connectParam(k.project, n.id, { node: k.id, param: 'decay' })).toBe(k.project);    // a picture cannot drive a number node
+  expect(connectParam(p, a.id, { node: a.id, param: 'size' })).toBe(p);                      // itself
+  const c = insertOnEdge(p, { to: 'out', index: 0 }, 'crt');                                 // source -> ascii -> crt -> out
+  expect(connectParam(c.project, c.id, { node: a.id, param: 'size' })).toBe(c.project);     // crt depends on ascii already
+  expect(connectParam(p, 'out', { node: a.id, param: 'size' })).toBe(p);
+});
+test('a map input keeps no marks, and wiring the same picture again changes nothing', () => {
+  const a = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'ascii'); const g = addNode(a.project, 'gradient', 0, 0);
+  const p = connectParam(g.project, g.id, { node: a.id, param: 'colour' });
+  expect(p.nodes[a.id].params.colour).toEqual({ start: 0, end: null, from: g.id });
+  expect(connectParam(p, g.id, { node: a.id, param: 'colour' })).toBe(p);
+  expect(setParam(p, a.id, 'colour', { start: 0.5, end: 1 })).toBe(p);                       // a map has no slider to set
+  const s = addNode(p, 'shape', 0, 0);                                                        // a maker's slider takes a picture too
+  expect(connectParam(s.project, g.id, { node: s.id, param: 'size' }).nodes[s.id].params.size).toEqual({ start: 0.5, end: 1, from: g.id });
+});
+test('a picture wire is refused when the picture already depends on the target through a slider', () => {
+  const a = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'ascii'); const m = addNode(a.project, 'mix', 0, 0);
+  const p = connectParam(m.project, m.id, { node: a.id, param: 'size' });                    // ascii depends on mix
+  expect(connectPicture(p, a.id, { to: m.id, index: 0 })).toBe(p);
+  expect(connectPicture(p, 'source', { to: m.id, index: 0 }).nodes[m.id].inputs).toEqual(['source', null]);
+});
+test('the makers make a picture from nothing', () => {
+  expect(MAKERS).toEqual(['fill', 'gradient', 'shape', 'noise']);
+  for (const type of MAKERS) {
+    expect(REGISTRY[type]).toMatchObject({ family: 'picture', group: 'make', inputs: 0 });
+    const m = addNode(createProject(), type, 0, 0);
+    expect(m.project.nodes[m.id].inputs).toEqual([]);
+    expect(canMove(m.project, m.id)).toBe(false);
+  }
+  expect(REGISTRY.ascii.params.find((d) => d.name === 'colour')).toMatchObject({ map: true });
+  expect(REGISTRY.ascii.params.filter((d) => d.map)).toHaveLength(1);
+});
+test('allPictures puts a map before the picture it drives, wherever either sits', () => {
+  const a = addNode(createProject(), 'glitch', 0, 0); const s = addNode(a.project, 'shape', 0, 0);
+  const p = connectParam(s.project, s.id, { node: a.id, param: 'amount' });
+  expect(pictureOrder(p)).toEqual(['source', 'out']);
+  expect(allPictures(p)).toEqual(['source', 'out', s.id, a.id]);
+});
+test('RF4: removing a map clears the sliders it drove', () => {
+  const a = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'ascii'); const n = addNode(a.project, 'noise', 0, 0);
+  const p = connectParam(n.project, n.id, { node: a.id, param: 'size' });
+  expect(removeNode(p, n.id).nodes[a.id].params.size.from).toBeNull();
 });
 test('disconnect clears a wire of either kind', () => {
   const g = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'glitch'); const k = addNode(g.project, 'kick', 0, 0);
-  const p = connectNumber(k.project, k.id, { node: g.id, param: 'amount' });
+  const p = connectParam(k.project, k.id, { node: g.id, param: 'amount' });
   expect(disconnect(p, { node: g.id, param: 'amount' }).nodes[g.id].params.amount.from).toBeNull();
   expect(disconnect(p, { node: g.id, param: 'amount' }).nodes[g.id].params.amount.end).toBe(1);
   expect(disconnect(p, { to: 'out', index: 0 }).nodes.out.inputs).toEqual([null]);
@@ -114,7 +169,7 @@ test('edits that change nothing return the same project', () => {
 });
 test('RF4: removing nodes never leaves a dangling id', () => {
   const a = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'ascii'); const k = addNode(a.project, 'kick', 0, 0);
-  let p = connectNumber(k.project, k.id, { node: a.id, param: 'size' });
+  let p = connectParam(k.project, k.id, { node: a.id, param: 'size' });
   expect(removeNode(p, k.id).nodes[a.id].params.size.from).toBeNull();
   expect(removeNode(p, a.id).nodes.out.inputs).toEqual(['source']);              // bypassed
   expect(removeNode(p, a.id).nodes[k.id]).toBeDefined();                          // unconnected nodes survive
@@ -151,7 +206,7 @@ test('moveNode moves an effect to another wire and keeps its sliders', () => {
 });
 test('moveNode keeps number wires', () => {
   const k = addNode(p, 'kick', 0, 0);
-  const wired = connectNumber(k.project, k.id, { node: b, param: 'amount' });
+  const wired = connectParam(k.project, k.id, { node: b, param: 'amount' });
   const moved = moveNode(wired, b, { to: a, index: 0 });
   expect(moved.nodes[b].params.amount.from).toBe(k.id);
   expect(moved.nodes[k.id]).toBeDefined();
@@ -188,4 +243,14 @@ test('moves that change nothing, or are not allowed, return the same project', (
 test('moveNode does not mutate', () => {
   const snap = JSON.stringify(p); moveNode(p, a, { to: 'out', index: 0 });
   expect(JSON.stringify(p)).toBe(snap);
+});
+test('moveNode refuses a move that would loop through a map', () => {
+  const a = addNode(createProject(), 'glitch', 0, 0);
+  let q = connectPicture(a.project, 'source', { to: a.id, index: 0 });
+  const x = addNode(q, 'pixelate', 0, 0);
+  q = connectPicture(x.project, 'source', { to: x.id, index: 0 });
+  q = connectParam(q, a.id, { node: x.id, param: 'size' });           // x reads a as a map
+  q = connectPicture(q, x.id, { to: 'out', index: 0 });               // source -> x -> out
+  expect(moveNode(q, a.id, { to: 'out', index: 0 })).toBe(q);        // a would read x, which reads a
+  expect(moveNode(q, a.id, { to: x.id, index: 0 }).nodes[x.id].inputs).toEqual([a.id]);   // source -> a -> x: fine
 });

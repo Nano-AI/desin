@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { addNode, connectNumber, createProject, insertOnEdge, setCode, setParam } from './graph';
-import { beatPosition, evalNode, evalParam, keysAt, numberValue } from './params';
+import { addNode, connectParam, createProject, insertOnEdge, setCode, setParam } from './graph';
+import { beatPosition, driveOf, drivesOf, evalNode, evalParam, keysAt, numberValue } from './params';
 import { NUMBERS } from './registry';
 import type { NodeId, NumberType, Project, Timing } from './types';
 
@@ -10,7 +10,7 @@ const g = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'glitch');   //
 // adds a number node of `type` and wires it into node.param
 function wire(p: Project, type: NumberType, node: NodeId, param: string): { project: Project; id: NodeId } {
   const n = addNode(p, type, 0, 0);
-  return { project: connectNumber(n.project, n.id, { node, param }), id: n.id };
+  return { project: connectParam(n.project, n.id, { node, param }), id: n.id };
 }
 
 test('a start/end slider moves in a straight line and holds at the end', () => {
@@ -97,7 +97,7 @@ test('RF2: loops and bad numbers give 0, never NaN or a crash', () => {
 test('a number read twice in one evaluation gives the same value both times', () => {
   const m = addNode(createProject(), 'multiply', 0, 0);
   const tm = wire(m.project, 'time', m.id, 'a');
-  const p = connectNumber(tm.project, tm.id, { node: m.id, param: 'b' });
+  const p = connectParam(tm.project, tm.id, { node: m.id, param: 'b' });
   expect(numberValue(p, m.id, 3, T)).toBeCloseTo(9);
 });
 test('a hit envelope follows the latest hit', () => {
@@ -137,6 +137,43 @@ test('evalNode gives exactly the registry params', () => {
   expect(evalNode(s.project, s.id, 0, T)).toEqual({ pick: 0 });
   const c = addNode(createProject(), 'code', 0, 0);
   expect(Object.keys(evalNode(c.project, c.id, 0, T))).toEqual(['a', 'b', 'c', 'd']);
+});
+// source -> ascii -> out; p3 leaves ascii as it comes, p has size 8..40 driven by noise and colour by gradient,
+// p2 has size 8..40 driven by a kick
+function maps() {
+  const a = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'ascii'); const p3 = a.project;
+  const n = addNode(p3, 'noise', 0, 0); const gr = addNode(n.project, 'gradient', 0, 0);
+  const wired = connectParam(connectParam(gr.project, n.id, { node: a.id, param: 'size' }), gr.id, { node: a.id, param: 'colour' });
+  const p = setParam(wired, a.id, 'size', { start: 8, end: 40 });
+  const k = wire(p3, 'kick', a.id, 'size');
+  const p2 = setParam(k.project, a.id, 'size', { start: 8, end: 40 });
+  return { p, p2, p3, a: a.id, n: n.id, g: gr.id };
+}
+test('driveOf tells the engine how a slider is driven', () => {
+  const { p, p2, p3, a, n, g } = maps();
+  expect(driveOf(p, a, 'size', 3, T)).toEqual({ value: 8, span: 32, map: n });
+  expect(driveOf(p2, a, 'size', 1, T)).toEqual({ value: 40, span: 0, map: null });
+  expect(driveOf(p3, a, 'size', 3, T)).toEqual({ value: 12, span: 0, map: null });
+  expect(driveOf(p, a, 'colour', 0, T).map).toBe(g); expect(driveOf(p3, a, 'colour', 0, T)).toEqual({ value: 0, span: 0, map: null });
+  expect(Object.keys(drivesOf(p3, a, 0, T)).sort()).toEqual(['colour', 'green', 'size']);
+});
+test('a map input drives with nothing but its picture, and drivesOf agrees with driveOf', () => {
+  const { p, a, g } = maps();
+  expect(driveOf(p, a, 'colour', 2, T)).toEqual({ value: 0, span: 0, map: g });
+  expect(drivesOf(p, a, 2, T)).toEqual({ size: driveOf(p, a, 'size', 2, T), green: driveOf(p, a, 'green', 2, T), colour: driveOf(p, a, 'colour', 2, T) });
+});
+test('a picture-wired slider spans from its first mark to its second, the second defaulting to the max', () => {
+  const { p, a, n } = maps();
+  const back = setParam(p, a, 'size', { start: 40, end: 8 });
+  expect(driveOf(back, a, 'size', 0, T)).toEqual({ value: 40, span: -32, map: n });
+  const open = structuredClone(p);
+  open.nodes[a].params.size.end = null;
+  expect(driveOf(open, a, 'size', 0, T)).toEqual({ value: 8, span: 40, map: n });
+});
+test('a number reading a picture-wired slider gets its first mark', () => {
+  const { p, a } = maps();
+  expect(evalParam(p, a, 'size', 3, T)).toBe(8);
+  expect(evalNode(p, a, 3, T)).toEqual({ size: 8, green: 1, colour: 0 });
 });
 test('RF2/RF3: bad tempo or zero length never produce NaN', () => {
   const bad = { ...T, bpm: NaN };

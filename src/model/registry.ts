@@ -1,10 +1,13 @@
 import type { NodeType, NumberType, PictureType } from './types';
 
-export interface ParamDef { name: string; min: number; max: number; step: number; default: number }
-export interface NodeDef { family: 'picture' | 'number'; group: 'picture' | 'music' | 'time' | 'logic'; label: string; inputs: 0 | 1 | 2; params: ParamDef[] }
+export interface ParamDef { name: string; min: number; max: number; step: number; default: number; map?: true }   // map: no slider, takes only a picture
+export interface NodeDef { family: 'picture' | 'number'; group: 'picture' | 'make' | 'music' | 'time' | 'logic'; label: string; inputs: 0 | 1 | 2; params: ParamDef[] }
 
 const p = (name: string, min: number, max: number, step: number, def: number): ParamDef => ({ name, min, max, step, default: def });
+// a map's range is 0..0, so it holds no value of its own and a slider edit cannot give it one
+const map = (name: string): ParamDef => ({ name, min: 0, max: 0, step: 0, default: 0, map: true });
 const pic = (label: string, inputs: 0 | 1 | 2, params: ParamDef[] = []): NodeDef => ({ family: 'picture', group: 'picture', label, inputs, params });
+const make = (label: string, params: ParamDef[]): NodeDef => ({ family: 'picture', group: 'make', label, inputs: 0, params });
 const num = (group: 'music' | 'time' | 'logic', label: string, params: ParamDef[] = []): NodeDef => ({ family: 'number', group, label, inputs: 0, params });
 const decay = [p('decay', 0.05, 2, 0.01, 0.25)];
 const wide = (name: string, def: number) => p(name, -1000, 1000, 0.01, def);
@@ -12,7 +15,7 @@ const wide = (name: string, def: number) => p(name, -1000, 1000, 0.01, def);
 export const REGISTRY: Record<NodeType, NodeDef> = {
   source: pic('video', 0),
   out: pic('out', 1),
-  ascii: pic('ascii', 1, [p('size', 4, 48, 1, 12), p('green', 0, 1, 0.01, 1)]),
+  ascii: pic('ascii', 1, [p('size', 4, 48, 1, 12), p('green', 0, 1, 0.01, 1), map('colour')]),
   glitch: pic('glitch', 1, [p('amount', 0, 1, 0.01, 0.5)]),
   crt: pic('crt', 1, [p('amount', 0, 1, 0.01, 0.6)]),
   pixelate: pic('pixels', 1, [p('size', 1, 64, 1, 8)]),
@@ -22,6 +25,12 @@ export const REGISTRY: Record<NodeType, NodeDef> = {
   mirror: pic('mirror', 1, [p('segments', 1, 12, 1, 2)]),
   mix: pic('mix', 2, [p('amount', 0, 1, 0.01, 0.5), p('mode', 0, 3, 1, 0)]),
   switch: pic('switch', 2, [p('pick', 0, 1, 0.01, 0)]),
+  fill: make('fill', [p('hue', 0, 360, 1, 320), p('saturation', 0, 1, 0.01, 1), p('brightness', 0, 1, 0.01, 1)]),
+  gradient: make('gradient', [p('angle', 0, 360, 1, 90), p('radial', 0, 1, 1, 0), p('repeat', 1, 16, 1, 1), p('colour', 0, 1, 0.01, 0),
+    p('hue', 0, 360, 1, 320), p('hue2', 0, 360, 1, 60)]),
+  shape: make('shape', [p('sides', 0, 12, 1, 0), p('size', 0, 1, 0.01, 0.5), p('soft', 0, 1, 0.01, 0.02), p('ring', 0, 1, 0.01, 0),
+    p('x', 0, 1, 0.01, 0.5), p('y', 0, 1, 0.01, 0.5), p('repeat', 1, 12, 1, 1)]),
+  noise: make('noise', [p('scale', 1, 64, 0.5, 6), p('speed', 0, 4, 0.01, 0.5), p('detail', 1, 6, 1, 3)]),
   beat: num('music', 'beat', decay),
   kick: num('music', 'kick', decay),
   snare: num('music', 'snare', decay),
@@ -43,5 +52,6 @@ export const REGISTRY: Record<NodeType, NodeDef> = {
 };
 
 export const EFFECTS: PictureType[] = ['ascii', 'glitch', 'crt', 'pixelate', 'colour', 'glow', 'rgbsplit', 'mirror', 'mix', 'switch'];
+export const MAKERS: PictureType[] = ['fill', 'gradient', 'shape', 'noise'];
 export const NUMBERS: NumberType[] = ['beat', 'kick', 'snare', 'hat', 'wobble', 'time', 'progress', 'beatcount', 'random', 'keys',
   'add', 'multiply', 'invert', 'greater', 'pick', 'every', 'between', 'code'];

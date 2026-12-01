@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { addNode, connectNumber, connectPicture, createProject, disconnect, insertOnEdge } from './graph';
+import { addNode, connectParam, connectPicture, createProject, disconnect, insertOnEdge } from './graph';
 import { tidy } from './layout';
 import type { Project } from './types';
 
@@ -46,10 +46,10 @@ function busy() {
   const ascii = addNode(p, 'ascii', -50, 7); p = ascii.project;
   const time = addNode(p, 'time', 3, 3); const add = addNode(time.project, 'add', 3, 3);
   const kick = addNode(add.project, 'kick', 3, 3); const rnd = addNode(kick.project, 'random', 3, 3);
-  p = connectNumber(rnd.project, time.id, { node: add.id, param: 'a' });
-  p = connectNumber(p, add.id, { node: g.id, param: 'amount' });
-  p = connectNumber(p, kick.id, { node: ascii.id, param: 'size' });
-  p = connectNumber(p, add.id, { node: crt.id, param: 'amount' });
+  p = connectParam(rnd.project, time.id, { node: add.id, param: 'a' });
+  p = connectParam(p, add.id, { node: g.id, param: 'amount' });
+  p = connectParam(p, kick.id, { node: ascii.id, param: 'size' });
+  p = connectParam(p, add.id, { node: crt.id, param: 'amount' });
   return { p, ids: { m: m.id, g: g.id, crt: crt.id, ascii: ascii.id, time: time.id, add: add.id, kick: kick.id, rnd: rnd.id } };
 }
 
@@ -77,5 +77,19 @@ test('unreachable pictures sit below the reachable ones, numbers below all pictu
 });
 test('tidy of a tidy project changes nothing', () => {
   const t = tidy(busy().p);
+  expect(tidy(t)).toBe(t);
+});
+test('after tidy, a map sits to the left of the node it drives', () => {
+  const { p, ids } = busy();
+  const n = addNode(p, 'noise', 0, 0); const s = addNode(n.project, 'shape', 0, 0); const f = addNode(s.project, 'fill', 0, 0);
+  let q = connectParam(f.project, n.id, { node: ids.g, param: 'amount' });   // into a reachable effect
+  q = connectParam(q, s.id, { node: ids.ascii, param: 'size' });             // into a loose one
+  q = connectParam(q, f.id, { node: s.id, param: 'x' });                     // a map of a map
+  const t = tidy(q);
+  for (const [map, node] of [[n.id, ids.g], [s.id, ids.ascii], [f.id, s.id]]) expect(t.nodes[map].x, map).toBeLessThan(t.nodes[node].x);
+  const nodes = Object.values(t.nodes);
+  for (const v of nodes) expect(Number.isFinite(v.y), v.id).toBe(true);
+  expect(new Set(nodes.map((v) => `${v.x},${v.y}`)).size).toBe(nodes.length);
+  expect(t.nodes[n.id].y).toBeGreaterThan(t.nodes[ids.g].y);                 // below, like a second input
   expect(tidy(t)).toBe(t);
 });

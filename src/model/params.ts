@@ -102,8 +102,31 @@ export function evalParam(p: Project, node: NodeId, name: string, t: number, tim
   return param(p, p.nodes[node], name, t, timing, new Map());
 }
 
+// A picture wired in returns its first mark from evalParam and evalNode; driveOf says how it moves the slider.
 export function evalNode(p: Project, node: NodeId, t: number, timing: Timing): Record<string, number> {
   const n = p.nodes[node];
   const seen: Seen = new Map();
   return Object.fromEntries(REGISTRY[n.type].params.map((d) => [d.name, param(p, n, d.name, t, timing, seen)]));
+}
+
+// What the engine needs per slider: a slider is value + span * (the map's brightness at each pixel).
+// A map param's range is 0..0, so a wired map comes out as { value: 0, span: 0, map }.
+export interface Drive { value: number; span: number; map: NodeId | null }
+
+function drive(p: Project, n: GraphNode, name: string, t: number, timing: Timing, seen: Seen): Drive {
+  const prm = n.params[name];
+  const map = prm.from !== null && p.nodes[prm.from] && REGISTRY[p.nodes[prm.from].type].family === 'picture' ? prm.from : null;
+  if (map === null) return { value: param(p, n, name, t, timing, seen), span: 0, map };
+  const d = REGISTRY[n.type].params.find((x) => x.name === name)!;
+  return { value: prm.start, span: (prm.end ?? d.max) - prm.start, map };
+}
+
+export function driveOf(p: Project, node: NodeId, name: string, t: number, timing: Timing): Drive {
+  return drive(p, p.nodes[node], name, t, timing, new Map());
+}
+
+export function drivesOf(p: Project, node: NodeId, t: number, timing: Timing): Record<string, Drive> {
+  const n = p.nodes[node];
+  const seen: Seen = new Map();
+  return Object.fromEntries(REGISTRY[n.type].params.map((d) => [d.name, drive(p, n, d.name, t, timing, seen)]));
 }

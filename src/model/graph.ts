@@ -4,7 +4,6 @@ import type { Edge, GraphNode, Key, NodeId, NodeType, Param, PictureType, Port, 
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const isPicture = (n: GraphNode | undefined): n is GraphNode => !!n && REGISTRY[n.type].family === 'picture';
-const isNumber = (n: GraphNode | undefined): n is GraphNode => !!n && REGISTRY[n.type].family === 'number';
 const put = <T>(xs: T[], i: number, v: T): T[] => xs.map((x, k) => (k === i ? v : x));
 
 function makeNode(id: NodeId, type: NodeType, inputs: (NodeId | null)[], x: number, y: number): GraphNode {
@@ -24,8 +23,11 @@ function nextId(p: Project): NodeId {
 
 const withNode = (p: Project, n: GraphNode): Project => ({ ...p, nodes: { ...p.nodes, [n.id]: n } });
 
-// does following links from `start` reach `goal`?
-function reaches(p: Project, start: NodeId, goal: NodeId, links: (n: GraphNode) => (NodeId | null)[]): boolean {
+// every node n reads: its picture inputs, then whatever is wired into its params (numbers, and pictures used as maps)
+export const wiredInto = (n: GraphNode): (NodeId | null)[] => [...n.inputs, ...Object.values(n.params).map((v) => v.from)];
+
+// does following wires upstream from `start` reach `goal`?
+function reaches(p: Project, start: NodeId, goal: NodeId): boolean {
   const seen = new Set<NodeId>();
   const stack = [start];
   while (stack.length) {
@@ -33,11 +35,10 @@ function reaches(p: Project, start: NodeId, goal: NodeId, links: (n: GraphNode) 
     if (id === goal) return true;
     if (seen.has(id) || !p.nodes[id]) continue;
     seen.add(id);
-    for (const x of links(p.nodes[id])) if (x !== null) stack.push(x);
+    for (const x of wiredInto(p.nodes[id])) if (x !== null) stack.push(x);
   }
   return false;
 }
-const numberLinks = (n: GraphNode) => Object.values(n.params).map((v) => v.from);
 
 export function createProject(): Project {
   return {
@@ -70,18 +71,21 @@ export function connectPicture(p: Project, from: NodeId, edge: Edge): Project {
   const target = p.nodes[edge.to];
   const cur = target?.inputs[edge.index];
   if (!isPicture(source) || source.type === 'out' || cur === undefined || cur === from) return p;
-  if (reaches(p, from, edge.to, (n) => n.inputs)) return p;   // edge.to already feeds from: a loop
+  if (reaches(p, from, edge.to)) return p;   // edge.to already feeds from: a loop
   return withNode(p, { ...target, inputs: put(target.inputs, edge.index, from) });
 }
 
-export function connectNumber(p: Project, from: NodeId, port: Port): Project {
+// A number may drive any slider; a picture (not out) may drive any slider or map of a picture node.
+export function connectParam(p: Project, from: NodeId, port: Port): Project {
+  const source = p.nodes[from];
   const target = p.nodes[port.node];
-  if (!isNumber(p.nodes[from]) || !target || !Object.hasOwn(target.params, port.param)) return p;
-  if (reaches(p, from, port.node, numberLinks)) return p;
+  if (!source || !target || !Object.hasOwn(target.params, port.param)) return p;
+  const d = REGISTRY[target.type].params.find((x) => x.name === port.param)!;
+  const ok = isPicture(source) ? source.type !== 'out' && isPicture(target) : !d.map;
+  if (!ok || reaches(p, from, port.node)) return p;
   const cur = target.params[port.param];
   // an effect slider gets its second mark, so the wire has somewhere to push it
-  const max = REGISTRY[target.type].params.find((d) => d.name === port.param)!.max;
-  const end = isPicture(target) && cur.end === null ? max : cur.end;
+  const end = isPicture(target) && !d.map && cur.end === null ? d.max : cur.end;
   if (cur.from === from && cur.end === end) return p;
   return withNode(p, { ...target, params: { ...target.params, [port.param]: { ...cur, end, from } } });
 }
@@ -97,7 +101,7 @@ export function disconnect(p: Project, at: Edge | Port): Project {
   return withNode(p, { ...target, params: { ...target.params, [at.param]: { ...target.params[at.param], from: null } } });
 }
 
-// A picture with one input is bypassed; otherwise its consumers get null. Wires from a number become null.
+// A picture with one input is bypassed; otherwise its consumers get null. Param wires from it become null.
 export function removeNode(p: Project, id: NodeId): Project {
   const node = p.nodes[id];
   if (!node || id === 'source' || id === 'out') return p;
@@ -129,15 +133,19 @@ export function moveNode(p: Project, id: NodeId, edge: Edge): Project {
   const nodes = { ...p.nodes };
   for (const n of Object.values(p.nodes)) if (n.inputs.includes(id)) nodes[n.id] = { ...n, inputs: n.inputs.map((x) => (x === id ? bypass : x)) };
   const t = nodes[edge.to];
+  const fed = t.inputs[edge.index];
   nodes[edge.to] = { ...t, inputs: put(t.inputs, edge.index, id) };
-  nodes[id] = { ...node, inputs: [t.inputs[edge.index]] };
-  return { ...p, nodes };
+  nodes[id] = { ...node, inputs: [fed] };
+  const next = { ...p, nodes };
+  // only param wires can still lead back to id: a picture it drives as a map must not become its input
+  return fed !== null && reaches(next, fed, id) ? p : next;
 }
 
 export function setParam(p: Project, node: NodeId, name: string, patch: Partial<Pick<Param, 'start' | 'end'>>): Project {
   const n = p.nodes[node];
   if (!n || !Object.hasOwn(n.params, name)) return p;
   const d = REGISTRY[n.type].params.find((x) => x.name === name)!;
+  if (d.map) return p;   // a map has no slider
   const cur = n.params[name];
   // a value that is not a number is ignored, so nothing unsaveable gets in
   const fit = (v: number | null | undefined, old: number | null) =>
@@ -177,14 +185,14 @@ export function cleanKeys(keys: Key[]): Key[] {
     .sort((a, b) => a.t - b.t);
 }
 
-// picture nodes reachable from roots, each after its inputs
+// picture nodes reachable from roots, each after its inputs and the maps wired into its params
 function visitPictures(p: Project, roots: NodeId[]): NodeId[] {
   const seen = new Set<NodeId>();
   const order: NodeId[] = [];
   const visit = (id: NodeId | null) => {
     if (id === null || seen.has(id) || !isPicture(p.nodes[id])) return;
     seen.add(id);
-    p.nodes[id].inputs.forEach(visit);
+    wiredInto(p.nodes[id]).forEach(visit);
     order.push(id);
   };
   roots.forEach(visit);

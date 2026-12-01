@@ -1,3 +1,4 @@
+import { REGISTRY } from '../model/registry';
 import type { PictureType } from '../model/types';
 
 export type ShaderType = Exclude<PictureType, 'source' | 'out'>;
@@ -35,118 +36,135 @@ uniform float uScale;
 out vec4 outColor;
 const vec3 LUMA = vec3(0.299, 0.587, 0.114);
 float hash(float n) { return fract(sin(n * 91.345) * 47453.5453); }
+// h in degrees
+vec3 hsv(float h, float s, float v) {
+  vec3 k = clamp(abs(mod(h / 60.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+  return v * mix(vec3(1.0), k, s);
+}
 // every effect ends here; the zero term keeps uTime, uBeat and uScale in use where the effect ignores them
 vec4 opaque(vec3 c) { return vec4(c, 1.0 + 0.0 * (uTime + uBeat + uScale)); }
 `;
 
+const glsl = (x: number) => (Number.isInteger(x) ? x.toFixed(1) : String(x));
+
+// The shared header, then per slider its value u_, its span s_ and its map m_, read through P_ (the map's brightness
+// at this pixel moves the slider from u_ by up to s_, kept in the slider's range); per map input its picture m_,
+// and k_ = 1 when one is wired. The engine compiles prelude(type) + SHADERS[type].
+export function prelude(type: ShaderType): string {
+  return HEAD + REGISTRY[type].params.map(({ name: n, min, max, map }) => (map
+    ? `uniform sampler2D m_${n};\nuniform float k_${n};\n`
+    : `uniform float u_${n};\nuniform float s_${n};\nuniform sampler2D m_${n};\n`
+      + `#define P_${n} (clamp(u_${n} + s_${n} * dot(texture(m_${n}, gl_FragCoord.xy / uRes).rgb, LUMA), ${glsl(min)}, ${glsl(max)}))\n`)).join('');
+}
+
+// Bodies read each slider once, at the top of main, into a local.
 export const SHADERS: Record<ShaderType, string> = {
-  ascii: HEAD + `uniform sampler2D uAtlas;
-uniform float u_size;
-uniform float u_green;
+  ascii: `uniform sampler2D uAtlas;
 const float COUNT = ${GLYPHS.length}.0;
 void main() {
-  // the cell height snaps to whole pixels so glyph rows stay crisp; at 720 high a whole size is unchanged
-  float h = max(1.0, floor(u_size * uScale + 0.5));
+  // the cell height snaps to whole pixels so glyph rows stay crisp; at 720 high a whole size is unchanged.
+  // A size map is read at this pixel, so cells may differ in size from place to place.
+  float h = max(1.0, floor(P_size * uScale + 0.5));
+  float green = P_green;
   vec2 cell = vec2(h * 0.6, h);
   vec2 at = floor(gl_FragCoord.xy / cell);
-  vec3 c = texture(uTex, (at + 0.5) * cell / uRes).rgb;
+  vec2 centre = (at + 0.5) * cell / uRes;
+  vec3 c = texture(uTex, centre).rgb;
   float l = dot(c, LUMA);
   float idx = floor(clamp(l, 0.0, 0.999) * COUNT);
   vec2 f = fract(gl_FragCoord.xy / cell);
   // explicit gradients: fract() jumps at cell edges would otherwise pick the wrong mip level
   float ink = textureGrad(uAtlas, vec2((idx + f.x) / COUNT, f.y), vec2(1.0 / (cell.x * COUNT), 0.0), vec2(0.0, 1.0 / cell.y)).r;
   vec3 own = c / max(max(c.r, max(c.g, c.b)), 0.05);
-  vec3 tint = mix(own, vec3(64.0, 255.0, 115.0) / 255.0, u_green);
+  vec3 tint = mix(own, vec3(64.0, 255.0, 115.0) / 255.0, green);
+  // a wired colour map inks each glyph with the map's colour at the centre of its cell
+  tint = mix(tint, texture(m_colour, centre).rgb, k_colour);
   outColor = opaque(tint * min(1.0, ink * 1.7));
 }`,
 
-  glitch: HEAD + `uniform float u_amount;
-void main() {
+  glitch: `void main() {
+  float amount = P_amount;
   vec2 uv = gl_FragCoord.xy / uRes;
   float t = floor(uTime * 10.0);
   float band = floor(uv.y * mix(5.0, 36.0, hash(t * 1.7)));
-  float on = step(1.0 - u_amount * 0.7, hash(band * 13.1 + t));
-  float shift = (hash(band * 5.3 + t * 3.7) - 0.5) * 0.5 * u_amount * on;
+  float on = step(1.0 - amount * 0.7, hash(band * 13.1 + t));
+  float shift = (hash(band * 5.3 + t * 3.7) - 0.5) * 0.5 * amount * on;
   vec2 block = floor(uv * vec2(8.0, 5.0));
   float jump = hash(block.x * 7.0 + block.y * 31.0 + t * 1.3);
-  if (jump > 1.0 - u_amount * 0.12) uv += (vec2(hash(jump * 9.0), hash(jump * 5.0)) - 0.5) * 0.3 * u_amount;
+  if (jump > 1.0 - amount * 0.12) uv += (vec2(hash(jump * 9.0), hash(jump * 5.0)) - 0.5) * 0.3 * amount;
   uv.x += shift;
-  float split = 0.012 * u_amount + abs(shift) * 0.25;
+  float split = 0.012 * amount + abs(shift) * 0.25;
   vec3 c = vec3(texture(uTex, uv + vec2(split, 0.0)).r, texture(uTex, uv).g, texture(uTex, uv - vec2(split, 0.0)).b);
-  c += (hash(floor(uv.y * uRes.y * 0.5 / uScale) + t) - 0.5) * 0.3 * u_amount * on;
+  c += (hash(floor(uv.y * uRes.y * 0.5 / uScale) + t) - 0.5) * 0.3 * amount * on;
   outColor = opaque(c);
 }`,
 
-  crt: HEAD + `uniform float u_amount;
-void main() {
+  crt: `void main() {
+  float amount = P_amount;
   vec2 p = gl_FragCoord.xy / uRes * 2.0 - 1.0;
-  p *= 1.0 + u_amount * 0.09 * p.yx * p.yx;
+  p *= 1.0 + amount * 0.09 * p.yx * p.yx;
   vec2 uv = p * 0.5 + 0.5;
   if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) { outColor = opaque(vec3(0.0)); return; }
-  float fringe = 0.0025 * u_amount;
+  float fringe = 0.0025 * amount;
   vec3 c = vec3(texture(uTex, uv + vec2(fringe, 0.0)).r, texture(uTex, uv).g, texture(uTex, uv - vec2(fringe, 0.0)).b);
   vec3 halo = texture(uTex, uv + vec2(0.004, 0.0)).rgb + texture(uTex, uv - vec2(0.004, 0.0)).rgb
             + texture(uTex, uv + vec2(0.0, 0.006)).rgb + texture(uTex, uv - vec2(0.0, 0.006)).rgb;
-  c += halo * 0.12 * u_amount;
-  c *= 1.0 - u_amount * 0.35 * (0.5 + 0.5 * sin(gl_FragCoord.y * 1.5708 / uScale));
-  c *= 1.0 - u_amount * 0.25 * dot(p, p);
-  outColor = opaque(c * (1.0 + 0.25 * u_amount));
+  c += halo * 0.12 * amount;
+  c *= 1.0 - amount * 0.35 * (0.5 + 0.5 * sin(gl_FragCoord.y * 1.5708 / uScale));
+  c *= 1.0 - amount * 0.25 * dot(p, p);
+  outColor = opaque(c * (1.0 + 0.25 * amount));
 }`,
 
-  pixelate: HEAD + `uniform float u_size;
-void main() {
-  float block = u_size * uScale;
+  // a size map gives each pixel its own block size
+  pixelate: `void main() {
+  float block = P_size * uScale;
   vec2 at = floor(gl_FragCoord.xy / block);
   outColor = opaque(texture(uTex, (at + 0.5) * block / uRes).rgb);
 }`,
 
-  colour: HEAD + `uniform float u_hue;
-uniform float u_saturation;
-uniform float u_levels;
-void main() {
+  colour: `void main() {
+  float a = radians(P_hue);
+  float saturation = P_saturation;
+  float steps = P_levels - 1.0;
   vec3 c = texture(uTex, gl_FragCoord.xy / uRes).rgb;
   // rotate about the grey axis
   vec3 k = vec3(0.57735027);
-  float a = radians(u_hue);
   c = c * cos(a) + cross(k, c) * sin(a) + k * dot(k, c) * (1.0 - cos(a));
-  c = clamp(mix(vec3(dot(c, LUMA)), c, u_saturation), 0.0, 1.0);
-  float steps = u_levels - 1.0;
+  c = clamp(mix(vec3(dot(c, LUMA)), c, saturation), 0.0, 1.0);
   outColor = opaque(floor(c * steps + 0.5) / steps);
 }`,
 
   // ponytail: one pass of 16 taps on a golden-angle spiral; a separable two-pass blur if large sizes look grainy
-  glow: HEAD + `uniform float u_amount;
-uniform float u_size;
-const int TAPS = 16;
+  glow: `const int TAPS = 16;
 vec3 bright(vec2 uv) {
   vec3 c = texture(uTex, uv).rgb;
   return c * smoothstep(0.5, 1.0, dot(c, LUMA));
 }
 void main() {
+  float amount = P_amount;
+  float radius = P_size * uScale;
   vec2 uv = gl_FragCoord.xy / uRes;
   vec3 sum = vec3(0.0);
   for (int i = 0; i < TAPS; i++) {
-    float r = sqrt((float(i) + 0.5) / float(TAPS)) * u_size * uScale;
+    float r = sqrt((float(i) + 0.5) / float(TAPS)) * radius;
     float a = float(i) * 2.39996323;
     sum += bright(uv + r * vec2(cos(a), sin(a)) / uRes);
   }
-  outColor = opaque(texture(uTex, uv).rgb + u_amount * sum / float(TAPS));
+  outColor = opaque(texture(uTex, uv).rgb + amount * sum / float(TAPS));
 }`,
 
-  rgbsplit: HEAD + `uniform float u_amount;
-uniform float u_angle;
-void main() {
+  rgbsplit: `void main() {
+  float a = radians(P_angle);
   vec2 uv = gl_FragCoord.xy / uRes;
-  float a = radians(u_angle);
-  vec2 d = vec2(cos(a), sin(a)) * u_amount * 0.03 * uRes.x / uRes;
+  vec2 d = vec2(cos(a), sin(a)) * P_amount * 0.03 * uRes.x / uRes;
   outColor = opaque(vec3(texture(uTex, uv + d).r, texture(uTex, uv).g, texture(uTex, uv - d).b));
 }`,
 
-  mirror: HEAD + `uniform float u_segments;
-const float TAU = 6.28318531;
+  mirror: `const float TAU = 6.28318531;
 void main() {
+  // whole segments, rounded down as before, so a slider moving between its marks steps where it always did
+  float n = floor(P_segments);
   vec2 uv = gl_FragCoord.xy / uRes;
-  float n = floor(u_segments);
   if (n < 2.0) {
     uv.x = min(uv.x, 1.0 - uv.x);
   } else {
@@ -159,24 +177,109 @@ void main() {
   outColor = opaque(texture(uTex, uv).rgb);
 }`,
 
-  mix: HEAD + `uniform sampler2D uTexB;
-uniform float u_amount;
-uniform float u_mode;
+  mix: `uniform sampler2D uTexB;
 void main() {
+  float amount = P_amount;
+  int m = int(P_mode);
   vec2 uv = gl_FragCoord.xy / uRes;
   vec3 a = texture(uTex, uv).rgb;
   vec3 b = texture(uTexB, uv).rgb;
-  int m = int(u_mode);
   vec3 blend = m == 0 ? b : m == 1 ? a + b : m == 2 ? a * b : abs(a - b);
-  outColor = opaque(mix(a, blend, u_amount));
+  outColor = opaque(mix(a, blend, amount));
 }`,
 
-  switch: HEAD + `uniform sampler2D uTexB;
-uniform float u_pick;
+  switch: `uniform sampler2D uTexB;
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
   vec3 a = texture(uTex, uv).rgb;
   vec3 b = texture(uTexB, uv).rgb;
-  outColor = opaque(u_pick >= 0.5 ? b : a);
+  outColor = opaque(P_pick >= 0.5 ? b : a);
+}`,
+
+  // The makers draw from nothing. Every size is measured in picture heights, so a picture looks the same at any
+  // resolution, and white is 1 so the picture works as a map.
+  fill: `void main() {
+  outColor = opaque(hsv(P_hue, P_saturation, P_brightness));
+}`,
+
+  gradient: `void main() {
+  float a = radians(P_angle);
+  float radial = P_radial;
+  float n = floor(P_repeat + 0.5);
+  float colour = P_colour;
+  float from = P_hue;
+  float to = P_hue2;
+  vec2 p = (gl_FragCoord.xy - 0.5 * uRes) / uRes.y;   // from the centre, in picture heights
+  vec2 corner = 0.5 * vec2(uRes.x / uRes.y, 1.0);
+  vec2 d = vec2(cos(a), sin(a));
+  // 0 on one edge of the picture to 1 on the opposite one, along the angle; or 0 at the centre to 1 at the corners
+  float along = clamp(0.5 + dot(p, d) / (2.0 * dot(corner, abs(d))), 0.0, 1.0);
+  float t = mix(along, length(p) / length(corner), radial);
+  // n ramps, each 0 to 1, with 1 kept at the far end
+  t *= n;
+  t -= min(floor(t), n - 1.0);
+  outColor = opaque(mix(vec3(t), hsv(mix(from, to, t), 1.0, 1.0), colour));
+}`,
+
+  shape: `const float TAU = 6.28318531;
+void main() {
+  float sides = floor(P_sides + 0.5);
+  float r = 0.5 * P_size;
+  float soft = P_soft;
+  float ring = P_ring;
+  vec2 at = vec2(P_x, P_y);
+  float n = floor(P_repeat + 0.5);
+  // n by n tiles, each the picture made n times smaller; p runs from the shape's centre, in tile heights
+  vec2 p = (fract(gl_FragCoord.xy / uRes * n) - at) * vec2(uRes.x / uRes.y, 1.0);
+  // how far out from the centre: a circle, or the furthest of the polygon's edges (a flat one at the bottom)
+  float d = length(p);
+  if (sides > 0.5) {
+    d = -p.y;
+    for (int k = 1; k < 12; k++) {
+      if (float(k) >= sides) break;
+      float e = TAU * float(k) / sides;
+      d = max(d, dot(p, vec2(sin(e), -cos(e))));
+    }
+  }
+  d -= r;
+  // an outline ring * r thick, inside the edge; at 1 it is the whole shape (an inner edge of no size would leave a dot)
+  if (ring > 0.0 && ring < 1.0) d = abs(d + 0.5 * ring * r) - 0.5 * ring * r;
+  // soft is the width of the blurred edge; at least a pixel, so a hard edge is still smooth
+  float w = max(0.5 * soft, n / uRes.y);
+  outColor = opaque(vec3(1.0 - smoothstep(-w, w, d)));
+}`,
+
+  noise: `// a value in 0..1 for each lattice point: hash without sine (Dave Hoskins), steady for large coordinates
+float lattice(vec3 q) {
+  q = fract(q * 0.1031);
+  q += dot(q, q.zyx + 31.32);
+  return fract((q.x + q.y) * q.z);
+}
+// value noise, smoothly blended between the lattice points around q
+float smooth3(vec3 q) {
+  vec3 i = floor(q);
+  vec3 f = fract(q);
+  f = f * f * (3.0 - 2.0 * f);
+  vec2 e = vec2(1.0, 0.0);
+  return mix(
+    mix(mix(lattice(i), lattice(i + e.xyy), f.x), mix(lattice(i + e.yxy), lattice(i + e.xxy), f.x), f.y),
+    mix(mix(lattice(i + e.yyx), lattice(i + e.xyx), f.x), mix(lattice(i + e.yxx), lattice(i + e.xxx), f.x), f.y),
+    f.z);
+}
+void main() {
+  float octaves = floor(P_detail + 0.5);
+  // scale cells across the height; time is the third axis, so the noise moves through itself at speed
+  vec3 q = vec3(gl_FragCoord.xy / uRes.y * P_scale, uTime * P_speed);
+  float sum = 0.0;
+  float amp = 1.0;
+  float total = 0.0;
+  for (int k = 0; k < 6; k++) {
+    if (float(k) >= octaves) break;
+    sum += amp * smooth3(q);
+    total += amp;
+    amp *= 0.5;
+    q = q * 2.0 + 19.19;   // each octave finer, and shifted so the lattices do not line up
+  }
+  outColor = opaque(vec3(sum / total));
 }`,
 };

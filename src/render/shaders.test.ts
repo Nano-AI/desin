@@ -1,26 +1,76 @@
 import { expect, test } from 'vitest';
-import { EFFECTS, REGISTRY } from '../model/registry';
-import { SHADERS, type ShaderType } from './shaders';
+import { EFFECTS, MAKERS, REGISTRY } from '../model/registry';
+import { prelude, SHADERS, type ShaderType } from './shaders';
 
-test('there is a shader for every effect, and it declares every slider', () => {
-  for (const type of EFFECTS) {
-    const src = SHADERS[type as ShaderType];
-    expect(src, type).toBeTruthy();
-    for (const p of REGISTRY[type].params) expect(src, `${type}.${p.name}`).toMatch(new RegExp(`uniform float u_${p.name}\\b`));
-    for (const u of ['uTex', 'uRes', 'uTime', 'uBeat']) expect(src, `${type} ${u}`).toContain(u);
+const TYPES = [...EFFECTS, ...MAKERS] as ShaderType[];
+const full = (type: ShaderType) => prelude(type) + SHADERS[type];
+
+test('there is a shader for every effect and maker, with the shared uniforms', () => {
+  for (const type of TYPES) {
+    expect(SHADERS[type], type).toBeTruthy();
+    for (const u of ['uTex', 'uRes', 'uTime', 'uBeat']) expect(full(type), `${type} ${u}`).toContain(u);
   }
   expect(SHADERS.mix).toContain('uTexB'); expect(SHADERS.switch).toContain('uTexB');
 });
+test('every shader body reads its sliders through P_ and its maps through m_/k_', () => {
+  for (const type of [...EFFECTS, ...MAKERS]) for (const d of REGISTRY[type].params) {
+    const body = SHADERS[type as ShaderType];
+    if (d.map) { expect(body, `${type}.${d.name}`).toContain(`m_${d.name}`); expect(body).toContain(`k_${d.name}`); }
+    else { expect(body, `${type}.${d.name}`).toMatch(new RegExp(`\\bP_${d.name}\\b`)); expect(body).not.toMatch(new RegExp(`\\bu_${d.name}\\b`)); }
+  }
+});
+test('the generated prelude declares every slider and map of a type', () => {
+  const src = prelude('ascii');
+  for (const s of ['uniform float u_size', 'uniform float s_size', 'uniform sampler2D m_size', '#define P_size', 'uniform sampler2D m_colour', 'uniform float k_colour']) expect(src).toContain(s);
+});
+test('a slider reads its map at the pixel, by brightness, clamped to its range', () => {
+  expect(prelude('ascii')).toContain('#define P_size (clamp(u_size + s_size * dot(texture(m_size, gl_FragCoord.xy / uRes).rgb, LUMA), 4.0, 48.0))');
+  expect(prelude('shape')).toContain('#define P_soft (clamp(u_soft + s_soft * dot(texture(m_soft, gl_FragCoord.xy / uRes).rgb, LUMA), 0.0, 1.0))');
+  expect(prelude('ascii')).not.toContain('u_colour');
+  // the defines come after everything they name
+  for (const type of TYPES) {
+    const src = prelude(type);
+    const first = src.indexOf('#define P_');
+    if (first < 0) continue;
+    for (const name of ['uniform vec2 uRes', 'const vec3 LUMA']) expect(src.indexOf(name), `${type} ${name}`).toBeLessThan(first);
+    for (const d of REGISTRY[type].params) if (!d.map) expect(src.indexOf(`m_${d.name};`)).toBeLessThan(src.indexOf(`#define P_${d.name} `));
+  }
+});
 test('switch shows B when pick reaches one half, and no longer keeps time by itself', () => {
-  expect(SHADERS.switch).toContain('u_pick >= 0.5 ? b : a');
+  expect(SHADERS.switch).toContain('P_pick >= 0.5 ? b : a');
   expect(SHADERS.switch).not.toContain('u_every');
 });
+test('ascii takes its ink from the colour map when one is wired', () => {
+  expect(SHADERS.ascii).toMatch(/mix\(tint, texture\(m_colour, centre\)\.rgb, k_colour\)/);
+});
 test('every shader declares uScale, and the pixel-measured effects scale by it', () => {
-  for (const [type, src] of Object.entries(SHADERS)) expect(src, type).toMatch(/uniform float uScale\b/);
+  for (const type of TYPES) expect(full(type), type).toMatch(/uniform float uScale\b/);
   for (const type of ['ascii', 'pixelate', 'glow', 'crt', 'glitch'] as const) {
     expect(SHADERS[type].slice(SHADERS[type].indexOf('void main')), type).toContain('uScale');
   }
 });
+test('the makers read no picture, and measure by the height', () => {
+  for (const type of MAKERS) expect(SHADERS[type as ShaderType], type).not.toMatch(/\buTex/);
+  for (const type of ['gradient', 'shape', 'noise'] as const) expect(SHADERS[type], type).toContain('/ uRes.y');
+});
 test('no shader reads anything but its uniforms for randomness', () => {
-  for (const src of Object.values(SHADERS)) expect(src).not.toMatch(/iFrame|iDate|iMouse/);
+  for (const type of TYPES) expect(full(type)).not.toMatch(/iFrame|iDate|iMouse/);
+});
+// what a browser would refuse, checked here since no browser runs these tests
+const RESERVED = ['sample', 'filter', 'input', 'output', 'common', 'partition', 'active', 'patch', 'cast', 'half', 'fixed',
+  'long', 'short', 'double', 'unsigned', 'class', 'union', 'enum', 'typedef', 'template', 'this', 'goto', 'inline',
+  'public', 'static', 'extern', 'external', 'interface', 'namespace', 'using', 'sizeof', 'superp', 'resource',
+  'smooth', 'flat', 'centroid', 'invariant', 'buffer', 'shared'];
+test('the GLSL is ES 3.00 that three.js can take as it is', () => {
+  for (const type of TYPES) {
+    const src = full(type);
+    expect(src, type).not.toContain('#version');
+    expect(src.match(/precision highp float;/g), type).toHaveLength(1);
+    expect(src.indexOf('precision highp float;'), type).toBe(0);
+    const code = src.replace(/\/\/.*$/gm, '');
+    for (const w of RESERVED) expect(code, `${type} uses ${w}`).not.toMatch(new RegExp(`\\b${w}\\b`));
+    expect(src, `${type}: loops need a constant bound`).not.toMatch(/for \(int \w+ = 0; \w+ < [a-z]/);
+    // every define is wrapped in brackets whole
+    for (const line of src.split('\n').filter((l) => l.startsWith('#define'))) expect(line, type).toMatch(/^#define \w+ \(.*\)$/);
+  }
 });

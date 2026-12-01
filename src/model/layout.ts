@@ -1,20 +1,19 @@
-import { allPictures, pictureOrder } from './graph';
+import { allPictures, pictureOrder, wiredInto } from './graph';
 import { REGISTRY } from './registry';
-import type { GraphNode, NodeId, Project } from './types';
+import type { NodeId, Project } from './types';
 
 const W = 240, H = 170;
-const links = (n: GraphNode) => [...n.inputs, ...Object.values(n.params).map((v) => v.from)];
 
 // Sets every node's x and y on a grid. A node's column is one past the furthest node wired into it, by picture or
 // number wire, so every wire runs left to right. Picture rows: a node shares its first input's row, and each
-// further input opens a new row below; pictures that do not reach out follow in rows of their own, and number
-// nodes sit below all of them, stacked by column.
+// further input, then each map wired into its params, opens a new row below; pictures that do not reach out follow
+// in rows of their own, and number nodes sit below all of them, stacked by column.
 export function tidy(p: Project): Project {
   const col = new Map<NodeId, number>();
   const colOf = (id: NodeId): number => {
     if (!col.has(id)) {
       col.set(id, 0);   // a loop in a hand-edited file stops here
-      const fed = links(p.nodes[id]).filter((x): x is NodeId => x !== null && Object.hasOwn(p.nodes, x));
+      const fed = wiredInto(p.nodes[id]).filter((x): x is NodeId => x !== null && Object.hasOwn(p.nodes, x));
       col.set(id, Math.max(-1, ...fed.map(colOf)) + 1);
     }
     return col.get(id)!;
@@ -23,12 +22,15 @@ export function tidy(p: Project): Project {
   const row = new Map<NodeId, number>();
   const extent = new Map<NodeId, number>();   // deepest row used by a node's inputs chain
   let rows = 0;                                // rows used so far
+  const isPicture = (id: NodeId | null) => id !== null && Object.hasOwn(p.nodes, id) && REGISTRY[p.nodes[id].type].family === 'picture';
   // places id at r (keeping the smaller row if reached twice); returns the deepest row it occupies
   const place = (id: NodeId, r: number): number => {
     if (row.has(id) && row.get(id)! <= r) return extent.get(id)!;
     row.set(id, r);
     let deepest = r;
-    p.nodes[id].inputs.forEach((i, k) => {
+    const n = p.nodes[id];
+    const maps = Object.values(n.params).map((v) => v.from).filter(isPicture);
+    [...n.inputs, ...maps].forEach((i, k) => {
       if (i !== null) deepest = Math.max(deepest, place(i, k === 0 ? r : deepest + 1));
     });
     rows = Math.max(rows, deepest + 1);
@@ -37,7 +39,7 @@ export function tidy(p: Project): Project {
   };
   place('out', 0);
   const reachable = new Set(pictureOrder(p));
-  const consumed = new Set(Object.values(p.nodes).flatMap((n) => n.inputs));
+  const consumed = new Set(Object.values(p.nodes).flatMap(wiredInto));
   for (const id of allPictures(p)) if (!reachable.has(id) && !consumed.has(id)) place(id, rows);
 
   const stacked = new Map<number, number>();   // number nodes already in each column

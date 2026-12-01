@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { addNode, connectNumber, createProject, disconnect, insertOnEdge, setCode, setKeys } from './graph';
+import { addNode, connectParam, createProject, disconnect, insertOnEdge, setCode, setKeys } from './graph';
 import { parseProject, serialise } from './file';
 import type { GraphNode, Project } from './types';
 
@@ -11,15 +11,30 @@ const glitch = (over: Partial<GraphNode> | Record<string, unknown> = {}) => ({
 });
 const kick = (over: Record<string, unknown> = {}) => ({ id: 'k', type: 'kick', inputs: [], params: {}, x: 0, y: 0, ...over });
 const add = (id: string, from: string | null) => ({ id, type: 'add', inputs: [], params: { a: { start: 0, end: null, from } }, x: 0, y: 0 });
+const ascii = (colour: string | null) => ({
+  id: 'a', type: 'ascii', inputs: ['source'], params: { colour: { start: 0, end: null, from: colour } }, x: 0, y: 0,
+});
+// count add nodes, each wired from the next, so that following the wires from c0 goes count deep
+const chain = (count: number) => withNodes(Object.fromEntries(Array.from({ length: count }, (_, i) => [`c${i}`, add(`c${i}`, i < count - 1 ? `c${i + 1}` : null)])));
 
 test('a project survives a round trip', () => {
   expect(parseProject(serialise(createProject()))).toEqual(createProject());
   const g = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'glitch');
   const k = addNode(g.project, 'kick', 10, 20);
-  const c = addNode(connectNumber(k.project, k.id, { node: g.id, param: 'amount' }), 'code', 30, 40);
+  const c = addNode(connectParam(k.project, k.id, { node: g.id, param: 'amount' }), 'code', 30, 40);
   const ks = addNode(setCode(c.project, c.id, 'sin(t) * a'), 'keys', 50, 60);
-  const p = connectNumber(setKeys(ks.project, ks.id, [{ t: 0.25, v: 0.5 }]), ks.id, { node: c.id, param: 'a' });
+  const p = connectParam(setKeys(ks.project, ks.id, [{ t: 0.25, v: 0.5 }]), ks.id, { node: c.id, param: 'a' });
   expect(parseProject(serialise(p))).toEqual(p);
+});
+test('a project with pictures wired into a slider and into a map survives a round trip', () => {
+  const a = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'ascii');
+  const n = addNode(a.project, 'noise', 10, 20); const g = addNode(n.project, 'gradient', 30, 40);
+  const p = connectParam(connectParam(g.project, n.id, { node: a.id, param: 'size' }), g.id, { node: a.id, param: 'colour' });
+  expect(parseProject(serialise(p))).toEqual(p);
+  expect(parseProject(withNodes({ g: glitch({ params: { amount: { start: 0.5, end: null, from: 'source' } } }) })).nodes.g.params.amount.from).toBe('source');
+});
+test('a file of 500 nodes opens', () => {
+  expect(Object.keys(parseProject(chain(498)).nodes)).toHaveLength(500);
 });
 test('a null input is accepted', () => {
   const p = disconnect(createProject(), { to: 'out', index: 0 });
@@ -42,7 +57,13 @@ test.each([
   ['source with an input', withNodes({ source: { ...createProject().nodes.source, inputs: ['out'] } })],
   ['bad param number', withNodes({ g: glitch({ params: { amount: { start: null, end: null, from: null } } }) })],
   ['bad end number', withNodes({ g: glitch({ params: { amount: { start: 0.5, end: 'x', from: null } } }) })],
-  ['from naming a picture node', withNodes({ g: glitch({ params: { amount: { start: 0.5, end: null, from: 'source' } } }) })],
+  ['a picture wired into a number node', withNodes({ k: kick({ params: { decay: { start: 0.25, end: null, from: 'source' } } }) })],
+  ['a number wired into a map', withNodes({ k: kick(), a: ascii('k') })],
+  ['a loop through a slider wire', withNodes({ a: glitch({ id: 'a', inputs: ['b'] }), b: glitch({ id: 'b', params: { amount: { start: 0.5, end: null, from: 'a' } } }) })],
+  ['a picture wired into its own slider', withNodes({ g: glitch({ params: { amount: { start: 0.5, end: null, from: 'g' } } }) })],
+  ['an input naming out', withNodes({ g: glitch({ inputs: ['out'] }) })],
+  ['a from naming out', withNodes({ a: ascii('out') })],
+  ['more than 500 nodes (deep enough to overflow the stack)', chain(10000)],
   ['from naming nothing', withNodes({ g: glitch({ params: { amount: { start: 0.5, end: null, from: 'ghost' } } }) })],
   ['picture input naming a number node', withNodes({ k: kick(), out: { ...createProject().nodes.out, inputs: ['k'] } })],
   ['picture loop', withNodes({ a: glitch({ id: 'a', inputs: ['b'] }), b: glitch({ id: 'b', inputs: ['a'] }) })],

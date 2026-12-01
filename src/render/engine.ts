@@ -1,12 +1,12 @@
 import {
-  Camera, GLSL3, Mesh, MirroredRepeatWrapping, PlaneGeometry, RawShaderMaterial, Texture, Vector2,
+  Camera, DataTexture, GLSL3, Mesh, MirroredRepeatWrapping, PlaneGeometry, RawShaderMaterial, Texture, Vector2,
   VideoFrameTexture, WebGLRenderer, WebGLRenderTarget, type IUniform,
 } from 'three';
 import { allPictures, pictureOrder } from '../model/graph';
-import { beatPosition, evalNode } from '../model/params';
-import { EFFECTS, REGISTRY } from '../model/registry';
+import { beatPosition, drivesOf } from '../model/params';
+import { EFFECTS, MAKERS, REGISTRY } from '../model/registry';
 import type { NodeId, Project, Timing } from '../model/types';
-import { FIT, GLYPHS, SHADERS, VERTEX, type ShaderType } from './shaders';
+import { FIT, GLYPHS, prelude, SHADERS, VERTEX, type ShaderType } from './shaders';
 
 // White glyphs on black, one 30 x 50 cell each (the 0.6 aspect of an ascii cell).
 function glyphAtlas(): Texture<OffscreenCanvas> {
@@ -36,6 +36,8 @@ export class Engine {
   // re-allocated on every upload, so a frame of a new size just works
   private frameTex = new VideoFrameTexture();
   private atlas = glyphAtlas();
+  // every sampler with nothing to show reads this, so an empty input or an unwired map is black
+  private black = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
   private fit: RawShaderMaterial;
   private effects: Record<ShaderType, RawShaderMaterial>;
   private quad: Mesh<PlaneGeometry, RawShaderMaterial>;
@@ -43,17 +45,21 @@ export class Engine {
   constructor(canvas: HTMLCanvasElement | OffscreenCanvas) {
     this.renderer = new WebGLRenderer({ canvas });
     this.res = new Vector2(canvas.width, canvas.height);
+    this.black.needsUpdate = true;
     const shared = { uRes: { value: this.res }, uTime: this.time, uBeat: this.beat, uScale: this.scale };
     const material = (fragmentShader: string, uniforms: Record<string, IUniform>) =>
       new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: VERTEX, fragmentShader, uniforms });
     this.fit = material(FIT, { uTex: { value: null }, uRes: shared.uRes, uSrc: { value: new Vector2() } });
-    // uniforms a shader does not declare are ignored by three.js, so every effect gets the same set
-    this.effects = Object.fromEntries(EFFECTS.map((type) => [type, material(SHADERS[type as ShaderType], {
+    // uniforms a shader does not declare are ignored by three.js, so every effect and maker gets the same set,
+    // and u_, s_, m_ and k_ for every param, whether it is a slider or a map
+    this.effects = Object.fromEntries([...EFFECTS, ...MAKERS].map((type) => [type, material(prelude(type as ShaderType) + SHADERS[type as ShaderType], {
       ...shared,
-      uTex: { value: null },
-      uTexB: { value: null },
+      uTex: { value: this.black },
+      uTexB: { value: this.black },
       uAtlas: { value: this.atlas },
-      ...Object.fromEntries(REGISTRY[type].params.map((p) => [`u_${p.name}`, { value: p.default }])),
+      ...Object.fromEntries(REGISTRY[type].params.flatMap((p) => [
+        [`u_${p.name}`, { value: p.default }], [`s_${p.name}`, { value: 0 }], [`m_${p.name}`, { value: this.black }], [`k_${p.name}`, { value: 0 }],
+      ])),
     })])) as Record<ShaderType, RawShaderMaterial>;
     this.quad = new Mesh(new PlaneGeometry(2, 2), this.fit);
   }
@@ -68,7 +74,7 @@ export class Engine {
     this.time.value = t;
     this.beat.value = beatPosition(t, timing);
     this.scale.value = this.res.y / 720; // shader pixel sizes are measured on a picture 720 high
-    // extra picture nodes are drawn after the reachable ones, each after its inputs
+    // extra picture nodes are drawn after the reachable ones, each after its inputs and the maps wired into it
     const wanted = new Set([...pictureOrder(project), ...extra]);
     const order = allPictures(project).filter((id) => wanted.has(id));
     // dropped first, so an input not drawn this frame reads as black, never as an earlier frame
@@ -92,8 +98,15 @@ export class Engine {
         this.draw(this.fit, this.picture(node.inputs[0]), target);
       } else {
         const mat = this.effects[node.type as ShaderType];
-        mat.uniforms.uTexB.value = this.picture(node.inputs[1]);
-        for (const [name, v] of Object.entries(evalNode(project, id, t, timing))) mat.uniforms[`u_${name}`].value = v;
+        const u = mat.uniforms;
+        u.uTexB.value = this.picture(node.inputs[1]);
+        // a map is drawn before the node it drives (allPictures follows param wires), so its target is this frame's
+        for (const [name, d] of Object.entries(drivesOf(project, id, t, timing))) {
+          u[`u_${name}`].value = d.value;
+          u[`s_${name}`].value = d.span;
+          u[`m_${name}`].value = this.picture(d.map);
+          u[`k_${name}`].value = d.map === null ? 0 : 1;
+        }
         this.draw(mat, this.picture(node.inputs[0]), target);
       }
     }
@@ -111,6 +124,7 @@ export class Engine {
     this.quad.geometry.dispose();
     this.frameTex.dispose();
     this.atlas.dispose();
+    this.black.dispose();
     this.renderer.dispose();
   }
 
@@ -124,11 +138,11 @@ export class Engine {
   }
 
   // an empty input (null), a missing one (undefined) or one not drawn this frame samples as black
-  private picture(id: NodeId | null | undefined): Texture | null {
-    return (id != null && this.targets.get(id)?.texture) || null;
+  private picture(id: NodeId | null | undefined): Texture {
+    return (id != null && this.targets.get(id)?.texture) || this.black;
   }
 
-  private draw(material: RawShaderMaterial, input: Texture | null, target: WebGLRenderTarget | null): void {
+  private draw(material: RawShaderMaterial, input: Texture, target: WebGLRenderTarget | null): void {
     material.uniforms.uTex.value = input;
     this.quad.material = material;
     this.renderer.setRenderTarget(target);
