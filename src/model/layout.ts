@@ -1,13 +1,18 @@
 import { allPictures, pictureOrder, wiredInto } from './graph';
 import { REGISTRY } from './registry';
-import type { NodeId, Project } from './types';
+import type { NodeId, NodeType, Project } from './types';
 
-const W = 240, H = 170;
+const W = 240, GAP = 54;
+// A card's height on the canvas (src/ui/NodeCard.tsx): a picture's thumbnail and name, or a number's name and value,
+// then a 20 px row per param.
+const PICTURE = 116, NUMBER = 35, ROW = 20;
+export const cardHeight = (type: NodeType) => (REGISTRY[type].family === 'picture' ? PICTURE : NUMBER) + ROW * REGISTRY[type].params.length;
 
 // Sets every node's x and y on a grid. A node's column is one past the furthest node wired into it, by picture or
 // number wire, so every wire runs left to right. Picture rows: a node shares its first input's row, and each
 // further input, then each map wired into its params, opens a new row below; pictures that do not reach out follow
-// in rows of their own, and number nodes sit below all of them, stacked by column.
+// in rows of their own, and number nodes sit below all of them, stacked by column. A row is as tall as its tallest
+// card (never less than a video's, so plain rows stay 170 apart) plus a gap.
 export function tidy(p: Project): Project {
   const col = new Map<NodeId, number>();
   const colOf = (id: NodeId): number => {
@@ -50,10 +55,15 @@ export function tidy(p: Project): Project {
     stacked.set(c, k + 1);
   }
 
+  const tallest: number[] = [];
+  for (const [id, r] of row) tallest[r] = Math.max(tallest[r] ?? PICTURE, cardHeight(p.nodes[id].type));
+  const top = [0];
+  for (let r = 1; r < tallest.length; r++) top[r] = top[r - 1] + (tallest[r - 1] ?? PICTURE) + GAP;
+
   const nodes = { ...p.nodes };
   let moved = false;
   for (const [id, n] of Object.entries(p.nodes)) {
-    const x = colOf(id) * W, y = row.get(id)! * H;
+    const x = colOf(id) * W, y = top[row.get(id)!];
     if (n.x !== x || n.y !== y) { nodes[id] = { ...n, x, y }; moved = true; }
   }
   return moved ? { ...p, nodes } : p;

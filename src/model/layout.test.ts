@@ -1,9 +1,11 @@
 import { expect, test } from 'vitest';
 import { addNode, connectParam, connectPicture, createProject, disconnect, insertOnEdge } from './graph';
-import { tidy } from './layout';
+import { cardHeight, tidy } from './layout';
 import type { Project } from './types';
 
 const xy = (p: Project, id: string) => [p.nodes[id].x, p.nodes[id].y];
+// which row a node is on, counting the distinct heights in use
+const rowOf = (p: Project, id: string) => [...new Set(Object.values(p.nodes).map((n) => n.y))].sort((a, b) => a - b).indexOf(p.nodes[id].y);
 
 test('a chain is one row, 240 apart', () => {
   const a = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'glitch');
@@ -15,7 +17,7 @@ test('a filled branch sits on row 1', () => {
   const m = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'mix');
   const g = insertOnEdge(m.project, { to: m.id, index: 1 }, 'glitch');
   const p = tidy(g.project);
-  expect(xy(p, g.id)).toEqual([240, 170]);
+  expect(xy(p, g.id)).toEqual([240, 156 + 54]);   // under row 0, whose tallest card is the mix (two param rows)
   expect(xy(p, m.id)).toEqual([480, 0]);
 });
 test('nested branches stack downward', () => {
@@ -28,12 +30,12 @@ test('nested branches stack downward', () => {
   const b = insertOnEdge(a.project, { to: mix2, index: 0 }, 'crt');
   const c = insertOnEdge(b.project, { to: mix2, index: 1 }, 'glow');
   const l = tidy(c.project);
-  expect([a.id, mix1, mix2, b.id, c.id].map((id) => l.nodes[id].y / 170)).toEqual([0, 0, 1, 1, 2]);
+  expect([a.id, mix1, mix2, b.id, c.id].map((id) => rowOf(l, id))).toEqual([0, 0, 1, 1, 2]);
   // mix1 [mix2, a]: swap the roles
   const q = structuredClone(c.project);
   q.nodes[mix1].inputs = [mix2, a.id];
   const l2 = tidy(q);
-  expect([mix2, b.id, c.id, a.id].map((id) => l2.nodes[id].y / 170)).toEqual([0, 0, 1, 2]);
+  expect([mix2, b.id, c.id, a.id].map((id) => rowOf(l2, id))).toEqual([0, 0, 1, 2]);
 });
 
 // out <- mix [glitch(source), null]; an unconnected crt fed by source; an unconnected ascii with no input;
@@ -63,7 +65,7 @@ test('after tidy every wire runs left to right, no two nodes share a cell, and s
   }
   expect(new Set(nodes.map((n) => `${n.x},${n.y}`)).size).toBe(nodes.length);
   for (const n of nodes) expect(t.nodes.source.x).toBeLessThanOrEqual(n.x);
-  for (const n of nodes) expect(n.x % 240 + n.y % 170).toBe(0);
+  for (const n of nodes) expect(n.x % 240).toBe(0);
 });
 test('unreachable pictures sit below the reachable ones, numbers below all pictures', () => {
   const { p, ids } = busy();
@@ -92,4 +94,25 @@ test('after tidy, a map sits to the left of the node it drives', () => {
   expect(new Set(nodes.map((v) => `${v.x},${v.y}`)).size).toBe(nodes.length);
   expect(t.nodes[n.id].y).toBeGreaterThan(t.nodes[ids.g].y);                 // below, like a second input
   expect(tidy(t)).toBe(t);
+});
+
+const W = 148;   // a card's width on the canvas
+const overlaps = (p: Project) => {
+  const boxes = Object.values(p.nodes).map((n) => ({ id: n.id, x: n.x, y: n.y, h: cardHeight(n.type) }));
+  return boxes.flatMap((a) => boxes.filter((b) => a.id < b.id
+    && a.x < b.x + W && b.x < a.x + W && a.y < b.y + b.h && b.y < a.y + a.h).map((b) => `${a.id} ${b.id}`));
+};
+test('after tidy no two cards overlap, however tall they are', () => {
+  const g = addNode(createProject(), 'gradient', 0, 0); const k = addNode(g.project, 'kick', 0, 0);
+  const t = tidy(k.project);
+  expect([t.nodes[g.id].x, t.nodes[k.id].x]).toEqual([0, 0]);   // one column: the gradient stacked above the kick
+  expect(t.nodes[g.id].y).toBeLessThan(t.nodes[k.id].y);
+  expect(overlaps(t)).toEqual([]);
+  expect(overlaps(tidy(busy().p))).toEqual([]);
+});
+test('cards no taller than video keep rows 170 apart', () => {
+  expect([cardHeight('source'), cardHeight('glitch'), cardHeight('gradient'), cardHeight('kick'), cardHeight('keys')]).toEqual([116, 136, 236, 55, 35]);
+  const k = addNode(createProject(), 'kick', 0, 0); const r = addNode(k.project, 'keys', 0, 0);
+  const t = tidy(r.project);
+  expect([xy(t, 'source'), xy(t, k.id), xy(t, r.id)]).toEqual([[0, 0], [0, 170], [0, 340]]);
 });

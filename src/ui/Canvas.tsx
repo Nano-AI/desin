@@ -171,7 +171,7 @@ function Flow() {
         onConnectEnd={onConnectEnd} onNodeDragStop={onNodeDragStop} onDoubleClick={onDoubleClick}
         deleteKeyCode={null} selectionKeyCode={null} multiSelectionKeyCode={null} zoomOnDoubleClick={false}
         onlyRenderVisibleElements fitView fitViewOptions={FIT} minZoom={0.2} maxZoom={2}
-        forceColorMode="dark" proOptions={{ hideAttribution: true }}>
+        forceColorMode="dark">
         <Panel position="bottom-left" className="tools">
           <button aria-label="add" onClick={() => {
             const r = box.current!.getBoundingClientRect();

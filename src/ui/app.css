@@ -37,6 +37,9 @@ button:disabled { color: #8a8a8a; cursor: default; }
 .react-flow__edge.number .react-flow__edge-path { stroke: #ff3ea5; stroke-width: 1.5px; }
 .react-flow__edge.selected .react-flow__edge-path, .react-flow__edge:focus-visible .react-flow__edge-path { stroke-width: 4px; }
 .react-flow__connection-path { stroke: #fff; stroke-width: 2px; }
+/* the library's credit stays, quiet, bottom right; the tools are bottom left */
+.react-flow__attribution { margin: 4px 8px; padding: 0; background: transparent; font-size: 10px; }
+.react-flow__attribution a { color: #8a8a8a; }
 .tools { display: flex; gap: 4px; margin: 8px; }
 .tools button { width: 32px; height: 32px; padding: 0; border: 1px solid #2a2a2a; background: #000; }
 .tools button:hover, .tiles button:hover { border-color: #8a8a8a; }
