@@ -7,18 +7,22 @@ import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEven
 import { canMove, moveNode } from '../model/graph';
 import { REGISTRY } from '../model/registry';
 import type { Edge, NodeId, NodeType, Port, Project } from '../model/types';
-import { add, addFrom, canWire, dropOnWire, offerFor, place, remove, select, tidyUp, unwire, wire, type End } from './actions';
+import { add, addFrom, canWire, dropOnWire, offerFor, pictureFrom, place, remove, select, tidyUp, unwire, wire, type End } from './actions';
+import { Icon } from './icons';
 import { NodeCard, nameOf } from './NodeCard';
-import { Picker } from './Picker';
+import { Picker, type Box, type Point } from './Picker';
 import { store, useApp } from './store';
 
 type At = Edge | Port;
-// where the picker puts the new node, and the loose wire it should join, if any
-type Spot = { x: number; y: number; end?: End };
+// where the picker puts the new node (x, y on the canvas) and stands (at, in the canvas box), and the loose wire the
+// node should join, if any
+type Spot = { x: number; y: number; at: Point; box: Box; end?: End };
 
 const nodeTypes = { card: NodeCard };
 const FIT = { padding: '10%' as const, maxZoom: 1 };
 const CARD_W = 148;
+// a wire dragged from a round port (a number's output, a slider) is a number's colour; from a square one, a picture's
+const NUMBER_WIRE = { stroke: '#ff3ea5' };
 
 // handle ids: in0, in1 for picture inputs, p:<name> for params, out for the output
 const atOf = (node: NodeId, handle: string): At =>
@@ -49,6 +53,7 @@ function Flow() {
   const [chosen, setChosen] = useState<string | null>(null);   // the selected wire's id
   const [drag, setDrag] = useState<{ id: NodeId; x: number; y: number } | null>(null);
   const [spot, setSpot] = useState<Spot | null>(null);
+  const [numberWire, setNumberWire] = useState(false);
   // only the library knows a card's measured size; handing it back keeps cards from being measured again
   const sizes = useRef(new Map<NodeId, { width: number; height: number }>());
   const cards = useRef(new Map<NodeId, Card>());
@@ -61,9 +66,10 @@ function Flow() {
       const at = drag?.id === n.id ? drag : n;
       const old = cards.current.get(n.id);
       const on = n.id === selected;
-      next.set(n.id, old && old.position.x === at.x && old.position.y === at.y && old.selected === on ? old : {
+      const name = nameOf(project, n.id);   // "kick 2" becomes "kick" when the first kick goes
+      next.set(n.id, old && old.position.x === at.x && old.position.y === at.y && old.selected === on && old.ariaLabel === name ? old : {
         id: n.id, type: 'card', position: { x: at.x, y: at.y }, data: {}, selected: on,
-        measured: sizes.current.get(n.id), ariaLabel: nameOf(project, n.id),
+        measured: sizes.current.get(n.id), ariaLabel: name,
       });
     }
     cards.current = next;
@@ -77,8 +83,8 @@ function Flow() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target instanceof Element ? e.target : null;
-      // fields, lists, the panel and the picker handle their own keys; the interface is inert while exporting
-      if (e.defaultPrevented || t?.closest('input, textarea, select, dialog, .knobs') || store.get().exporting) return;
+      // fields, lists, the panel and the open picker handle their own keys; the interface is inert while exporting
+      if (spot || e.defaultPrevented || t?.closest('input, textarea, select, .knobs') || store.get().exporting) return;
       const wired = chosen === null ? undefined : edges.find((w) => w.id === chosen);
       if (e.key === 'Escape') { setChosen(null); select(null); }
       else if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -88,7 +94,7 @@ function Flow() {
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
-  }, [chosen, edges]);
+  }, [chosen, edges, spot]);
 
   const onNodesChange = (changes: NodeChangeset<Card>) => {
     for (const c of changes) {
@@ -111,8 +117,7 @@ function Flow() {
     if (s.isValid || s.toHandle || !s.fromNode || !s.fromHandle) return;
     const { clientX, clientY } = pointer(e);
     if (document.elementFromPoint(clientX, clientY)?.closest('.react-flow__node')) return;
-    const end: End = s.fromHandle.type === 'source' ? { from: s.fromNode.id } : { at: atOf(s.fromNode.id, s.fromHandle.id ?? '') };
-    setSpot({ ...flow.screenToFlowPosition({ x: clientX, y: clientY }), end });
+    openAt(clientX, clientY, s.fromHandle.type === 'source' ? { from: s.fromNode.id } : { at: atOf(s.fromNode.id, s.fromHandle.id ?? '') });
   };
   // a picture node with one input, let go over a picture wire, goes into that wire
   const onNodeDragStop = (e: MouseEvent | TouchEvent, card: Card) => {
@@ -125,7 +130,10 @@ function Flow() {
       if (at && 'to' in at && moveNode(p, card.id, at) !== p) return dropOnWire(card.id, at);
     }
   };
-  const openAt = (x: number, y: number) => setSpot(flow.screenToFlowPosition({ x, y }));
+  const openAt = (x: number, y: number, end?: End) => {
+    const r = box.current!.getBoundingClientRect();
+    setSpot({ ...flow.screenToFlowPosition({ x, y }), at: { x: x - r.left, y: y - r.top }, box: { width: r.width, height: r.height }, end });
+  };
   const onDoubleClick = (e: ReactMouseEvent) => {
     const t = e.target as Element;
     if (t.closest('.react-flow__pane') && !t.closest('.react-flow__node, .react-flow__edge, .react-flow__panel')) openAt(e.clientX, e.clientY);
@@ -140,19 +148,22 @@ function Flow() {
     <div className="canvas" ref={box}>
       <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
         onConnect={(c) => { if (c.targetHandle) wire(c.source, atOf(c.target, c.targetHandle)); }} isValidConnection={isValidConnection}
+        onConnectStart={(e) => setNumberWire(!!(e.target as Element).closest('.port.number, .port.param:not(.map)'))}
+        connectionLineStyle={numberWire ? NUMBER_WIRE : undefined}
         onConnectEnd={onConnectEnd} onNodeDragStop={onNodeDragStop} onDoubleClick={onDoubleClick}
         deleteKeyCode={null} selectionKeyCode={null} multiSelectionKeyCode={null} zoomOnDoubleClick={false}
-        onlyRenderVisibleElements fitView fitViewOptions={FIT} minZoom={0.2} maxZoom={2}
+        elevateEdgesOnSelect fitView fitViewOptions={FIT} minZoom={0.2} maxZoom={2}
         forceColorMode="dark">
         <Panel position="bottom-left" className="tools">
           <button aria-label="add" onClick={() => {
             const r = box.current!.getBoundingClientRect();
             openAt(r.left + r.width / 2, r.top + r.height / 2);
-          }}>+</button>
-          <button aria-label="tidy" onClick={() => { tidyUp(); requestAnimationFrame(() => void flow.fitView(FIT)); }}>⊞</button>
+          }}><Icon name="plus" /></button>
+          <button aria-label="tidy" onClick={() => { tidyUp(); requestAnimationFrame(() => void flow.fitView(FIT)); }}><Icon name="tidy" /></button>
         </Panel>
       </ReactFlow>
-      {spot && <Picker types={offerFor(spot.end)} onPick={pick} onClose={() => setSpot(null)} />}
+      {spot && <Picker types={offerFor(spot.end)} from={pictureFrom(spot.end)} at={spot.at} box={spot.box}
+        onPick={pick} onClose={() => setSpot(null)} />}
     </div>
   );
 }

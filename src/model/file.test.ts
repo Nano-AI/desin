@@ -91,6 +91,13 @@ test('missing params are filled, unknown params dropped, extra fields ignored', 
   expect(p.nodes.g.params).toEqual({ amount: { start: 0.5, end: null, from: null } });
   expect(p).not.toHaveProperty('extra');
 });
+test('a glow saved before it had a threshold opens with the default threshold', () => {
+  const glow = { id: 'w', type: 'glow', inputs: ['source'], x: 0, y: 0,
+    params: { amount: { start: 0.5, end: null, from: null }, size: { start: 6, end: null, from: null } } };
+  expect(parseProject(withNodes({ w: glow })).nodes.w.params).toEqual({
+    amount: { start: 0.5, end: null, from: null }, size: { start: 6, end: null, from: null }, threshold: { start: 0.3, end: null, from: null },
+  });
+});
 test('start and end are clamped to the registry range', () => {
   const k = kick({ params: { decay: { start: 0, end: 99, from: null } } });
   const p = parseProject(withNodes({ k, g: glitch({ params: { amount: { start: 0.5, end: null, from: 'k' } } }) }));

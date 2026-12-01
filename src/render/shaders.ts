@@ -136,19 +136,21 @@ void main() {
 
   // ponytail: one pass of 16 taps on a golden-angle spiral; a separable two-pass blur if large sizes look grainy
   glow: `const int TAPS = 16;
-vec3 bright(vec2 uv) {
+// what lifts: from no light at the threshold to full at white
+vec3 bright(vec2 uv, float threshold) {
   vec3 c = texture(uTex, uv).rgb;
-  return c * smoothstep(0.5, 1.0, dot(c, LUMA));
+  return c * smoothstep(threshold, 1.0, dot(c, LUMA));
 }
 void main() {
   float amount = P_amount;
   float radius = P_size * uScale;
+  float threshold = min(P_threshold, 0.99);   // smoothstep needs its edges apart
   vec2 uv = gl_FragCoord.xy / uRes;
   vec3 sum = vec3(0.0);
   for (int i = 0; i < TAPS; i++) {
     float r = sqrt((float(i) + 0.5) / float(TAPS)) * radius;
     float a = float(i) * 2.39996323;
-    sum += bright(uv + r * vec2(cos(a), sin(a)) / uRes);
+    sum += bright(uv + r * vec2(cos(a), sin(a)) / uRes, threshold);
   }
   outColor = opaque(texture(uTex, uv).rgb + amount * sum / float(TAPS));
 }`,

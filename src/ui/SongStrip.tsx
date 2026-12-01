@@ -1,6 +1,7 @@
 import { useRef } from 'react';
 import { beatTicks } from '../model/time';
 import { setBpm, setFirstBeat, setSongOffset } from './actions';
+import { Icon } from './icons';
 import { media, timing } from './media';
 import { store, useApp } from './store';
 
@@ -36,8 +37,8 @@ export function SongStrip() {
       <label>bpm <input key={bpm} type="number" min={40} max={240} step={0.1} defaultValue={bpmText(bpm)}
         onBlur={(e) => commit(e.target)} onKeyDown={(e) => e.key === 'Enter' && commit(e.currentTarget)} /></label>
       <span>first beat</span>
-      <button aria-label="beat earlier" onClick={() => nudge(-0.01)}>‹</button>
-      <button aria-label="beat later" onClick={() => nudge(0.01)}>›</button>
+      <button aria-label="beat earlier" onClick={() => nudge(-0.01)}><Icon name="earlier" size={16} /></button>
+      <button aria-label="beat later" onClick={() => nudge(0.01)}><Icon name="later" size={16} /></button>
     </div>
   </>;
 }

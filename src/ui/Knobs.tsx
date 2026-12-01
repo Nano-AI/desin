@@ -1,6 +1,6 @@
 import { REGISTRY } from '../model/registry';
 import type { Edge, Port } from '../model/types';
-import { canWire, unwire, wire } from './actions';
+import { canWire, shownParams, unwire, wire } from './actions';
 import { CodeEditor } from './CodeEditor';
 import { KeysEditor } from './KeysEditor';
 import { nameOf } from './NodeCard';
@@ -27,24 +27,27 @@ export function Knobs() {
   const node = selected ? project.nodes[selected] : null;
   if (!node) return null;
   const def = REGISTRY[node.type];
-  if (!node.inputs.length && !def.params.length && node.type !== 'keys') return null;
+  const name = nameOf(project, node.id);
   return (
-    <div className="knobs" role="group" aria-label={nameOf(project, node.id)}>
+    <div className="knobs" role="group" aria-label={name}>
+      <h2>{name}</h2>
       {node.inputs.map((_, i) => (
         <div key={i} className="slider input">
-          <i className="glyph picture" />
-          <WireSelect at={{ to: node.id, index: i }} label={`input ${i + 1}`} />
+          <div className="head">
+            <i className="glyph picture" />
+            <WireSelect at={{ to: node.id, index: i }} label={`input ${i + 1}`} />
+          </div>
         </div>
       ))}
       {node.type === 'keys' && <KeysEditor key={node.id} node={node} />}
       {node.type === 'code' && <CodeEditor node={node} />}
-      {def.params.map((d) => {
+      {shownParams(node).map((d) => {
         const prm = node.params[d.name];
         const from = prm.from === null ? null : REGISTRY[project.nodes[prm.from].type].family;
         const select = <WireSelect at={{ node: node.id, param: d.name }} label={`${d.name} wire`} />;
         // a map has no slider, and a number node uses a wired number as it is
         if (d.map || (def.family === 'number' && from !== null)) {
-          return <div key={d.name} className="slider" role="group" aria-label={d.name}><span>{d.name}</span>{select}</div>;
+          return <div key={d.name} className="slider" role="group" aria-label={d.name}><div className="head"><span>{d.name}</span>{select}</div></div>;
         }
         const marks: [string, string] | null = def.family === 'number' ? null
           : from === 'picture' ? ['dark', 'bright'] : from === 'number' ? ['low', 'high'] : prm.end !== null ? ['start', 'end'] : null;

@@ -1,13 +1,14 @@
 import { analyse, type Analysis } from '../audio/analyse';
-import { canExport, exportMp4 } from '../export/exportMp4';
+import type * as Exporter from '../export/exportMp4';
+import { compile } from '../model/expr';
 import { parseProject, serialise } from '../model/file';
 import {
-  addNode, connectParam, connectPicture, disconnect, insertOnEdge, moveNode, removeNode, setCode, setKeys, setParam, setPosition,
+  addNode, connectParam, connectPicture, disconnect, insertOnEdge, MAX_NODES, moveNode, removeNode, setCode, setKeys, setParam, setPosition,
 } from '../model/graph';
-import { tidy } from '../model/layout';
-import { EFFECTS, MAKERS, NUMBERS, REGISTRY } from '../model/registry';
-import type { Edge, Key, NodeId, NodeType, PictureType, Port, Project } from '../model/types';
-import { media, timing } from './media';
+import { makeRoom, tidy } from '../model/layout';
+import { EFFECTS, MAKERS, NUMBERS, REGISTRY, type ParamDef } from '../model/registry';
+import type { Edge, GraphNode, Key, NodeId, NodeType, PictureType, Port, Project } from '../model/types';
+import { media, noSong, timing, type SongFrom } from './media';
 import { resultPng } from './preview';
 import { clock, store, type AppState } from './store';
 
@@ -67,9 +68,30 @@ export function addFrom(type: NodeType, x: number, y: number, end: End): NodeId 
   const { project, id } = addJoined(now(), type, x, y, end);
   return commit(project, { selected: id }) ? id : '';
 }
-// what the picker offers: everything, or only the types that can take the loose end
+// what the picker offers: everything, or only the types that can take the loose end. A full project offers everything,
+// which the picker shows disabled.
 export function offerFor(end?: End): NodeType[] {
-  return end ? OFFER.filter((type) => addJoined(now(), type, 0, 0, end).project !== now()) : OFFER;
+  const full = Object.keys(now().nodes).length >= MAX_NODES;
+  return end && !full ? OFFER.filter((type) => addJoined(now(), type, 0, 0, end).project !== now()) : OFFER;
+}
+// the picture a new effect would be wired from: the loose wire's picture, else the selected picture, else the video
+export function pictureFrom(end?: End): NodeId {
+  const { project: p, selected } = store.get();
+  const picture = (id: NodeId | null | undefined): id is NodeId => !!id && id !== 'out' && !!p.nodes[id] && REGISTRY[p.nodes[id].type].family === 'picture';
+  const loose = end && 'from' in end ? end.from : null;
+  return picture(loose) ? loose : picture(selected) ? selected : 'source';
+}
+// The params a node shows, on its card and in the panel: all of them, except that a code node shows only the inputs its
+// formula reads and those wired (so a wire never goes out of sight). While its formula does not compile, a code node
+// keeps the inputs of the last one that did, so rows do not come and go while typing.
+const lastUses = new Map<NodeId, ReadonlySet<string>>();
+export function shownParams(node: GraphNode): ParamDef[] {
+  const defs = REGISTRY[node.type].params;
+  if (node.type !== 'code') return defs;
+  const c = compile(node.code ?? '');
+  if (c.ok) lastUses.set(node.id, c.uses);
+  const uses = lastUses.get(node.id);
+  return defs.filter((d) => node.params[d.name].from !== null || !!uses?.has(d.name));
 }
 export function unwire(at: Edge | Port): void { commit(disconnect(now(), at)); }
 export function remove(node: NodeId): void {
@@ -77,7 +99,11 @@ export function remove(node: NodeId): void {
   const { selected } = store.get();
   commit(project, { selected: selected && project.nodes[selected] ? selected : null });
 }
-export function dropOnWire(node: NodeId, edge: Edge): void { commit(moveNode(now(), node, edge)); }
+// a card let go over another card makes room, in the same update
+export function dropOnWire(node: NodeId, edge: Edge): void {
+  const moved = moveNode(now(), node, edge);
+  commit(moved === now() ? moved : makeRoom(moved, node, edge.to));
+}
 export function place(node: NodeId, x: number, y: number): void { commit(setPosition(now(), node, x, y)); }
 export function setCodeText(node: NodeId, code: string): void { commit(setCode(now(), node, code)); }
 export function setKeyList(node: NodeId, keys: Key[]): void { commit(setKeys(now(), node, keys)); }
@@ -162,9 +188,15 @@ export async function loadSource(file: File): Promise<void> {
       ...(video ? { playing: true } : {}),
     });
     clock.t = video ? 0 : Math.min(clock.t, store.get().project.duration);
-    // no song yet: the video's own sound becomes the song, and a video without one says nothing
+    // Unless the user chose a song, the new video's own sound becomes the song; a picture without sound takes the last
+    // video's away.
     // ponytail: reads the whole video file into memory to decode its sound; very large files may fail and stay silent.
-    if (video && !media.songFile) decode(file).then((b) => { if (b && !media.songFile) return takeSong(file, b); });
+    if (replacesSong('video', media.songFrom)) {
+      (video ? decode(file) : Promise.resolve(null)).then((b) => {
+        if (b) return takeSong(file, b, 'video');
+        if (media.songFrom === 'video' && media.sourceFile === file) dropSong();
+      });
+    }
   } catch {
     URL.revokeObjectURL(url);
     say("this browser can't play that video");
@@ -176,20 +208,34 @@ async function decode(file: File): Promise<AudioBuffer | null> {
   try { return await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await file.arrayBuffer()); } catch { return null; }
 }
 
-async function takeSong(file: File, buffer: AudioBuffer): Promise<void> {
+// A song the user chose always wins; a video's own sound replaces no song or another video's sound. Asked when a song
+// is ready, so whichever finishes analysing first, the user's song ends up playing.
+export const replacesSong = (next: SongFrom, current: SongFrom | null): boolean => next === 'user' || current !== 'user';
+
+async function takeSong(file: File, buffer: AudioBuffer, from: SongFrom): Promise<void> {
   say('listening');
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));   // let it show before analyse holds the page
+  // meanwhile the user may have chosen a song, or another video replaced this one
+  if (!replacesSong(from, media.songFrom) || (from === 'video' && media.sourceFile !== file)) return say(null);
   const mono = new Float32Array(buffer.length), n = buffer.numberOfChannels;
   for (let c = 0; c < n; c++) {
     const d = buffer.getChannelData(c);
     for (let i = 0; i < d.length; i++) mono[i] += d[i] / n;
   }
-  const analysis = analyse(mono, buffer.sampleRate);
+  let analysis: Analysis;
+  try { analysis = analyse(mono, buffer.sampleRate); } catch { return say("this browser can't play that song"); }
   if (media.audio) { media.audio.pause(); URL.revokeObjectURL(media.audio.src); }
-  Object.assign(media, { songFile: file, songBuffer: buffer, audio: new Audio(URL.createObjectURL(file)) });
+  Object.assign(media, { songFile: file, songBuffer: buffer, audio: new Audio(URL.createObjectURL(file)), songFrom: from });
   applyAnalysis(analysis, buffer.duration);
   const { project } = store.get();
   store.set({ project: { ...project, media: { ...project.media, song: file.name } } });
+}
+
+function dropSong(): void {
+  if (media.audio) { media.audio.pause(); URL.revokeObjectURL(media.audio.src); }
+  Object.assign(media, noSong());
+  const { project, mediaVersion } = store.get();
+  store.set({ project: { ...project, media: { ...project.media, song: null } }, mediaVersion: mediaVersion + 1 });
 }
 
 function download(blob: Blob, name: string): void {
@@ -201,7 +247,11 @@ function download(blob: Blob, name: string): void {
 
 let exportController: AbortController | null = null;
 
-export async function exportVideo(deps = { canExport, exportMp4, download }): Promise<void> {
+type ExportDeps = Pick<typeof Exporter, 'canExport' | 'exportMp4'> & { download: typeof download };
+
+export async function exportVideo(given?: ExportDeps): Promise<void> {
+  // the exporter, and Mediabunny with it, is fetched on the first export
+  const deps = given ?? { ...(await import('../export/exportMp4')), download };
   if (!deps.canExport()) return say('export needs a newer browser');
   const { project } = store.get();
   const controller = exportController = new AbortController();
@@ -228,7 +278,7 @@ export function savePng(): void {
 
 export async function loadSong(file: File): Promise<void> {
   const buffer = await decode(file);
-  if (buffer) await takeSong(file, buffer);
+  if (buffer) await takeSong(file, buffer, 'user');
   else say("this browser can't play that song");
 }
 

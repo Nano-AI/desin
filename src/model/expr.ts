@@ -2,7 +2,8 @@
 // A formula comes from any project file, so this never hands text to eval or new Function, and every name is
 // looked up in the fixed tables below (Maps, so nothing inherited from Object can be reached).
 
-export type Compiled = { ok: true; run(vars: Record<string, number>): number } | { ok: false; error: string };
+// uses: the variables the formula reads
+export type Compiled = { ok: true; run(vars: Record<string, number>): number; uses: ReadonlySet<string> } | { ok: false; error: string };
 type Fn = (vars: Record<string, number>) => number;
 
 export const MAX_CODE = 2000;
@@ -62,7 +63,7 @@ function tokenize(code: string): string[] {
   return out;
 }
 
-function parse(code: string): Fn {
+function parse(code: string, uses: Set<string>): Fn {
   const toks = tokenize(code);
   if (!toks.length) refuse('empty');
   let i = 0;
@@ -113,6 +114,7 @@ function parse(code: string): Fn {
     }
     if (tok === 'pi') return () => Math.PI;
     if (!VARS.has(tok)) refuse('unknown name');
+    uses.add(tok);
     return (v) => v[tok] ?? 0;
   };
 
@@ -129,7 +131,8 @@ export function compile(code: string): Compiled {
   if (c) return c;
   try {
     if (code.length > MAX_CODE) refuse('too long');
-    c = { ok: true, run: parse(code) };
+    const uses = new Set<string>();
+    c = { ok: true, run: parse(code, uses), uses };
   } catch (e) {
     // a stack overflow from a very deeply nested formula is refused like any other
     if (!(e instanceof Refused || e instanceof RangeError)) throw e;

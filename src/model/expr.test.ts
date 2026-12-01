@@ -34,6 +34,12 @@ test('names from the language underneath are refused, with one or two lowercase 
   for (const bad of ['__proto__', 'toString', 'toString()', 'constructor(1)', 'hasOwnProperty(1)', 'valueOf', 'this', 'Math', 'sin.constructor', 'sin(1, 2)', 'min(1)', '   ', '1 ? 2', 'a[0]', '"a"', 'a;b'])
     expect(compile(bad), bad).toMatchObject({ ok: false, error: expect.stringMatching(/^[a-z]+( [a-z]+)?$/) });
 });
+test('a formula knows which names it reads', () => {
+  const c = compile('a * 2 + sin(t)');
+  expect(c.ok && [...c.uses].sort()).toEqual(['a', 't']);
+  const none = compile('sin(3) * pi');
+  expect(none.ok && none.uses.size).toBe(0);
+});
 test('a deep formula is refused or run, never a crash', () => {
   const deep = '('.repeat(999) + '1' + ')'.repeat(999);
   expect(() => compile(deep)).not.toThrow();

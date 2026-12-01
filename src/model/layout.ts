@@ -1,12 +1,27 @@
-import { allPictures, pictureOrder, wiredInto } from './graph';
+import { allPictures, pictureOrder, setPosition, wiredInto } from './graph';
 import { REGISTRY } from './registry';
 import type { NodeId, NodeType, Project } from './types';
 
 const W = 240, GAP = 54;
-// A card's height on the canvas (src/ui/NodeCard.tsx): a picture's thumbnail and name, or a number's name and value,
-// then a 20 px row per param.
-const PICTURE = 116, NUMBER = 35, ROW = 20;
+// A card's size on the canvas (src/ui/NodeCard.tsx): 148 wide; a picture's thumbnail and name, or a number's name and
+// value, then a 20 px row per param. A code node shows only the inputs its formula reads, but is estimated here at all
+// four, so tidy leaves it room for any formula.
+const CARD_W = 148, PICTURE = 116, NUMBER = 35, ROW = 20;
 export const cardHeight = (type: NodeType) => (REGISTRY[type].family === 'picture' ? PICTURE : NUMBER) + ROW * REGISTRY[type].params.length;
+
+const overlap = (p: Project, a: NodeId, b: NodeId) => {
+  const m = p.nodes[a], n = p.nodes[b];
+  return m.x < n.x + CARD_W && n.x < m.x + CARD_W && m.y < n.y + cardHeight(n.type) && n.y < m.y + cardHeight(m.type);
+};
+
+// After `node` was dropped on a wire into `to`: if its card overlaps another, every other node at or right of `to`
+// moves one column right.
+export function makeRoom(p: Project, node: NodeId, to: NodeId): Project {
+  const others = Object.keys(p.nodes).filter((id) => id !== node);
+  if (!others.some((id) => overlap(p, node, id))) return p;
+  const x = p.nodes[to].x;
+  return others.reduce((q, id) => (p.nodes[id].x >= x ? setPosition(q, id, p.nodes[id].x + W, p.nodes[id].y) : q), p);
+}
 
 // Sets every node's x and y on a grid. A node's column is one past the furthest node wired into it, by picture or
 // number wire, so every wire runs left to right. Picture rows: a node shares its first input's row, and each

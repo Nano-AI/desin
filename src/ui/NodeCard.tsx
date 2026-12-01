@@ -1,7 +1,8 @@
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { REGISTRY } from '../model/registry';
 import type { NodeId, Project } from '../model/types';
-import { remove } from './actions';
+import { remove, shownParams } from './actions';
+import { Icon } from './icons';
 import { registerThumb, registerValue } from './preview';
 import { useApp } from './store';
 
@@ -47,7 +48,7 @@ export function NodeCard({ id }: NodeProps) {
       </> : (
         <div className="name">{name}<span className="value" ref={(el) => registerValue(id, el)} />{out}</div>
       )}
-      {def.params.map((d) => {
+      {shownParams(node).map((d) => {
         const from = node.params[d.name].from;
         const kind = from === null ? '' : ` from-${REGISTRY[project.nodes[from].type].family}`;
         return (
@@ -58,7 +59,9 @@ export function NodeCard({ id }: NodeProps) {
         );
       })}
       {selected && id !== 'source' && id !== 'out' &&
-        <button className="remove nodrag nopan" aria-label="remove" onClick={(e) => { e.stopPropagation(); remove(id); }}>×</button>}
+        <button className="remove nodrag nopan" aria-label="remove" onClick={(e) => { e.stopPropagation(); remove(id); }}>
+          <Icon name="close" size={14} />
+        </button>}
     </div>
   );
 }

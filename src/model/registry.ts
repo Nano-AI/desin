@@ -20,7 +20,7 @@ export const REGISTRY: Record<NodeType, NodeDef> = {
   crt: pic('crt', 1, [p('amount', 0, 1, 0.01, 0.6)]),
   pixelate: pic('pixels', 1, [p('size', 1, 64, 1, 8)]),
   colour: pic('colour', 1, [p('hue', 0, 360, 1, 0), p('saturation', 0, 2, 0.01, 1), p('levels', 2, 32, 1, 32)]),
-  glow: pic('glow', 1, [p('amount', 0, 1, 0.01, 0.5), p('size', 1, 20, 0.5, 6)]),
+  glow: pic('glow', 1, [p('amount', 0, 1, 0.01, 0.5), p('size', 0, 80, 1, 24), p('threshold', 0, 1, 0.01, 0.3)]),
   rgbsplit: pic('rgb', 1, [p('amount', 0, 1, 0.01, 0.3), p('angle', 0, 360, 1, 0)]),
   mirror: pic('mirror', 1, [p('segments', 1, 12, 1, 2)]),
   mix: pic('mix', 2, [p('amount', 0, 1, 0.01, 0.5), p('mode', 0, 3, 1, 0)]),

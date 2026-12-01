@@ -1,36 +1,75 @@
-import type { ReactNode } from 'react';
+import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import type { ParamDef } from '../model/registry';
 import type { NodeId, Param } from '../model/types';
 import { setSlider, toggleRamp } from './actions';
+import { Icon } from './icons';
+import { shouldCommit } from './Timeline';
+
+type Range = Pick<ParamDef, 'min' | 'max' | 'step'>;
+
+// a slider's value as shown: integers for whole steps, two decimals otherwise
+export const format = (v: number, step: number) => (step >= 1 ? String(Math.round(v)) : v.toFixed(2));
+
+// a typed value, kept in the param's range and put on its nearest step
+export function snap(v: number, d: Range): number {
+  const k = Math.round((Math.min(d.max, Math.max(d.min, v)) - d.min) / d.step);
+  const decimals = (String(d.step).split('.')[1] ?? '').length;
+  return Math.min(d.max, Number((d.min + k * d.step).toFixed(decimals)));
+}
+
+// The value, typed: committed on Enter or on leaving the box, put back on Escape. It follows the slider.
+function ValueBox({ value, def, label, onCommit }: { value: number; def: Range; label: string; onCommit(v: number): void }) {
+  const box = useRef<HTMLInputElement>(null);
+  const shown = format(value, def.step);
+  useEffect(() => { box.current!.value = shown; }, [shown]);
+  const commit = (el: HTMLInputElement) => {
+    if (shouldCommit(el.value, shown)) onCommit(snap(Number(el.value), def));
+    el.value = shown;
+  };
+  return (
+    <input ref={box} className="exact" type="number" aria-label={label} min={def.min} max={def.max} step={def.step} defaultValue={shown}
+      onBlur={(e) => commit(e.target)}
+      onKeyDown={(e) => { if (e.key === 'Enter') commit(e.currentTarget); else if (e.key === 'Escape') e.currentTarget.value = shown; }} />
+  );
+}
 
 // marks: the names of the two handles (start/end, low/high, dark/bright), or null for one handle.
 // ramp: whether the change-over-time toggle is offered.
 export function Slider({ node, def, param, marks, ramp, children }: {
   node: NodeId; def: ParamDef; param: Param; marks: [string, string] | null; ramp: boolean; children?: ReactNode;
 }) {
-  // too many steps to hit a value by dragging: a number box sits next to the slider
-  const fine = (def.max - def.min) / def.step > 1000;
-  const range = (which: 'start' | 'end', name: string) => {
+  // too many steps to set by dragging: the value box alone, beside the name (only number nodes have these, with one mark)
+  const wide = (def.max - def.min) / def.step > 1000;
+  const box = (which: 'start' | 'end', name: string) => (
+    <ValueBox value={param[which] ?? param.start} def={def} label={`${name} value`}
+      onCommit={(v) => setSlider(node, def.name, { [which]: v })} />
+  );
+  const row = (which: 'start' | 'end', name: string, mark: string | null) => {
     const value = param[which] ?? param.start;
-    const commit = (el: HTMLInputElement) => {
-      if (el.value.trim() !== '' && Number(el.value) !== value) setSlider(node, def.name, { [which]: Number(el.value) });
-      el.value = String(value);
-    };
-    return <>
-      <input type="range" aria-label={name} min={def.min} max={def.max} step={def.step} value={value}
-        onChange={(e) => setSlider(node, def.name, { [which]: Number(e.target.value) })} />
-      {fine && <input key={value} className="exact" type="number" aria-label={name} min={def.min} max={def.max} step={def.step}
-        defaultValue={value} onBlur={(e) => commit(e.target)} onKeyDown={(e) => e.key === 'Enter' && commit(e.currentTarget)} />}
-    </>;
+    // --f: how far along the track is filled
+    const fill = { '--f': (value - def.min) / (def.max - def.min) } as CSSProperties;
+    return (
+      <div className="row">
+        {mark && <span>{mark}</span>}
+        <input type="range" aria-label={name} min={def.min} max={def.max} step={def.step} value={value} style={fill}
+          onChange={(e) => setSlider(node, def.name, { [which]: Number(e.target.value) })} />
+        {box(which, name)}
+      </div>
+    );
   };
   return (
     <div className="slider" role="group" aria-label={def.name}>
-      <span>{def.name}</span>
-      {ramp && <button aria-label="change over time" aria-pressed={param.end !== null} onClick={() => toggleRamp(node, def.name)}>↗</button>}
-      {children}
-      {marks === null ? <div className="track">{range('start', def.name)}</div> : <>
-        <label className="track">{marks[0]}{range('start', `${def.name} ${marks[0]}`)}</label>
-        <label className="track">{marks[1]}{range('end', `${def.name} ${marks[1]}`)}</label>
+      <div className="head">
+        <span>{def.name}</span>
+        {wide && box('start', def.name)}
+        {ramp && <button aria-label="change over time" aria-pressed={param.end !== null} onClick={() => toggleRamp(node, def.name)}>
+          <Icon name="ramp" size={16} />
+        </button>}
+        {children}
+      </div>
+      {wide ? null : marks === null ? row('start', def.name, null) : <>
+        {row('start', `${def.name} ${marks[0]}`, marks[0])}
+        {row('end', `${def.name} ${marks[1]}`, marks[1])}
       </>}
     </div>
   );

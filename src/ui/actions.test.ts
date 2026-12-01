@@ -1,12 +1,15 @@
 import { beforeEach, expect, test } from 'vitest';
 import {
-  add, addFrom, applyAnalysis, canWire, cancelExport, dropOnWire, offerFor, wire, exportVideo, insert, loadSource, place, remove, say, seek, setBpm, setCodeText, setDuration,
-  setFirstBeat, setKeyList, setSlider, setSongOffset, tidyUp, toggleRamp, unwire, usable, openProject, restore, wireParam, wirePicture,
+  add, addFrom, applyAnalysis, canWire, cancelExport, dropOnWire, offerFor, wire, exportVideo, insert, loadSource, pictureFrom, place, remove,
+  replacesSong, say, seek, select, setBpm, setCodeText, setDuration, setFirstBeat, setKeyList, setSlider, setSongOffset, shownParams, tidyUp,
+  toggleRamp, unwire, usable, openProject, restore, wireParam, wirePicture,
 } from './actions';
 import { MAX_NODES } from '../model/graph';
 import { serialise } from '../model/file';
 import { media, timing } from './media';
-import { lengthText, shouldCommit } from './Timeline';
+import { ring } from './Picker';
+import { format, snap } from './Slider';
+import { clockText, lengthText, shouldCommit } from './Timeline';
 import { clock, store } from './store';
 
 beforeEach(() => store.reset());
@@ -54,10 +57,11 @@ test('toggleRamp turns a fixed slider into start/end and back', () => {
   toggleRamp(g, 'amount');
   expect(store.get().project.nodes[g].params.amount.end).toBeNull();
 });
-test('an untouched length field does not commit', () => {
-  expect(shouldCommit('12.2', 12.236)).toBe(false);
-  expect(shouldCommit('12.3', 12.236)).toBe(true);
-  expect(shouldCommit('', 12.236)).toBe(false);
+test('an untouched number box does not commit', () => {
+  expect(shouldCommit('12.2', lengthText(12.236))).toBe(false);
+  expect(shouldCommit('12.3', lengthText(12.236))).toBe(true);
+  expect(shouldCommit('', lengthText(12.236))).toBe(false);
+  expect(shouldCommit('0.50', format(0.5, 0.01))).toBe(false);
 });
 test('analysis sets tempo and hits', () => {
   applyAnalysis({ bpm: 128, firstBeat: 0.1, hits: { kick: [0.1], snare: [], hat: [] } }, 180);
@@ -158,6 +162,8 @@ test('an action the model refuses leaves the store alone', () => {
   expect(add('kick', 0, 0)).toBe(''); insert({ to: 'out', index: 0 }, 'crt');
   remove('out'); place(id, NaN, 0); dropOnWire('out', { to: 'out', index: 0 });
   expect(store.get()).toBe(before);
+  // the picker still shows its tiles, disabled, rather than opening empty
+  expect(offerFor({ from: 'source' })).toEqual(offerFor());
 });
 
 // what a wire let go over empty canvas offers, and what picking from that offer builds
@@ -196,6 +202,79 @@ test('an input let go offers what can feed it, and the new node feeds it', () =>
   const c = add('code', 0, 0);
   expect(offerFor({ at: { node: c, param: 'a' } })).not.toContain('noise');   // a picture cannot drive a number node
   expect(offerFor()).toContain('fill');   // no wire: everything
+});
+test('a slider shows whole steps as integers and finer steps with two decimals', () => {
+  expect(format(12, 1)).toBe('12');
+  expect(format(0.5, 0.01)).toBe('0.50');
+});
+test('a typed value is kept in its range and on its steps', () => {
+  const amount = { min: 0, max: 1, step: 0.01 }, size = { min: 4, max: 48, step: 1 }, wide = { min: -1000, max: 1000, step: 0.01 };
+  expect(snap(0.123, amount)).toBe(0.12); expect(snap(7, amount)).toBe(1); expect(snap(-2, amount)).toBe(0);
+  expect(snap(12.6, size)).toBe(13); expect(snap(2, size)).toBe(4);
+  expect(snap(0.12, wide)).toBe(0.12); expect(snap(-5000, wide)).toBe(-1000);
+  expect(snap(0.4, { min: 0.25, max: 16, step: 0.25 })).toBe(0.5);
+});
+test('a code node shows the inputs its formula reads and the wired ones; a broken formula keeps the last shown', () => {
+  const c = add('code', 0, 0);   // 'a'
+  const shown = () => shownParams(store.get().project.nodes[c]).map((d) => d.name);
+  expect(shown()).toEqual(['a']);
+  setCodeText(c, 'sin(t * 3) * 0.5 + 0.5'); expect(shown()).toEqual([]);
+  setCodeText(c, 'b + d'); expect(shown()).toEqual(['b', 'd']);
+  setCodeText(c, 'b + d +'); expect(shown()).toEqual(['b', 'd']);   // while typing
+  const k = add('kick', 0, 0); wire(k, { node: c, param: 'c' });
+  expect(shown()).toEqual(['b', 'c', 'd']);                           // a wire never goes out of sight
+  expect(shownParams(store.get().project.nodes[k]).map((d) => d.name)).toEqual(['decay']);
+});
+test('a ring keeps its items apart and inside the canvas, even from a corner', () => {
+  const box = { width: 800, height: 600 }, size = 86, h = size / 2;
+  for (const c of [{ x: 0, y: 0 }, { x: 800, y: 600 }, { x: 800, y: 0 }, { x: 400, y: 300 }]) {
+    for (const [count, radius, spread] of [[5, 80, 2 * Math.PI], [10, 170, 0], [10, 80, 2 * Math.PI], [8, 170, 0], [1, 0, 0]]) {
+      const ps = ring(c, count, radius, size, box, -Math.PI / 2, spread);
+      expect(ps).toHaveLength(count);
+      for (const p of ps) {
+        expect(p.x - h).toBeGreaterThanOrEqual(-1e-9); expect(p.x + h).toBeLessThanOrEqual(box.width + 1e-9);
+        expect(p.y - h).toBeGreaterThanOrEqual(-1e-9); expect(p.y + h).toBeLessThanOrEqual(box.height + 1e-9);
+      }
+      for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
+        expect(Math.hypot(ps[i].x - ps[j].x, ps[i].y - ps[j].y), `${count} items, ${i} and ${j}`).toBeGreaterThanOrEqual(size - 1e-9);
+      }
+    }
+  }
+});
+test('the clock reads position / length', () => {
+  expect(clockText(4, 12.2)).toBe('0:04 / 0:12');
+});
+test('a video sound replaces no song or a video sound, never a song the user dropped', () => {
+  expect(replacesSong('video', null)).toBe(true);
+  expect(replacesSong('video', 'video')).toBe(true);    // the next video's sound replaces the last video's
+  expect(replacesSong('video', 'user')).toBe(false);    // a dropped song is kept
+});
+test('a song the user chose wins over a video sound, whichever finishes first', () => {
+  expect(replacesSong('user', 'video')).toBe(true);     // the video's sound came first: the song replaces it
+  expect(replacesSong('video', 'user')).toBe(false);    // the song came first: the video's sound, finishing later, is dropped
+  expect(replacesSong('user', 'user')).toBe(true);
+});
+test('effect tiles start from the loose wire\'s picture, else the selected picture, else the video', () => {
+  expect(pictureFrom()).toBe('source');
+  insert({ to: 'out', index: 0 }, 'glitch'); const g = store.get().selected!;
+  expect(pictureFrom()).toBe(g);
+  const c = add('crt', 0, 0);
+  expect(pictureFrom({ from: g })).toBe(g);
+  select('out'); expect(pictureFrom()).toBe('source');   // out feeds nothing
+  const k = add('kick', 0, 0);
+  expect(pictureFrom({ from: k })).toBe('source');
+  select(c); expect(pictureFrom({ at: { to: 'out', index: 0 } })).toBe(c);
+});
+test('a card dropped on a wire over another card makes room, in one store update', () => {
+  insert({ to: 'out', index: 0 }, 'glitch'); const g = store.get().selected!;   // source 0, glitch 130, out 260
+  const c = add('crt', 0, 300); place(c, 150, 0);                               // over the glitch and the out
+  let updates = 0; const off = store.subscribe(() => updates++);
+  dropOnWire(c, { to: 'out', index: 0 });
+  off();
+  const xs = (ids: string[]) => ids.map((id) => store.get().project.nodes[id].x);
+  expect(xs(['source', g, c, 'out'])).toEqual([0, 130, 150, 500]);
+  expect(store.get().project.nodes.out.inputs).toEqual([c]);
+  expect(updates).toBe(1);
 });
 test('canWire asks the model, wire makes either kind', () => {
   insert({ to: 'out', index: 0 }, 'glitch'); const g = store.get().selected!; const k = add('kick', 0, 0);

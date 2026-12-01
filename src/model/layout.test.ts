@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { addNode, connectParam, connectPicture, createProject, disconnect, insertOnEdge } from './graph';
-import { cardHeight, tidy } from './layout';
+import { addNode, connectParam, connectPicture, createProject, disconnect, insertOnEdge, moveNode, setPosition } from './graph';
+import { cardHeight, makeRoom, tidy } from './layout';
 import type { Project } from './types';
 
 const xy = (p: Project, id: string) => [p.nodes[id].x, p.nodes[id].y];
@@ -115,4 +115,21 @@ test('cards no taller than video keep rows 170 apart', () => {
   const k = addNode(createProject(), 'kick', 0, 0); const r = addNode(k.project, 'keys', 0, 0);
   const t = tidy(r.project);
   expect([xy(t, 'source'), xy(t, k.id), xy(t, r.id)]).toEqual([[0, 0], [0, 170], [0, 340]]);
+});
+
+// source 0 -> glitch 240 -> out 480 on one row, a kick further right below, and a crt dropped on the glitch -> out wire at x
+function dropped(x: number, y: number) {
+  const g = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'glitch');
+  const k = addNode(setPosition(setPosition(g.project, g.id, 240, 0), 'out', 480, 0), 'kick', 600, 300);
+  const c = addNode(k.project, 'crt', x, y);
+  return { p: moveNode(c.project, c.id, { to: 'out', index: 0 }), g: g.id, k: k.id, c: c.id };
+}
+test('a card dropped on a wire over another card moves the wire\'s target and everything right of it one column', () => {
+  const { p, g, k, c } = dropped(360, 0);
+  const r = makeRoom(p, c, 'out');
+  expect(['source', g, c, 'out', k].map((id) => xy(r, id))).toEqual([[0, 0], [240, 0], [360, 0], [720, 0], [840, 300]]);
+});
+test('a card dropped where it overlaps nothing moves nothing', () => {
+  const { p, c } = dropped(360, 400);
+  expect(makeRoom(p, c, 'out')).toBe(p);
 });
