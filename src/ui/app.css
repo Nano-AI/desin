@@ -7,12 +7,20 @@ button, input { font: inherit; color: #fff; }
 button { background: none; border: 0; padding: 8px 12px; cursor: pointer; }
 :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .message { padding: 4px 16px; color: #8a8a8a; }
-.timeline { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-top: 1px solid #2a2a2a; }
+.top { display: flex; justify-content: flex-end; }
+.timeline { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 4px 12px; padding: 8px 16px; border-top: 1px solid #2a2a2a; }
 .time, .timeline label { color: #8a8a8a; font-variant-numeric: tabular-nums; }
 .timeline input[type=number] { width: 4em; background: #000; border: 1px solid #2a2a2a; padding: 2px 4px; }
-.scrub { flex: 1; appearance: none; background: #2a2a2a; height: 2px; }
+.scrub { width: 100%; margin: 0; appearance: none; background: #2a2a2a; height: 2px; }
 .scrub::-webkit-slider-thumb { appearance: none; width: 2px; height: 16px; background: #ff3ea5; border: 0; }
 .scrub::-moz-range-thumb { width: 2px; height: 16px; background: #ff3ea5; border: 0; border-radius: 0; }
+/* the song strip shares the scrub bar's column, so both span the project's time */
+.song { grid-column: 2; height: 16px; cursor: ew-resize; touch-action: none; }
+.song svg { display: block; width: 100%; height: 100%; }
+.song path { stroke: #ff3ea5; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.beat { grid-column: 3 / -1; display: flex; align-items: center; gap: 4px; color: #8a8a8a; }
+.beat span { margin-left: 8px; }
+.beat button { padding: 0 6px; }
 .graph { flex: none; max-height: 45vh; overflow: auto; border-top: 1px solid #2a2a2a; }
 .strip { position: relative; }
 .strip svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: #8a8a8a; shape-rendering: crispEdges; }
@@ -27,8 +35,16 @@ button { background: none; border: 0; padding: 8px 12px; cursor: pointer; }
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, 144px); justify-content: center; gap: 12px; width: min(768px, 80vw); padding: 16px; }
 .tiles button { height: 81px; border: 1px solid #2a2a2a; }
 .knobs { width: 200px; padding: 16px; display: flex; flex-direction: column; gap: 20px; overflow-y: auto; border-left: 1px solid #2a2a2a; }
+.param { display: flex; flex-direction: column; gap: 8px; }
 .slider { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 0; font-size: 13px; color: #8a8a8a; }
+.slider > span { flex: 1; }
 .slider input { width: 100%; min-width: 0; margin: 0; accent-color: #fff; }
 .slider label { width: 100%; display: grid; grid-template-columns: 3em 1fr; align-items: center; }
 .slider button { padding: 4px 8px; color: #8a8a8a; }
 .slider button[aria-pressed=true] { color: #fff; }
+.slider .plugged { color: #ff3ea5; }
+.chip { padding-left: 8px; border-left: 2px solid #ff3ea5; color: #ff3ea5; }
+.chip input { accent-color: #ff3ea5; }
+.chip label { grid-template-columns: 4.5em 1fr; }
+.chip button { color: #8a8a8a; }
+.chip button[aria-pressed=true] { color: #ff3ea5; }

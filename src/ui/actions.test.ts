@@ -1,6 +1,8 @@
 import { beforeEach, expect, test } from 'vitest';
-import { insert, loadSource, remove, say, seek, setDuration, setSlider, toggleRamp, usable } from './actions';
-import { media } from './media';
+import {
+  applyAnalysis, insert, loadSource, plug, remove, say, seek, setBpm, setDuration, setFirstBeat, setSlider, setSongOffset, toggleRamp, usable,
+} from './actions';
+import { media, timing } from './media';
 import { lengthText, shouldCommit } from './Timeline';
 import { clock, store } from './store';
 
@@ -60,4 +62,28 @@ test('an untouched length field does not commit', () => {
   expect(shouldCommit('12.2', 12.236)).toBe(false);
   expect(shouldCommit('12.3', 12.236)).toBe(true);
   expect(shouldCommit('', 12.236)).toBe(false);
+});
+test('analysis sets tempo and hits', () => {
+  applyAnalysis({ bpm: 128, firstBeat: 0.1, hits: { kick: [0.1], snare: [], hat: [] } }, 180);
+  expect(store.get().project.bpm).toBe(128); expect(timing().hits.kick).toEqual([0.1]);
+});
+test('RF2: tempo and offsets are clamped and never NaN', () => {
+  applyAnalysis({ bpm: 120, firstBeat: 0, hits: { kick: [], snare: [], hat: [] } }, 30);
+  setBpm(NaN); expect(store.get().project.bpm).toBe(120);
+  setBpm(5); expect(store.get().project.bpm).toBe(40);
+  setBpm(999); expect(store.get().project.bpm).toBe(240);
+  setSongOffset(-4); expect(store.get().project.songOffset).toBe(0);
+  setSongOffset(1e6); expect(store.get().project.songOffset).toBeCloseTo(29.9);
+  setFirstBeat(99); expect(store.get().project.firstBeat).toBeCloseTo(60 / 240);
+});
+test('plug adds a signal to a slider', () => {
+  insert({ to: 'out', index: 0 }, 'glitch'); const g = store.get().selected!;
+  plug('kick', g, 'amount');
+  const [s] = store.get().project.nodes[g].params.amount.signals;
+  expect(store.get().project.nodes[s].type).toBe('kick');
+});
+test('reset forgets the song', () => {
+  applyAnalysis({ bpm: 128, firstBeat: 0.1, hits: { kick: [0.1], snare: [], hat: [] } }, 180);
+  store.reset();
+  expect(media.songDuration).toBe(0); expect(timing().hits.kick).toEqual([]);
 });

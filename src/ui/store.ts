@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { createProject } from '../model/graph';
 import type { NodeId, Project } from '../model/types';
+import { media, noSong } from './media';
 
 export interface AppState {
   project: Project; selected: NodeId | null; playing: boolean;
@@ -22,7 +23,7 @@ export const store = {
   get: () => state,
   set(patch: Partial<AppState>) { state = { ...state, ...patch }; emit(); },
   subscribe(fn: () => void) { subs.add(fn); return () => { subs.delete(fn); }; },
-  reset() { state = initial(); clock.t = 0; emit(); },
+  reset() { state = initial(); clock.t = 0; media.audio?.pause(); Object.assign(media, noSong()); emit(); },
 };
 
 export function useApp<T>(pick: (s: AppState) => T): T {

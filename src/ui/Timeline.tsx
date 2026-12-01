@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { pause, play, seek, setDuration } from './actions';
+import { SongStrip } from './SongStrip';
 import { clock, store, useApp } from './store';
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
@@ -31,6 +32,7 @@ export function Timeline() {
       <span ref={readout} className="time">0:00</span>
       <label>length <input key={duration} type="number" min={0.1} max={600} step={0.1} defaultValue={lengthText(duration)}
         onBlur={(e) => commit(e.target)} onKeyDown={(e) => e.key === 'Enter' && commit(e.currentTarget)} /></label>
+      <SongStrip />
     </div>
   );
 }

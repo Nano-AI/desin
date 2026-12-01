@@ -1,9 +1,11 @@
-import { insertOnEdge, removeNode, setParam } from '../model/graph';
-import type { Edge, NodeId, PictureType } from '../model/types';
+import { analyse, type Analysis } from '../audio/analyse';
+import { addSignal, insertOnEdge, removeNode, setParam, setRange } from '../model/graph';
+import type { Edge, NodeId, PictureType, SignalType } from '../model/types';
 import { media } from './media';
-import { clock, store } from './store';
+import { clock, store, type AppState } from './store';
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const finite = (v: number, fallback: number) => (Number.isFinite(v) ? v : fallback);
 
 export function say(message: string | null): void { store.set({ message }); }
 export function play(): void { store.set({ playing: true, message: null }); }
@@ -26,6 +28,29 @@ export function toggleRamp(node: NodeId, name: string): void {
   const { start, end } = store.get().project.nodes[node].params[name];
   store.set({ project: setParam(store.get().project, node, name, { end: end === null ? start : null }), message: null });
 }
+export function plug(type: SignalType, node: NodeId, name: string): void {
+  store.set({ project: addSignal(store.get().project, type, node, name).project, message: null });
+}
+export function setSignalRange(signal: NodeId, range: [number, number] | null): void {
+  store.set({ project: setRange(store.get().project, signal, range), message: null });
+}
+
+// tempo, first beat and song offset, each kept inside its range and never NaN
+function retime(bpm: number, firstBeat: number, songOffset: number, patch: Partial<AppState> = {}): void {
+  const p = store.get().project;
+  const b = clamp(finite(bpm, p.bpm), 40, 240);
+  store.set({ ...patch, message: null, project: { ...p, bpm: b,
+    firstBeat: clamp(finite(firstBeat, p.firstBeat), 0, 60 / b),
+    songOffset: clamp(finite(songOffset, p.songOffset), 0, Math.max(0, media.songDuration - 0.1)) } });
+}
+export function applyAnalysis(a: Analysis, songDuration: number): void {
+  media.hits = a.hits; media.songDuration = songDuration;
+  retime(a.bpm, a.firstBeat, store.get().project.songOffset, { mediaVersion: store.get().mediaVersion + 1 });
+}
+export function setBpm(bpm: number): void { const p = store.get().project; retime(bpm, p.firstBeat, p.songOffset); }
+export function setFirstBeat(seconds: number): void { const p = store.get().project; retime(p.bpm, seconds, p.songOffset); }
+export function setSongOffset(seconds: number): void { const p = store.get().project; retime(p.bpm, p.firstBeat, seconds); }
+
 export function seek(t: number): void {
   clock.t = clamp(Number.isFinite(t) ? t : 0, 0, store.get().project.duration);
   say(null);
@@ -81,8 +106,38 @@ export async function loadSource(file: File): Promise<void> {
       ...(video ? { playing: true } : {}),
     });
     clock.t = video ? 0 : Math.min(clock.t, store.get().project.duration);
+    // no song yet: the video's own sound becomes the song, and a video without one says nothing
+    // ponytail: reads the whole video file into memory to decode its sound; very large files may fail and stay silent.
+    if (video && !media.songFile) decode(file).then((b) => { if (b && !media.songFile) return takeSong(file, b); });
   } catch {
     URL.revokeObjectURL(url);
     say("this browser can't play that video");
   }
+}
+
+// an offline context decodes without opening the speakers, so it needs no user gesture
+async function decode(file: File): Promise<AudioBuffer | null> {
+  try { return await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await file.arrayBuffer()); } catch { return null; }
+}
+
+async function takeSong(file: File, buffer: AudioBuffer): Promise<void> {
+  say('listening');
+  await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));   // let it show before analyse holds the page
+  const mono = new Float32Array(buffer.length), n = buffer.numberOfChannels;
+  for (let c = 0; c < n; c++) {
+    const d = buffer.getChannelData(c);
+    for (let i = 0; i < d.length; i++) mono[i] += d[i] / n;
+  }
+  const analysis = analyse(mono, buffer.sampleRate);
+  if (media.audio) { media.audio.pause(); URL.revokeObjectURL(media.audio.src); }
+  Object.assign(media, { songFile: file, songBuffer: buffer, audio: new Audio(URL.createObjectURL(file)) });
+  applyAnalysis(analysis, buffer.duration);
+  const { project } = store.get();
+  store.set({ project: { ...project, media: { ...project.media, song: file.name } } });
+}
+
+export async function loadSong(file: File): Promise<void> {
+  const buffer = await decode(file);
+  if (buffer) await takeSong(file, buffer);
+  else say("this browser can't play that song");
 }

@@ -8,9 +8,10 @@ export interface Media {
   songDuration: number;   // 0 with no song
 }
 
+export const noSong = () => ({ songFile: null, songBuffer: null, audio: null, hits: { kick: [], snare: [], hat: [] }, songDuration: 0 });
+
 export const media: Media = {
-  sourceFile: null, video: null, image: null, sourceWidth: 0, sourceHeight: 0, sourceDuration: 0,
-  songFile: null, songBuffer: null, audio: null, hits: { kick: [], snare: [], hat: [] }, songDuration: 0,
+  sourceFile: null, video: null, image: null, sourceWidth: 0, sourceHeight: 0, sourceDuration: 0, ...noSong(),
 };
 
 export function timing(): Timing {

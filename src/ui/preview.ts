@@ -12,12 +12,32 @@ export function registerThumb(node: NodeId, canvas: HTMLCanvasElement | null): v
 export function startPreview(canvas: HTMLCanvasElement): () => void {
   const engine = new Engine(canvas);
   let raf = 0, last = 0, frame = 0, w = 0, h = 0;
+  let lastT = 0, lastOffset = 0, wasPlaying = false, blocked = false;
   const tick = (now: number) => {
     raf = requestAnimationFrame(tick);
     const { project, playing, selected } = store.get();
     const dt = last ? (now - last) / 1000 : 0;
     last = now;
-    if (playing) { clock.t += dt; if (clock.t >= project.duration) clock.t = 0; }
+
+    const a = media.audio, off = project.songOffset;
+    if (playing && !wasPlaying) blocked = false;   // a play press: let the song try again
+    wasPlaying = playing;
+    if (playing) {
+      // a playing song is the clock, unless a seek or a song drag moved things since the last frame
+      if (a && !a.paused && clock.t === lastT && off === lastOffset) clock.t = Math.max(0, a.currentTime - off);
+      else clock.t += dt;
+      if (clock.t >= project.duration) clock.t = 0;
+    }
+    if (a) {
+      const want = clock.t + off;
+      // past the song's end (or not allowed to play yet) the wall clock runs on in silence
+      if (!playing || blocked || !(want < Math.min(a.duration, media.songDuration))) { if (!a.paused) a.pause(); }
+      else if (a.paused || Math.abs(a.currentTime - want) > 0.05) {
+        a.currentTime = want;
+        a.play().catch((e: DOMException) => { if (e.name === 'NotAllowedError') blocked = true; });
+      }
+    }
+    lastT = clock.t; lastOffset = off;
 
     const v = media.video;
     if (v) {
