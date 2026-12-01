@@ -150,3 +150,15 @@ Marked **(owner)** or **(call)** as before.
 - **(call)** The canvas uses the `@xyflow/react` library (MIT) for panning, zooming, dragging and wires, replacing the earlier decision that no graph library was needed.
 - **(call)** `switch` no longer alternates by itself: it has a `pick` slider, and logic nodes drive it.
 - **(call)** Still one video or image source per project.
+
+## Revision 3: maps, as in a shader graph (30 November 2026)
+
+The owner, on hearing Revision 2: "I literally think we'll have to copy a shader-like graph. For example, for the ascii, if I were to say 'color', I could make it refer to a map instead of multiple colors, shapes, gradients, etc." This adds to Revision 2.
+
+- **(owner)** An effect's property can refer to a map: a picture that says what the value is at each point, in place of a single setting.
+- **(owner)** Maps can be colours, shapes and gradients.
+- **(call)** Any slider on an effect accepts a picture wire as well as a number wire. A picture moves the slider between its two marks separately at every pixel: dark gives the first mark, bright the second. So a noise map into ASCII `size` gives large letters in some places and small in others, and a shape into `mix` `amount` is a mask.
+- **(call)** Some inputs are maps only, with no slider. ASCII gets `colour`: wired, the letters take their colour from that picture; unwired, they behave as now.
+- **(call)** New picture nodes that make a picture from nothing, to use as maps or as pictures in their own right: `fill` (one colour), `gradient`, `shape`, `noise`. Their sliders take number wires like any other, so a gradient can turn with the beat.
+- **(call)** Sliders on number nodes do not accept pictures: a number node produces one number per frame.
+- **(call)** The one-video-or-image-per-project rule still holds for media files. Any number of the new picture-making nodes is allowed.
