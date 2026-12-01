@@ -1,15 +1,27 @@
 import { beforeEach, expect, test } from 'vitest';
-import { loadSource, say, seek, setDuration } from './actions';
+import { loadSource, say, seek, setDuration, usable } from './actions';
+import { media } from './media';
+import { lengthText } from './Timeline';
 import { clock, store } from './store';
 
 beforeEach(() => store.reset());
 
 test('RF1: a file that is not a video or picture changes nothing but the message', async () => {
   const before = store.get().project;
+  const { sourceFile, video, image } = media;
   await loadSource(new File(['hi'], 'notes.txt', { type: 'text/plain' }));
   expect(store.get().message).toBe("that's not a video or picture");
   expect(store.get().project).toBe(before);
+  expect(media.sourceFile).toBe(sourceFile); expect(media.video).toBe(video); expect(media.image).toBe(image);
 });
+test('a loaded element needs a picture and a length', () => {
+  expect(usable(640, 360, 2)).toBe(true);
+  expect(usable(0, 0, 2)).toBe(false);
+  expect(usable(640, 360, 0)).toBe(false);
+  expect(usable(640, 360, NaN)).toBe(false);
+  expect(usable(0, 0)).toBe(false);
+});
+test('length shows one decimal', () => { expect(lengthText(12.236)).toBe('12.2'); expect(lengthText(10)).toBe('10'); });
 test('seek keeps the playhead inside the project', () => {
   seek(-5); expect(clock.t).toBe(0);
   seek(1e9); expect(clock.t).toBe(store.get().project.duration);

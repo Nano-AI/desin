@@ -25,6 +25,9 @@ function load<T extends HTMLVideoElement | HTMLImageElement>(el: T, url: string,
   });
 }
 
+// a picture track (or image) with size, and for video a finite length
+export const usable = (w: number, h: number, duration = 1) => w > 0 && h > 0 && duration > 0 && Number.isFinite(duration);
+
 export async function loadSource(file: File): Promise<void> {
   const isVideo = file.type.startsWith('video/');
   if (!isVideo && !file.type.startsWith('image/')) return say("that's not a video or picture");
@@ -35,12 +38,15 @@ export async function loadSource(file: File): Promise<void> {
       const v = document.createElement('video');
       v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto';
       video = await load(v, url, 'loadeddata');
-      if (!(v.duration > 0) || !Number.isFinite(v.duration)) throw new Error('empty');
+      if (!usable(v.videoWidth, v.videoHeight, v.duration)) throw new Error('empty');
     } else {
       image = await load(document.createElement('img'), url, 'load');
+      if (!usable(image.naturalWidth, image.naturalHeight)) throw new Error('empty');
     }
     const old = media.video?.src || media.image?.src;
     if (old) URL.revokeObjectURL(old);
+    const o = media.video;
+    if (o) { o.pause(); o.removeAttribute('src'); o.load(); }
     Object.assign(media, {
       sourceFile: file, video, image,
       sourceWidth: video?.videoWidth ?? image!.naturalWidth,
@@ -52,8 +58,9 @@ export async function loadSource(file: File): Promise<void> {
     store.set({
       project: { ...project, media: { ...project.media, source: file.name }, ...(bare ? { duration: clamp(video?.duration ?? 10, 0.1, 600) } : {}) },
       mediaVersion: store.get().mediaVersion + 1, message: null,
+      ...(video ? { playing: true } : {}),
     });
-    clock.t = Math.min(clock.t, store.get().project.duration);
+    clock.t = video ? 0 : Math.min(clock.t, store.get().project.duration);
   } catch {
     URL.revokeObjectURL(url);
     say("this browser can't play that video");
