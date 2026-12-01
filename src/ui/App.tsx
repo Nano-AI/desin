@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { cancelExport, exportVideo, loadSong, loadSource, openProject, saveProject, savePng } from './actions';
-import { Graph } from './Graph';
+import { Canvas } from './Canvas';
 import { Knobs } from './Knobs';
 import { media } from './media';
 import { startPreview } from './preview';
@@ -54,7 +54,7 @@ export function App() {
         </div>
         {message && <div className="message">{message}</div>}
         <Timeline />
-        <Graph />
+        <Canvas />
       </div>
     </div>
   );

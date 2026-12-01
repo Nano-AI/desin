@@ -1,8 +1,11 @@
 import { analyse, type Analysis } from '../audio/analyse';
 import { canExport, exportMp4 } from '../export/exportMp4';
 import { parseProject, serialise } from '../model/file';
-import { addSignal, insertOnEdge, removeNode, setParam, setRange } from '../model/graph';
-import type { Edge, NodeId, PictureType, SignalType } from '../model/types';
+import {
+  addNode, connectParam, connectPicture, disconnect, insertOnEdge, moveNode, removeNode, setCode, setKeys, setParam, setPosition,
+} from '../model/graph';
+import { tidy } from '../model/layout';
+import type { Edge, Key, NodeId, NodeType, PictureType, Port, Project } from '../model/types';
 import { media, timing } from './media';
 import { resultPng } from './preview';
 import { clock, store, type AppState } from './store';
@@ -14,28 +17,43 @@ export function say(message: string | null): void { store.set({ message }); }
 export function play(): void { store.set({ playing: true, message: null }); }
 export function pause(): void { store.set({ playing: false, message: null }); }
 
+// A graph function that refuses, or changes nothing, returns the same project: then the store is left untouched.
+function commit(project: Project, patch: Partial<AppState> = {}): boolean {
+  if (project === store.get().project) return false;
+  store.set({ ...patch, project, message: null });
+  return true;
+}
+const now = () => store.get().project;
+
+// '' when the model refuses (the project is full)
+export function add(type: NodeType, x: number, y: number): NodeId {
+  const { project, id } = addNode(now(), type, x, y);
+  return commit(project, { selected: id }) ? id : '';
+}
 export function insert(edge: Edge, type: PictureType): void {
-  const { project, id } = insertOnEdge(store.get().project, edge, type);
-  store.set({ project, selected: id, message: null });
+  const { project, id } = insertOnEdge(now(), edge, type);
+  commit(project, { selected: id });
 }
+export function wirePicture(from: NodeId, edge: Edge): void { commit(connectPicture(now(), from, edge)); }
+export function wireParam(from: NodeId, port: Port): void { commit(connectParam(now(), from, port)); }
+export function unwire(at: Edge | Port): void { commit(disconnect(now(), at)); }
 export function remove(node: NodeId): void {
-  const project = removeNode(store.get().project, node);
+  const project = removeNode(now(), node);
   const { selected } = store.get();
-  store.set({ project, selected: selected && project.nodes[selected] ? selected : null, message: null });
+  commit(project, { selected: selected && project.nodes[selected] ? selected : null });
 }
+export function dropOnWire(node: NodeId, edge: Edge): void { commit(moveNode(now(), node, edge)); }
+export function place(node: NodeId, x: number, y: number): void { commit(setPosition(now(), node, x, y)); }
+export function setCodeText(node: NodeId, code: string): void { commit(setCode(now(), node, code)); }
+export function setKeyList(node: NodeId, keys: Key[]): void { commit(setKeys(now(), node, keys)); }
+export function tidyUp(): void { commit(tidy(now())); }
 export function select(node: NodeId | null): void { store.set({ selected: node, message: null }); }
 export function setSlider(node: NodeId, name: string, patch: { start?: number; end?: number }): void {
-  store.set({ project: setParam(store.get().project, node, name, patch), message: null });
+  commit(setParam(now(), node, name, patch));
 }
 export function toggleRamp(node: NodeId, name: string): void {
-  const { start, end } = store.get().project.nodes[node].params[name];
-  store.set({ project: setParam(store.get().project, node, name, { end: end === null ? start : null }), message: null });
-}
-export function plug(type: SignalType, node: NodeId, name: string): void {
-  store.set({ project: addSignal(store.get().project, type, node, name).project, message: null });
-}
-export function setSignalRange(signal: NodeId, range: [number, number] | null): void {
-  store.set({ project: setRange(store.get().project, signal, range), message: null });
+  const { start, end } = now().nodes[node].params[name];
+  commit(setParam(now(), node, name, { end: end === null ? start : null }));
 }
 
 // tempo, first beat and song offset, each kept inside its range and never NaN

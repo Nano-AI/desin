@@ -1,8 +1,9 @@
 import { beforeEach, expect, test } from 'vitest';
 import {
-  applyAnalysis, cancelExport, exportVideo, insert, loadSource, plug, remove, say, seek, setBpm, setDuration, setFirstBeat, setSlider,
-  setSongOffset, toggleRamp, usable, openProject, restore,
+  add, applyAnalysis, cancelExport, dropOnWire, exportVideo, insert, loadSource, place, remove, say, seek, setBpm, setCodeText, setDuration,
+  setFirstBeat, setKeyList, setSlider, setSongOffset, tidyUp, toggleRamp, unwire, usable, openProject, restore, wireParam, wirePicture,
 } from './actions';
+import { MAX_NODES } from '../model/graph';
 import { serialise } from '../model/file';
 import { media, timing } from './media';
 import { lengthText, shouldCommit } from './Timeline';
@@ -44,13 +45,6 @@ test('insert adds a node and selects it', () => {
   const id = store.get().selected!;
   expect(store.get().project.nodes[id].type).toBe('ascii');
 });
-test('RF4: removing the selected node clears the selection', () => {
-  insert({ to: 'out', index: 0 }, 'mix'); const mix = store.get().selected!;
-  insert({ to: mix, index: 1 }, 'glitch'); const g = store.get().selected!;
-  remove(mix);
-  expect(store.get().selected).toBeNull();
-  expect(store.get().project.nodes[g]).toBeUndefined();
-});
 test('toggleRamp turns a fixed slider into start/end and back', () => {
   insert({ to: 'out', index: 0 }, 'glitch'); const g = store.get().selected!;
   toggleRamp(g, 'amount');
@@ -77,12 +71,6 @@ test('RF2: tempo and offsets are clamped and never NaN', () => {
   setSongOffset(-4); expect(store.get().project.songOffset).toBe(0);
   setSongOffset(1e6); expect(store.get().project.songOffset).toBeCloseTo(29.9);
   setFirstBeat(99); expect(store.get().project.firstBeat).toBeCloseTo(60 / 240);
-});
-test('plug adds a signal to a slider', () => {
-  insert({ to: 'out', index: 0 }, 'glitch'); const g = store.get().selected!;
-  plug('kick', g, 'amount');
-  const [s] = store.get().project.nodes[g].params.amount.signals;
-  expect(store.get().project.nodes[s].type).toBe('kick');
 });
 test('RF5: no WebCodecs gives a plain message', async () => {
   await exportVideo({ canExport: () => false, exportMp4: async () => { throw new Error('unreachable'); }, download() {} });
@@ -126,4 +114,47 @@ test('opening a project replaces the graph and resets selection and playhead', a
   await openProject(new File([serialise(saved)], 'a.json'));
   expect(store.get().project).toEqual(saved);
   expect(store.get().selected).toBeNull(); expect(clock.t).toBe(0);
+});
+
+test('add puts an unconnected node on the canvas and selects it', () => {
+  const id = add('kick', 40, 50);
+  expect(store.get().selected).toBe(id);
+  expect(store.get().project.nodes[id]).toMatchObject({ type: 'kick', x: 40, y: 50 });
+});
+test('wiring a number into an effect and unwiring it', () => {
+  insert({ to: 'out', index: 0 }, 'glitch'); const g = store.get().selected!; const k = add('kick', 0, 0);
+  wireParam(k, { node: g, param: 'amount' });
+  expect(store.get().project.nodes[g].params.amount.from).toBe(k);
+  unwire({ node: g, param: 'amount' });
+  expect(store.get().project.nodes[g].params.amount.from).toBeNull();
+});
+test('a refused wire changes nothing', () => {
+  insert({ to: 'out', index: 0 }, 'glitch'); const g = store.get().selected!; const before = store.get().project;
+  wirePicture('out', { to: g, index: 0 }); wireParam(g, { node: g, param: 'amount' });
+  expect(store.get().project).toBe(before);
+});
+test('RF4: removing the selected node clears the selection and its wires', () => {
+  insert({ to: 'out', index: 0 }, 'glitch'); const g = store.get().selected!; const k = add('kick', 0, 0);
+  wireParam(k, { node: g, param: 'amount' }); remove(k);
+  expect(store.get().selected).toBeNull();
+  expect(store.get().project.nodes[g].params.amount.from).toBeNull();
+});
+test('dropOnWire inserts an existing node into a wire', () => {
+  insert({ to: 'out', index: 0 }, 'ascii'); const a = store.get().selected!; insert({ to: 'out', index: 0 }, 'glitch'); const g = store.get().selected!;
+  dropOnWire(a, { to: 'out', index: 0 });
+  expect(store.get().project.nodes.out.inputs).toEqual([a]); expect(store.get().project.nodes[a].inputs).toEqual([g]);
+});
+test('place, setCodeText, setKeyList and tidyUp go through the model', () => {
+  const c = add('code', 0, 0); place(c, 300, 120); setCodeText(c, 'a + 1');
+  expect(store.get().project.nodes[c]).toMatchObject({ x: 300, y: 120, code: 'a + 1' });
+  const k = add('keys', 0, 0); setKeyList(k, [{ t: 0.9, v: 1 }, { t: 0.1, v: 0 }]);
+  expect(store.get().project.nodes[k].keys).toEqual([{ t: 0.1, v: 0 }, { t: 0.9, v: 1 }]);
+  tidyUp(); expect(store.get().project.nodes.source.x).toBeLessThan(store.get().project.nodes.out.x);
+});
+test('an action the model refuses leaves the store alone', () => {
+  while (Object.keys(store.get().project.nodes).length < MAX_NODES) add('time', 0, 0);
+  const id = add('time', 0, 0); const before = store.get();
+  expect(add('kick', 0, 0)).toBe(''); insert({ to: 'out', index: 0 }, 'crt');
+  remove('out'); place(id, NaN, 0); dropOnWire('out', { to: 'out', index: 0 });
+  expect(store.get()).toBe(before);
 });

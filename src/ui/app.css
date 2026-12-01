@@ -3,7 +3,8 @@
 .result { position: relative; flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; }
 .result canvas { max-width: 100%; max-height: 100%; }
 .drop { position: absolute; inset: 0; margin: auto; width: fit-content; height: fit-content; }
-button, input { font: inherit; color: #fff; }
+button, input, select, textarea { font: inherit; color: #fff; }
+select, textarea { background: #000; border: 1px solid #2a2a2a; }
 button { background: none; border: 0; padding: 8px 12px; cursor: pointer; }
 :focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .message { padding: 4px 16px; color: #8a8a8a; }
@@ -28,30 +29,64 @@ button:disabled { color: #8a8a8a; cursor: default; }
 .beat { grid-column: 3 / -1; display: flex; align-items: center; gap: 4px; color: #8a8a8a; }
 .beat span { margin-left: 8px; }
 .beat button { padding: 0 6px; }
-.graph { flex: none; max-height: 45vh; overflow: auto; border-top: 1px solid #2a2a2a; }
-.strip { position: relative; }
-.strip svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: none; stroke: #8a8a8a; shape-rendering: crispEdges; }
-.node { position: absolute; padding: 0; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 13px; color: #8a8a8a; }
-.node canvas { display: block; width: 144px; height: 81px; outline: 1px solid #2a2a2a; outline-offset: -1px; }
-.node[aria-pressed=true] { color: #fff; }
-.node[aria-pressed=true] canvas { outline: 2px solid #fff; outline-offset: -2px; }
-.add { position: absolute; width: 28px; height: 28px; padding: 0; border: 1px solid #8a8a8a; border-radius: 50%; background: #000; line-height: 1; }
-.add:hover, .tiles button:hover { border-color: #fff; }
-.picker { padding: 0; background: #000; color: #fff; border: 1px solid #2a2a2a; }
+
+/* the node canvas fills the bottom 45% of the window; the library's base styles sit in a layer, so these win */
+.canvas { flex: none; height: 45vh; border-top: 1px solid #2a2a2a; }
+.react-flow { background: #000; }
+.react-flow__edge.picture .react-flow__edge-path { stroke: #fff; stroke-width: 2px; }
+.react-flow__edge.number .react-flow__edge-path { stroke: #ff3ea5; stroke-width: 1.5px; }
+.react-flow__edge.selected .react-flow__edge-path, .react-flow__edge:focus-visible .react-flow__edge-path { stroke-width: 4px; }
+.react-flow__connection-path { stroke: #fff; stroke-width: 2px; }
+.tools { display: flex; gap: 4px; margin: 8px; }
+.tools button { width: 32px; height: 32px; padding: 0; border: 1px solid #2a2a2a; background: #000; }
+.tools button:hover, .tiles button:hover { border-color: #8a8a8a; }
+
+/* a node: picture nodes show their picture, number nodes their value; a row per param below */
+.card { position: relative; width: 144px; padding: 1px 1px 5px; border: 1px solid #2a2a2a; background: #000; color: #8a8a8a; font-size: 12px; }
+.react-flow__node.selected .card { padding: 0 0 4px; border: 2px solid #fff; }
+.card canvas { display: block; width: 144px; height: 81px; }
+.card .name { position: relative; display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; color: #fff; font-size: 13px; }
+.card.number .name { color: #ff3ea5; }
+.card .value { color: #fff; font-variant-numeric: tabular-nums; }
+.card .row { position: relative; padding: 1px 8px 1px 14px; line-height: 18px; }
+.card .remove { position: absolute; top: -34px; right: -2px; padding: 4px 10px; border: 1px solid #2a2a2a; background: #000; }
+/* ports: square for pictures, round for numbers; a param's port fills with the colour of what is wired in */
+.react-flow__handle.port { width: 8px; height: 8px; min-width: 0; min-height: 0; box-sizing: border-box; border: 0; border-radius: 0; background: #fff; }
+.react-flow__handle.port::before { content: ''; position: absolute; inset: -6px; }   /* easier to grab than it looks */
+.port.number { background: #ff3ea5; border-radius: 50%; }
+.port.param { border: 1.5px solid #8a8a8a; border-radius: 50%; background: #000; }
+.port.param.map { border-radius: 0; }
+.port.from-picture { border-color: #fff; background: #fff; }
+.port.from-number { border-color: #ff3ea5; background: #ff3ea5; }
+.react-flow__handle.port:hover, .react-flow__handle.port.valid { outline: 2px solid #fff; outline-offset: 2px; }
+
+.picker { width: min(800px, 86vw); max-height: 80vh; padding: 16px; overflow: auto; background: #000; color: #fff; border: 1px solid #2a2a2a; }
 .picker::backdrop { background: rgb(0 0 0 / 0.8); }
-.tiles { display: grid; grid-template-columns: repeat(auto-fill, 144px); justify-content: center; gap: 12px; width: min(768px, 80vw); padding: 16px; }
-.tiles button { height: 81px; border: 1px solid #2a2a2a; }
-.knobs { width: 200px; padding: 16px; display: flex; flex-direction: column; gap: 20px; overflow-y: auto; border-left: 1px solid #2a2a2a; }
-.param { display: flex; flex-direction: column; gap: 8px; }
-.slider { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 0; font-size: 13px; color: #8a8a8a; }
+.picker h2 { margin: 16px 0 8px; font-size: 12px; font-weight: normal; color: #8a8a8a; }
+.picker section:first-child h2 { margin-top: 0; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, 144px); gap: 8px; }
+.tiles button { display: flex; flex-direction: column; align-items: center; gap: 6px; min-height: 40px; padding: 8px; border: 1px solid #2a2a2a; }
+.tiles button.number { color: #ff3ea5; }
+.tiles canvas { display: block; width: 126px; height: 71px; }
+
+.knobs { width: 280px; flex: none; padding: 16px; display: flex; flex-direction: column; gap: 16px; overflow-y: auto; border-left: 1px solid #2a2a2a; }
+.slider { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 13px; color: #8a8a8a; }
 .slider > span { flex: 1; }
-.slider input { width: 100%; min-width: 0; margin: 0; accent-color: #fff; }
-.slider label { width: 100%; display: grid; grid-template-columns: 3em 1fr; align-items: center; }
+.slider select { max-width: 132px; padding: 2px 4px; }
+.slider.input select { flex: 1; max-width: none; }
+.slider .track { width: 100%; display: flex; align-items: center; gap: 8px; }
+.slider label.track { display: grid; grid-template-columns: 3.5em 1fr auto; }
+.slider input[type=range] { flex: 1; min-width: 0; margin: 0; accent-color: #fff; }
+.exact { width: 5em; padding: 2px 4px; background: #000; border: 1px solid #2a2a2a; font-variant-numeric: tabular-nums; }
 .slider button { padding: 4px 8px; color: #8a8a8a; }
 .slider button[aria-pressed=true] { color: #fff; }
-.slider .plugged { color: #ff3ea5; }
-.chip { padding-left: 8px; border-left: 2px solid #ff3ea5; color: #ff3ea5; }
-.chip input { accent-color: #ff3ea5; }
-.chip label { grid-template-columns: 4.5em 1fr; }
-.chip button { color: #8a8a8a; }
-.chip button[aria-pressed=true] { color: #ff3ea5; }
+.glyph { display: inline-block; width: 8px; height: 8px; }
+.glyph.picture { background: #fff; }
+.keys { display: block; cursor: crosshair; touch-action: none; }
+.keys:not(:focus-visible) { outline: 1px solid #2a2a2a; outline-offset: -1px; }
+.keys polyline { fill: none; stroke: #fff; stroke-width: 1.5px; }
+.keys .head { stroke: #ff3ea5; stroke-width: 1px; }
+.keys circle { fill: #000; stroke: #fff; stroke-width: 1.5px; cursor: grab; }
+.keys circle.on { fill: #fff; }
+.code textarea { display: block; width: 100%; box-sizing: border-box; padding: 6px; font: 13px ui-monospace, Menlo, Consolas, monospace; resize: vertical; }
+.code .error { display: block; margin-top: 4px; font-size: 12px; color: #8a8a8a; }
