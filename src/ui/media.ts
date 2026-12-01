@@ -6,7 +6,7 @@ export type SongFrom = 'video' | 'user';
 
 export interface Media {
   sourceFile: File | null; video: HTMLVideoElement | null;
-  image: HTMLCanvasElement | null;   // a picture, drawn once at load no larger than 1920 x 1080
+  image: HTMLCanvasElement | null;   // a picture, drawn once at load with its long side no longer than 1920
   sourceWidth: number; sourceHeight: number; sourceDuration: number;   // 0 for an image
   songFile: File | null; songBuffer: AudioBuffer | null; audio: HTMLAudioElement | null; hits: Hits;
   songDuration: number;   // 0 with no song

@@ -4,6 +4,7 @@ import { missingSong, setBpm, setFirstBeat, setSongOffset } from './actions';
 import { Icon } from './icons';
 import { media, timing } from './media';
 import { store, useApp } from './store';
+import { Tip } from './Tip';
 
 const bpmText = (bpm: number) => String(Math.round(bpm * 10) / 10);
 
@@ -39,8 +40,8 @@ export function SongStrip() {
       <label>bpm <input key={bpm} type="number" min={40} max={240} step={0.1} defaultValue={bpmText(bpm)}
         onBlur={(e) => commit(e.target)} onKeyDown={(e) => e.key === 'Enter' && commit(e.currentTarget)} /></label>
       <span>first beat</span>
-      <button aria-label="beat earlier" onClick={() => nudge(-0.01)}><Icon name="earlier" size={16} /></button>
-      <button aria-label="beat later" onClick={() => nudge(0.01)}><Icon name="later" size={16} /></button>
+      <Tip label="beat earlier"><button aria-label="beat earlier" onClick={() => nudge(-0.01)}><Icon name="earlier" size={16} /></button></Tip>
+      <Tip label="beat later"><button aria-label="beat later" onClick={() => nudge(0.01)}><Icon name="later" size={16} /></button></Tip>
     </div>
   </>;
 }

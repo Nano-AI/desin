@@ -1,26 +1,10 @@
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { REGISTRY } from '../model/registry';
-import type { NodeId, Project } from '../model/types';
-import { remove, shownParams } from './actions';
+import { nameOf, remove, shownParams } from './actions';
 import { Icon } from './icons';
 import { registerThumb, registerValue } from './preview';
 import { useApp } from './store';
-
-// a node's name on screen: its label, numbered from the second node of the same type on ("kick", "kick 2")
-const names = new WeakMap<Project['nodes'], Record<NodeId, string>>();
-export function nameOf(p: Project, id: NodeId): string {
-  let all = names.get(p.nodes);
-  if (!all) {
-    const seen: Record<string, number> = {};
-    all = {};
-    for (const n of Object.values(p.nodes)) {
-      const k = (seen[n.type] = (seen[n.type] ?? 0) + 1);
-      all[n.id] = k === 1 ? REGISTRY[n.type].label : `${REGISTRY[n.type].label} ${k}`;
-    }
-    names.set(p.nodes, all);
-  }
-  return all[id] ?? '';
-}
+import { Tip } from './Tip';
 
 const THUMB_H = 81;
 
@@ -58,10 +42,11 @@ export function NodeCard({ id }: NodeProps) {
           </div>
         );
       })}
-      {selected && id !== 'source' && id !== 'out' &&
+      {selected && id !== 'source' && id !== 'out' && <Tip label="remove">
         <button className="remove nodrag nopan" aria-label="remove" onClick={(e) => { e.stopPropagation(); remove(id); }}>
           <Icon name="close" size={14} />
-        </button>}
+        </button>
+      </Tip>}
     </div>
   );
 }

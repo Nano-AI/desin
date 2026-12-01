@@ -23,6 +23,9 @@ function makeNode(id: NodeId, type: NodeType, inputs: (NodeId | null)[], x: numb
   };
 }
 
+// the ids the app gives, and the only ones a file may hold: the two fixed nodes, and n with up to nine digits
+export const validId = (id: string): boolean => /^(source|out|n[1-9][0-9]{0,8})$/.test(id);
+
 function nextId(p: Project): NodeId {
   const ks = Object.keys(p.nodes).map((id) => Number(id.slice(1))).filter(Number.isFinite);
   return `n${Math.max(0, ...ks) + 1}`;
@@ -56,10 +59,10 @@ export function createProject(): Project {
   };
 }
 
-// a full project is refused as { project: p, id: '' }
+// a full project, or one whose next id a file could not hold, is refused as { project: p, id: '' }
 export function addNode(p: Project, type: NodeType, x: number, y: number): { project: Project; id: NodeId } {
-  if (full(p)) return { project: p, id: '' };
   const id = nextId(p);
+  if (full(p) || !validId(id)) return { project: p, id: '' };
   return { id, project: withNode(p, makeNode(id, type, Array(REGISTRY[type].inputs).fill(null), x, y)) };
 }
 

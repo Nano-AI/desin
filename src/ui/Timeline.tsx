@@ -3,6 +3,7 @@ import { pause, play, seek, setDuration } from './actions';
 import { Icon } from './icons';
 import { SongStrip } from './SongStrip';
 import { clock, store, useApp } from './store';
+import { Tip } from './Tip';
 
 const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
@@ -31,9 +32,11 @@ export function Timeline() {
   const commit = (el: HTMLInputElement) => { if (shouldCommit(el.value, lengthText(store.get().project.duration))) setDuration(Number(el.value)); el.value = lengthText(store.get().project.duration); };
   return (
     <div className="timeline">
-      <button className="play" aria-label={playing ? 'pause' : 'play'} onClick={playing ? pause : play}>
-        <Icon name={playing ? 'pause' : 'play'} />
-      </button>
+      <Tip label={playing ? 'pause' : 'play'}>
+        <button className="play" aria-label={playing ? 'pause' : 'play'} onClick={playing ? pause : play}>
+          <Icon name={playing ? 'pause' : 'play'} />
+        </button>
+      </Tip>
       <input ref={bar} className="scrub" type="range" aria-label="position" min={0} max={duration} step={0.01}
         defaultValue={0} onChange={(e) => seek(Number(e.target.value))} />
       <span ref={readout} className="time">{clockText(0, duration)}</span>

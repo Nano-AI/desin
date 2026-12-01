@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import {
   addNode, allPictures, canMove, connectParam, connectPicture, createProject, disconnect, MAX_NODES, moveNode,
-  needsVideo, pictureOrder, removeNode, setCode, setKeys, setParam, setPosition,
+  needsVideo, pictureOrder, removeNode, setCode, setKeys, setParam, setPosition, validId,
 } from './graph';
 import { onWire } from './fixtures';
 import { parseProject, serialise } from './file';
@@ -285,4 +285,13 @@ test('the result needs the video only while the video reaches out, by picture wi
   const a = onWire(q, { to: 'out', index: 0 }, 'ascii');                       // fill -> ascii -> out
   expect(needsVideo(a.project)).toBe(false);
   expect(needsVideo(connectParam(a.project, 'source', { node: a.id, param: 'colour' }))).toBe(true);   // the video as a map
+});
+test('R6: addNode refuses an id the file could not read back', () => {
+  const base = createProject();
+  const big = { ...addNode(base, 'kick', 0, 0).project.nodes.n1, id: 'n999999999' };
+  const p = { ...base, nodes: { ...base.nodes, n999999999: big } };
+  expect(parseProject(serialise(p))).toEqual(p);
+  expect(addNode(p, 'kick', 0, 0)).toEqual({ project: p, id: '' });   // n1000000000 would make the autosave unreadable
+  expect(addNode(p, 'kick', 0, 0).project).toBe(p);
+  expect(validId('n999999999')).toBe(true); expect(validId('n1000000000')).toBe(false);
 });

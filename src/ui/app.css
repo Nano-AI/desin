@@ -108,8 +108,11 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .slider .head, .slider .row { display: flex; align-items: center; gap: 8px; }
 .slider .head > span { flex: 1; }
 .slider .row > span:first-child { width: 3.5em; }
-.slider select { max-width: 132px; padding: 2px 4px; }
-.slider.input select { flex: 1; max-width: none; }
+/* a wire list's button: the wired node's mark and name, or none */
+.slider .wire { width: auto; max-width: 132px; justify-content: flex-start; padding: 0 6px; color: #fff; }
+.slider.input .wire { flex: 1; max-width: none; }
+.wire > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wire .glyph, .list .glyph { margin-right: 6px; vertical-align: middle; }
 /* a slider's value, typed; arrow keys step it, so the spin buttons go */
 .exact { width: 5em; padding: 2px 4px; text-align: right; background: #000; border: 1px solid #2a2a2a; font-variant-numeric: tabular-nums;
   appearance: textfield; }
@@ -118,6 +121,7 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .slider button[aria-pressed=true] { color: #fff; }
 .glyph { display: inline-block; width: 8px; height: 8px; }
 .glyph.picture { background: #fff; }
+.glyph.number { background: #ff3ea5; border-radius: 50%; }
 .keys { display: block; cursor: crosshair; touch-action: none; }
 .keys:not(:focus-visible) { outline: 1px solid #2a2a2a; outline-offset: -1px; }
 .keys polyline { fill: none; stroke: #fff; stroke-width: 1.5px; }
@@ -128,3 +132,15 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .code .error { display: block; margin-top: 4px; font-size: 12px; color: #8a8a8a; }
 /* a song the project names that is not loaded yet, asked for where its strip goes */
 .missing { grid-column: 2; }
+
+/* Wire lists, right-click menus and tooltips are drawn on the page's body, outside .app: each is styled by its own
+   class. They take the body's font; none of them moves. */
+.list, .menu, .tip { background: #000; color: #fff; border: 1px solid #2a2a2a; }
+.list, .menu { font-size: 13px; }
+.list { min-width: var(--radix-select-trigger-width); max-height: var(--radix-select-content-available-height); }
+.item { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; cursor: pointer; }
+/* pointed at as a button is; reached by keyboard, the focus ring, inside the item */
+.item[data-highlighted] { outline: 1px solid #8a8a8a; outline-offset: -1px; }
+.item:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.item .check { display: flex; margin-left: auto; }
+.tip { padding: 2px 6px; font-size: 12px; }

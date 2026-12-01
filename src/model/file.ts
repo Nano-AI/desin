@@ -1,5 +1,5 @@
 import { MAX_CODE } from './expr';
-import { cleanKeys, MAX_KEYS, MAX_NODES, MAX_XY, secondMark, wiredInto } from './graph';
+import { cleanKeys, MAX_KEYS, MAX_NODES, MAX_XY, secondMark, validId, wiredInto } from './graph';
 import { REGISTRY } from './registry';
 import type { GraphNode, NodeId, NodeType, Param, Project } from './types';
 
@@ -10,8 +10,6 @@ const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v)
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 // own properties only: a file may name 'constructor' or '__proto__'
 const typeOf = (v: unknown): NodeType | undefined => (typeof v === 'string' && Object.hasOwn(REGISTRY, v) ? (v as NodeType) : undefined);
-// the ids the app gives: the two fixed nodes, and n with a number nextId can still count past
-const ID = /^(source|out|n[1-9][0-9]{0,8})$/;
 
 export function serialise(p: Project): string {
   return JSON.stringify(p);
@@ -38,7 +36,7 @@ function parse(text: string): Project {
   const nodes: Record<NodeId, GraphNode> = {};
   for (const [id, n] of Object.entries(rawNodes)) {
     const type = isObj(n) ? typeOf(n.type) : undefined;
-    if (!ID.test(id) || !isObj(n) || n.id !== id || !type) return fail();
+    if (!validId(id) || !isObj(n) || n.id !== id || !type) return fail();
     const def = REGISTRY[type];
     if (!Array.isArray(n.inputs) || n.inputs.length !== def.inputs) return fail();
     const inputs = n.inputs.map((i) => link(i, true, false));

@@ -3,6 +3,7 @@ import {
   add, addFrom, applyAnalysis, canWire, cancelExport, dropOnWire, offerFor, wire, exportVideo, loadSource, pictureFrom, place, remove,
   replacesSong, say, seek, select, setBpm, setCodeText, setDuration, setFirstBeat, setKeyList, setSlider, setSongOffset, shownParams, tidyUp,
   toggleRamp, unwire, usable, openProject, restore, undo, redo, newProject, sortDrop, missingSong, stillSize,
+  wireOptions, disconnectNode, hasOwnUndo,
 } from './actions';
 import { createProject, MAX_NODES } from '../model/graph';
 import { serialise } from '../model/file';
@@ -13,7 +14,8 @@ import { format, snap } from './Slider';
 import { clockText, lengthText, shouldCommit } from './Timeline';
 import { clock, store } from './store';
 
-beforeEach(() => store.reset());
+// reset keeps the video, as the app does; no test here loads one for real
+beforeEach(() => { store.reset(); media.sourceFile = null; });
 
 // a new picture node on the wire into out, selected
 function onOut(type: PictureType): NodeId {
@@ -284,14 +286,14 @@ test('the clock reads position / length', () => {
   expect(clockText(4, 12.2)).toBe('0:04 / 0:12');
 });
 test('a video sound replaces no song or a video sound, never a song the user dropped', () => {
-  expect(replacesSong('video', null)).toBe(true);
-  expect(replacesSong('video', 'video')).toBe(true);    // the next video's sound replaces the last video's
-  expect(replacesSong('video', 'user')).toBe(false);    // a dropped song is kept
+  expect(replacesSong('video', null, null, 'v.mp4')).toBe(true);
+  expect(replacesSong('video', 'video', 'old.mp4', 'v.mp4')).toBe(true);    // the next video's sound replaces the last video's
+  expect(replacesSong('video', 'user', 's.mp3', 'v.mp4')).toBe(false);      // a dropped song is kept
 });
 test('a song the user chose wins over a video sound, whichever finishes first', () => {
-  expect(replacesSong('user', 'video')).toBe(true);     // the video's sound came first: the song replaces it
-  expect(replacesSong('video', 'user')).toBe(false);    // the song came first: the video's sound, finishing later, is dropped
-  expect(replacesSong('user', 'user')).toBe(true);
+  expect(replacesSong('user', 'video', 'v.mp4', 's.mp3')).toBe(true);     // the video's sound came first: the song replaces it
+  expect(replacesSong('video', 'user', 's.mp3', 'v.mp4')).toBe(false);    // the song came first: the video's sound, finishing later, is dropped
+  expect(replacesSong('user', 'user', 's.mp3', 't.mp3')).toBe(true);
 });
 test('effect tiles start from the loose wire\'s picture, else the selected picture, else the video', () => {
   expect(pictureFrom()).toBe('source');
@@ -391,8 +393,9 @@ test('loading a song clears the history', () => {
   undo();
   expect(store.get().project.nodes[k]).toBeDefined();
 });
-test('undo keeps the current media', async () => {
+test('undo keeps the names of the files loaded now', async () => {
   const k = add('kick', 0, 0);
+  media.sourceFile = new File([], 'v.mp4'); media.songFile = new File([], 's.mp3');
   const opened = { ...createProject(), media: { source: 'v.mp4', song: 's.mp3' } };
   await openProject(new File([serialise(opened)], 'p.json'));
   expect(store.get().project.nodes[k]).toBeUndefined();
@@ -444,9 +447,96 @@ test('a picture that will not open says so', async () => {
   await loadSource(new File(['x'], 'a.mp4', { type: 'video/mp4' }));
   expect(store.get().message).toBe("this browser can't play that video");
 });
-test('a picture is drawn no larger than 1920 x 1080, keeping its shape', () => {
-  expect(stillSize(4000, 3000)).toEqual([1440, 1080]);
-  expect(stillSize(3000, 4000)).toEqual([810, 1080]);
+test('R7: a picture is drawn with its long side no longer than 1920, keeping its shape', () => {
+  expect(stillSize(4000, 3000)).toEqual([1920, 1440]);
+  expect(stillSize(3000, 4000)).toEqual([1440, 1920]);
   expect(stillSize(8000, 1000)).toEqual([1920, 240]);
   expect(stillSize(640, 480)).toEqual([640, 480]);
+});
+
+test('R1: a loose end hanging from a node the project no longer has fits nothing, and changes nothing', () => {
+  const g = add('glitch', 0, 0); remove(g);   // as an undo would take it away
+  const before = store.get();
+  expect(offerFor({ from: g })).toEqual([]);
+  expect(offerFor({ at: { to: g, index: 0 } })).toEqual([]);
+  expect(offerFor({ at: { node: g, param: 'amount' } })).toEqual([]);
+  expect(addFrom('crt', 0, 0, { from: g })).toBe('');
+  expect(addFrom('kick', 0, 0, { at: { node: g, param: 'amount' } })).toBe('');
+  expect(store.get()).toBe(before);
+  expect(canWire(g, { to: 'out', index: 0 })).toBe(false);
+  expect(canWire('source', { to: g, index: 0 })).toBe(false);
+  expect(canWire('source', { node: g, param: 'amount' })).toBe(false);
+});
+test('R2: a video\'s own sound does not take the place of a different song the project names', () => {
+  restore(serialise({ ...createProject(), bpm: 174, firstBeat: 0.1, media: { source: null, song: 'beat.wav' } }));   // a reload
+  const named = store.get().project.media.song;
+  expect(replacesSong('video', media.songFrom, named, 'rose.webm')).toBe(false);   // rose.webm, with sound, is dropped
+  expect(media.songFile).toBeNull();
+  expect(store.get().project).toMatchObject({ bpm: 174, firstBeat: 0.1 });
+  expect(missingSong()).toBe('beat.wav');
+  expect(replacesSong('video', null, 'rose.webm', 'rose.webm')).toBe(true);        // the song was this video's own sound
+  expect(replacesSong('video', null, null, 'rose.webm')).toBe(true);               // the project names no song
+});
+test('R3: a song that was the video\'s own sound is asked for unless the video\'s prompt already asks for it', () => {
+  restore(serialise({ ...createProject(), media: { source: 'v.mp4', song: 'v.mp4' } }));
+  expect(missingSong()).toBeNull();                       // the result shows the video, and asks for v.mp4
+  addFrom('fill', 0, 0, { at: { to: 'out', index: 0 } });   // fill -> out: the video is not needed, nothing asks for it
+  expect(missingSong()).toBe('v.mp4');
+  undo(); media.sourceFile = new File([], 'v.mp4');       // the video is back, but not its sound
+  expect(missingSong()).toBe('v.mp4');
+});
+test('R4: undo keys are left to the fields you type in', () => {
+  expect(hasOwnUndo('textarea', 'textarea')).toBe(true);
+  expect(hasOwnUndo('input', 'number')).toBe(true);
+  expect(hasOwnUndo('input', 'text')).toBe(true);
+  for (const type of ['range', 'checkbox', 'button']) expect(hasOwnUndo('input', type), type).toBe(false);
+  expect(hasOwnUndo('button', 'submit')).toBe(false);
+  expect(hasOwnUndo('div', '')).toBe(false);
+});
+test('R5: undo brings back the names of files not dropped again yet', () => {
+  restore(serialise({ ...createProject(), media: { source: 'a.mp4', song: 'beat.wav' } }));
+  newProject();
+  expect(store.get().project.media).toEqual({ source: null, song: null });
+  undo();
+  expect(store.get().project.media).toEqual({ source: 'a.mp4', song: 'beat.wav' });
+});
+test('R8: an opened project\'s song offset is kept inside the loaded song', async () => {
+  applyAnalysis({ bpm: 120, firstBeat: 0, hits: none }, 30, 's.mp3');
+  await openProject(new File([serialise({ ...createProject(), songOffset: 100 })], 'p.json'));
+  expect(store.get().project.songOffset).toBeCloseTo(29.9);
+  store.reset();
+  await openProject(new File([serialise({ ...createProject(), songOffset: 100 })], 'p.json'));
+  expect(store.get().project.songOffset).toBe(100);       // no song: it waits for the song to come back
+});
+
+test('a slider\'s wire list holds the numbers and pictures that may drive it, never the node itself or out', () => {
+  const g = onOut('glitch'); const k = add('kick', 0, 0); const n = add('noise', 0, 0);
+  expect(wireOptions({ node: g, param: 'amount' })).toEqual([
+    { id: 'source', name: 'video', family: 'picture' },
+    { id: k, name: 'kick', family: 'number' },
+    { id: n, name: 'noise', family: 'picture' },
+  ]);
+});
+test('a picture input\'s wire list holds pictures only, never one that would close a loop, and always the one wired now', () => {
+  const g = onOut('glitch'); add('kick', 0, 0); const n = add('noise', 0, 0);
+  const c = add('crt', 0, 0); wire(g, { to: c, index: 0 });   // c reads g
+  expect(canWire('source', { to: g, index: 0 })).toBe(false);   // already wired: nothing to change
+  expect(wireOptions({ to: g, index: 0 }).map((o) => o.id)).toEqual(['source', n]);
+});
+test('disconnect clears every wire into and out of a node, in one store update and one undo step', () => {
+  const g = onOut('glitch'); const k = add('kick', 0, 0); const a = onOut('ascii');   // video -> glitch -> ascii -> out
+  wire(k, { node: g, param: 'amount' }); wire(g, { node: a, param: 'colour' });
+  let updates = 0; const off = store.subscribe(() => updates++);
+  disconnectNode(g);
+  off();
+  const p = store.get().project;
+  expect(p.nodes[g].inputs).toEqual([null]); expect(p.nodes[g].params.amount.from).toBeNull();
+  expect(p.nodes[a].inputs).toEqual([null]); expect(p.nodes[a].params.colour.from).toBeNull();
+  expect(p.nodes.out.inputs).toEqual([a]);
+  expect(updates).toBe(1);
+  undo();
+  expect(store.get().project.nodes[a].params.colour.from).toBe(g); expect(store.get().project.nodes[g].inputs).toEqual(['source']);
+  const t = add('time', 0, 0); const before = store.get();
+  disconnectNode(t);
+  expect(store.get()).toBe(before);
 });

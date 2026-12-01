@@ -1,3 +1,4 @@
+import * as ContextMenu from '@radix-ui/react-context-menu';
 import {
   Panel, ReactFlow, ReactFlowProvider, useReactFlow,
   type Connection, type Edge as Wire, type EdgeChangeset, type FinalConnectionState, type Node as Card, type NodeChangeset,
@@ -8,16 +9,22 @@ import { canMove, moveNode } from '../model/graph';
 import { freeSpot } from '../model/layout';
 import { REGISTRY } from '../model/registry';
 import type { Edge, NodeId, NodeType, Port, Project } from '../model/types';
-import { add, addFrom, canWire, dropOnWire, offerFor, pictureFrom, place, redo, remove, select, tidyUp, undo, unwire, wire, type End } from './actions';
+import {
+  add, addFrom, canWire, disconnectNode, dropOnWire, hangsFrom, nameOf, offerFor, pictureFrom, place, redo, remove, select, tidyUp, undo, unwire,
+  wire, type End,
+} from './actions';
 import { Icon } from './icons';
-import { NodeCard, nameOf } from './NodeCard';
+import { NodeCard } from './NodeCard';
 import { Picker, type Box, type Point } from './Picker';
 import { history, store, useApp } from './store';
+import { Tip } from './Tip';
 
 type At = Edge | Port;
 // where the picker puts the new node (x, y on the canvas) and stands (at, in the canvas box), the loose wire the node
 // should join, if any, and whether the node should move to the nearest place clear of other cards
 type Spot = { x: number; y: number; at: Point; box: Box; end?: End; clear?: boolean };
+// what a right-click menu is open on: a card, or a wire
+type Menu = { node: NodeId } | { at: At };
 
 const nodeTypes = { card: NodeCard };
 const FIT = { padding: '10%' as const, maxZoom: 1 };
@@ -54,8 +61,14 @@ function Flow() {
   const [chosen, setChosen] = useState<string | null>(null);   // the selected wire's id
   const [drag, setDrag] = useState<{ id: NodeId; x: number; y: number } | null>(null);
   const [spot, setSpot] = useState<Spot | null>(null);
+  const [menu, setMenu] = useState<Menu | null>(null);
   const [numberWire, setNumberWire] = useState(false);
   const canUndo = useApp(() => history.undo.length > 0), canRedo = useApp(() => history.redo.length > 0);
+  // the add menu closes when the node its loose wire hangs from goes (an undo)
+  if (spot?.end && !project.nodes[hangsFrom(spot.end)]) setSpot(null);
+  // the right-click menu is drawn outside the app, which goes inert while exporting: it closes instead
+  const busy = useApp((s) => s.exporting !== null);
+  if (busy && menu) setMenu(null);
   // only the library knows a card's measured size; handing it back keeps cards from being measured again
   const sizes = useRef(new Map<NodeId, { width: number; height: number }>());
   const cards = useRef(new Map<NodeId, Card>());
@@ -85,8 +98,9 @@ function Flow() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target instanceof Element ? e.target : null;
-      // fields, lists, the panel and the open picker handle their own keys; the interface is inert while exporting
-      if (spot || e.defaultPrevented || t?.closest('input, textarea, select, .knobs') || store.get().exporting) return;
+      // fields, lists, the panel, the open picker and the lists and menus drawn over the page handle their own keys; the
+      // interface is inert while exporting
+      if (spot || e.defaultPrevented || t?.closest('input, textarea, select, .knobs, [data-radix-popper-content-wrapper]') || store.get().exporting) return;
       const wired = chosen === null ? undefined : edges.find((w) => w.id === chosen);
       if (e.key === 'Escape') { setChosen(null); select(null); }
       // only from the canvas (not its tool buttons), or with nothing focused: a key meant for a button removes nothing
@@ -147,31 +161,47 @@ function Flow() {
     const { x, y } = spot.clear ? freeSpot(store.get().project, type, asked.x, asked.y) : asked;
     if (spot.end) addFrom(type, x, y, spot.end); else add(type, x, y);
   };
+  const item = (word: string, act: () => void) => <ContextMenu.Item key={word} className="item" onSelect={act}>{word}</ContextMenu.Item>;
 
+  // A right-click on a card or a wire opens its menu (the library says which was hit, before the menu opens); on empty
+  // canvas it opens the add menu there, and neither the browser's menu nor this one shows.
   return (
-    <div className="canvas" ref={box}>
-      <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
-        onConnect={(c) => { if (c.targetHandle) wire(c.source, atOf(c.target, c.targetHandle)); }} isValidConnection={isValidConnection}
-        onConnectStart={(e) => setNumberWire(!!(e.target as Element).closest('.port.number, .port.param:not(.map)'))}
-        connectionLineStyle={numberWire ? NUMBER_WIRE : undefined}
-        onConnectEnd={onConnectEnd} onNodeDragStop={onNodeDragStop} onDoubleClick={onDoubleClick}
-        deleteKeyCode={null} selectionKeyCode={null} multiSelectionKeyCode={null} zoomOnDoubleClick={false}
-        elevateEdgesOnSelect fitView fitViewOptions={FIT} minZoom={0.2} maxZoom={2}
-        forceColorMode="dark">
-        <Panel position="bottom-left" className="tools">
-          <button aria-label="add" onClick={() => {
-            const r = box.current!.getBoundingClientRect();
-            // the middle of the view is where the graph usually is: the new card moves clear of the others
-            openAt(r.left + r.width / 2, r.top + r.height / 2, undefined, true);
-          }}><Icon name="plus" /></button>
-          <button aria-label="tidy" onClick={() => { tidyUp(); requestAnimationFrame(() => void flow.fitView(FIT)); }}><Icon name="tidy" /></button>
-          <button aria-label="undo" disabled={!canUndo} onClick={undo}><Icon name="undo" /></button>
-          <button aria-label="redo" disabled={!canRedo} onClick={redo}><Icon name="redo" /></button>
-        </Panel>
-      </ReactFlow>
-      {spot && <Picker types={offerFor(spot.end)} from={pictureFrom(spot.end)} at={spot.at} box={spot.box}
-        onPick={pick} onClose={() => setSpot(null)} />}
-    </div>
+    <ContextMenu.Root open={menu !== null} onOpenChange={(open) => { if (!open) setMenu(null); }}>
+      <ContextMenu.Trigger asChild>
+        <div className="canvas" ref={box}>
+          <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
+            onConnect={(c) => { if (c.targetHandle) wire(c.source, atOf(c.target, c.targetHandle)); }} isValidConnection={isValidConnection}
+            onConnectStart={(e) => setNumberWire(!!(e.target as Element).closest('.port.number, .port.param:not(.map)'))}
+            connectionLineStyle={numberWire ? NUMBER_WIRE : undefined}
+            onConnectEnd={onConnectEnd} onNodeDragStop={onNodeDragStop} onDoubleClick={onDoubleClick}
+            onNodeContextMenu={(_, card) => setMenu({ node: card.id })} onEdgeContextMenu={(_, w) => setMenu({ at: w.data!.at })}
+            onPaneContextMenu={(e) => { e.preventDefault(); openAt(e.clientX, e.clientY); }}
+            deleteKeyCode={null} selectionKeyCode={null} multiSelectionKeyCode={null} zoomOnDoubleClick={false}
+            elevateEdgesOnSelect fitView fitViewOptions={FIT} minZoom={0.2} maxZoom={2}
+            forceColorMode="dark">
+            <Panel position="bottom-left" className="tools">
+              <Tip label="add"><button aria-label="add" onClick={() => {
+                const r = box.current!.getBoundingClientRect();
+                // the middle of the view is where the graph usually is: the new card moves clear of the others
+                openAt(r.left + r.width / 2, r.top + r.height / 2, undefined, true);
+              }}><Icon name="plus" /></button></Tip>
+              <Tip label="tidy"><button aria-label="tidy" onClick={() => { tidyUp(); requestAnimationFrame(() => void flow.fitView(FIT)); }}><Icon name="tidy" /></button></Tip>
+              <Tip label="undo"><button aria-label="undo" disabled={!canUndo} onClick={undo}><Icon name="undo" /></button></Tip>
+              <Tip label="redo"><button aria-label="redo" disabled={!canRedo} onClick={redo}><Icon name="redo" /></button></Tip>
+            </Panel>
+          </ReactFlow>
+          {spot && <Picker types={offerFor(spot.end)} from={pictureFrom(spot.end)} at={spot.at} box={spot.box}
+            onPick={pick} onClose={() => setSpot(null)} />}
+        </div>
+      </ContextMenu.Trigger>
+      <ContextMenu.Portal>
+        <ContextMenu.Content className="menu">
+          {menu && 'at' in menu && item('remove', () => unwire(menu.at))}
+          {menu && 'node' in menu && menu.node !== 'source' && menu.node !== 'out' && item('remove', () => remove(menu.node))}
+          {menu && 'node' in menu && item('disconnect', () => disconnectNode(menu.node))}
+        </ContextMenu.Content>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
   );
 }
 

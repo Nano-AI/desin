@@ -1,25 +1,16 @@
 import { REGISTRY } from '../model/registry';
-import type { Edge, Port } from '../model/types';
-import { canWire, shownParams, unwire, wire } from './actions';
+import type { Edge, NodeId, Port } from '../model/types';
+import { nameOf, shownParams, unwire, wire, wireOptions } from './actions';
 import { CodeEditor } from './CodeEditor';
 import { KeysEditor } from './KeysEditor';
-import { nameOf } from './NodeCard';
 import { Slider } from './Slider';
 import { useApp } from './store';
+import { WireList } from './WireList';
 
 // Every wire can be made and removed here, without dragging: the list holds what the graph accepts at this spot.
-function WireSelect({ at, label }: { at: Edge | Port; label: string }) {
-  const p = useApp((s) => s.project);
-  const cur = 'to' in at ? p.nodes[at.to].inputs[at.index] : p.nodes[at.node].params[at.param].from;
-  // ponytail: asks the graph about every node for every list, O(nodes^2) per panel render; cache per project if 500-node graphs lag
-  const ok = (id: string) => id === cur || canWire(id, at);
-  return (
-    <select aria-label={label} value={cur ?? ''} onChange={(e) => (e.target.value ? wire(e.target.value, at) : unwire(at))}>
-      <option value="">none</option>
-      {Object.keys(p.nodes).filter(ok).map((id) => <option key={id} value={id}>{nameOf(p, id)}</option>)}
-    </select>
-  );
-}
+const wireList = (at: Edge | Port, label: string, value: NodeId | null) => (
+  <WireList label={label} value={value} options={wireOptions(at)} onChange={(id) => (id === null ? unwire(at) : wire(id, at))} />
+);
 
 export function Knobs() {
   const project = useApp((s) => s.project);
@@ -31,11 +22,11 @@ export function Knobs() {
   return (
     <div className="knobs" role="group" aria-label={name}>
       <h2>{name}</h2>
-      {node.inputs.map((_, i) => (
+      {node.inputs.map((from, i) => (
         <div key={i} className="slider input">
           <div className="head">
             <i className="glyph picture" />
-            <WireSelect at={{ to: node.id, index: i }} label={`input ${i + 1}`} />
+            {wireList({ to: node.id, index: i }, `input ${i + 1}`, from)}
           </div>
         </div>
       ))}
@@ -44,7 +35,7 @@ export function Knobs() {
       {shownParams(node).map((d) => {
         const prm = node.params[d.name];
         const from = prm.from === null ? null : REGISTRY[project.nodes[prm.from].type].family;
-        const select = <WireSelect at={{ node: node.id, param: d.name }} label={`${d.name} wire`} />;
+        const select = wireList({ node: node.id, param: d.name }, `${d.name} wire`, prm.from);
         // a map has no slider, and a number node uses a wired number as it is
         if (d.map || (def.family === 'number' && from !== null)) {
           return <div key={d.name} className="slider" role="group" aria-label={d.name}><div className="head"><span>{d.name}</span>{select}</div></div>;

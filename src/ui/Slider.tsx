@@ -4,6 +4,7 @@ import type { NodeId, Param } from '../model/types';
 import { setSlider, toggleRamp } from './actions';
 import { Icon } from './icons';
 import { shouldCommit } from './Timeline';
+import { Tip } from './Tip';
 
 type Range = Pick<ParamDef, 'min' | 'max' | 'step'>;
 
@@ -62,9 +63,11 @@ export function Slider({ node, def, param, marks, ramp, children }: {
       <div className="head">
         <span>{def.name}</span>
         {wide && box('start', def.name)}
-        {ramp && <button aria-label="change over time" aria-pressed={param.end !== null} onClick={() => toggleRamp(node, def.name)}>
-          <Icon name="ramp" size={16} />
-        </button>}
+        {ramp && <Tip label="change over time">
+          <button aria-label="change over time" aria-pressed={param.end !== null} onClick={() => toggleRamp(node, def.name)}>
+            <Icon name="ramp" size={16} />
+          </button>
+        </Tip>}
         {children}
       </div>
       {wide ? null : marks === null ? row('start', def.name, null) : <>

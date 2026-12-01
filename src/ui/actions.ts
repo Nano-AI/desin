@@ -3,10 +3,11 @@ import type * as Exporter from '../export/exportMp4';
 import { compile } from '../model/expr';
 import { parseProject, serialise } from '../model/file';
 import {
-  addNode, connectParam, connectPicture, createProject, disconnect, MAX_NODES, moveNode, removeNode, setCode, setKeys, setParam, setPosition,
+  addNode, connectParam, connectPicture, createProject, disconnect, MAX_NODES, moveNode, needsVideo, removeNode, setCode, setKeys, setParam,
+  setPosition,
 } from '../model/graph';
 import { makeRoom, tidy } from '../model/layout';
-import { EFFECTS, MAKERS, NUMBERS, REGISTRY, type ParamDef } from '../model/registry';
+import { EFFECTS, MAKERS, NUMBERS, REGISTRY, type NodeDef, type ParamDef } from '../model/registry';
 import type { Edge, GraphNode, Key, NodeId, NodeType, Port, Project } from '../model/types';
 import { media, noSong, timing, type SongFrom } from './media';
 import { resultPng } from './preview';
@@ -33,11 +34,16 @@ function commit(project: Project, patch: Partial<AppState> = {}, key = ''): bool
 }
 const now = () => store.get().project;
 
-// One step back or forward: the graph, length and timing of then, with the media loaded now.
+// One step back or forward: the graph, length and timing of then. A slot with a file loaded keeps that file's name; an
+// empty one takes the name it had then, so a file not dropped again yet is still asked for.
 function step(back: boolean): void {
   const from = back ? history.undo : history.redo;
   if (!from.length || store.get().exporting) return;
-  const cur = now(), project = { ...from[from.length - 1], media: cur.media };
+  const cur = now(), then = from[from.length - 1];
+  const project = { ...then, media: {
+    source: media.sourceFile ? cur.media.source : then.media.source,
+    song: media.songFile ? cur.media.song : then.media.song,
+  } };
   history.undo = back ? history.undo.slice(0, -1) : [...history.undo, cur];
   history.redo = back ? [...history.redo, cur] : history.redo.slice(0, -1);
   history.key = '';
@@ -48,6 +54,25 @@ function step(back: boolean): void {
 }
 export const undo = () => step(true);
 export const redo = () => step(false);
+// a field that keeps the browser's own undo: a textarea, or an input typed into (a slider has no undo of its own)
+export const hasOwnUndo = (tag: string, type: string): boolean =>
+  tag === 'textarea' || (tag === 'input' && !['range', 'checkbox', 'button'].includes(type));
+
+// a node's name on screen: its label, numbered from the second node of the same type on ("kick", "kick 2")
+const names = new WeakMap<Project['nodes'], Record<NodeId, string>>();
+export function nameOf(p: Project, id: NodeId): string {
+  let all = names.get(p.nodes);
+  if (!all) {
+    const seen: Record<string, number> = {};
+    all = {};
+    for (const n of Object.values(p.nodes)) {
+      const k = (seen[n.type] = (seen[n.type] ?? 0) + 1);
+      all[n.id] = k === 1 ? REGISTRY[n.type].label : `${REGISTRY[n.type].label} ${k}`;
+    }
+    names.set(p.nodes, all);
+  }
+  return all[id] ?? '';
+}
 
 // Loaded media cannot be un-loaded, and the project's timing must match it: loading clears the history.
 function loaded(project: Project, patch: Partial<AppState> = {}): void {
@@ -65,15 +90,27 @@ export function add(type: NodeType, x: number, y: number): NodeId {
 const connect = (p: Project, from: NodeId, at: Edge | Port) => ('to' in at ? connectPicture(p, from, at) : connectParam(p, from, at));
 export function canWire(from: NodeId, at: Edge | Port): boolean { return connect(now(), from, at) !== now(); }
 export function wire(from: NodeId, at: Edge | Port): void { commit(connect(now(), from, at)); }
+// What a wire list offers at a picture input or a param: every node the graph accepts there, and the one wired now.
+// ponytail: asks the graph about every node for every list, O(nodes^2) per panel render; cache per project if 500-node graphs lag
+export function wireOptions(at: Edge | Port): { id: NodeId; name: string; family: NodeDef['family'] }[] {
+  const p = now();
+  const cur = 'to' in at ? p.nodes[at.to]?.inputs[at.index] : p.nodes[at.node]?.params[at.param]?.from;
+  return Object.keys(p.nodes).filter((id) => id === cur || canWire(id, at))
+    .map((id) => ({ id, name: nameOf(p, id), family: REGISTRY[p.nodes[id].type].family }));
+}
 
 // everything a person may add; video and out are never offered
 export const OFFER: NodeType[] = [...EFFECTS, ...MAKERS, ...NUMBERS];
 // the loose end of a wire let go over empty canvas: dragged out of a node's output, or out of an input or param port
 export type End = { from: NodeId } | { at: Edge | Port };
+// the node a loose end hangs from
+export const hangsFrom = (end: End): NodeId => ('from' in end ? end.from : 'to' in end.at ? end.at.to : end.at.node);
 
 // A new node of `type` joined to a loose end: it feeds a dragged input, or takes a dragged output, a picture into
-// its first input and a number into its first slider. Returns p and '' when the model refuses either step.
+// its first input and a number into its first slider. Returns p and '' when the model refuses either step, or when
+// the end hangs from a node p no longer has (an undo took it away).
 function addJoined(p: Project, type: NodeType, x: number, y: number, end: End): { project: Project; id: NodeId } {
+  if (!p.nodes[hangsFrom(end)]) return { project: p, id: '' };
   const { project: q, id } = addNode(p, type, x, y);
   if (q === p) return { project: p, id: '' };
   let r = q;
@@ -90,9 +127,10 @@ export function addFrom(type: NodeType, x: number, y: number, end: End): NodeId 
   const { project, id } = addJoined(now(), type, x, y, end);
   return commit(project, { selected: id }) ? id : '';
 }
-// what the picker offers: everything, or only the types that can take the loose end. A full project offers everything,
-// which the picker shows disabled.
+// what the picker offers: everything, or only the types that can take the loose end; nothing for an end whose node is
+// gone. A full project offers everything, which the picker shows disabled.
 export function offerFor(end?: End): NodeType[] {
+  if (end && !now().nodes[hangsFrom(end)]) return [];
   const full = Object.keys(now().nodes).length >= MAX_NODES;
   return end && !full ? OFFER.filter((type) => addJoined(now(), type, 0, 0, end).project !== now()) : OFFER;
 }
@@ -116,6 +154,15 @@ export function shownParams(node: GraphNode): ParamDef[] {
   return defs.filter((d) => node.params[d.name].from !== null || !!uses?.has(d.name));
 }
 export function unwire(at: Edge | Port): void { commit(disconnect(now(), at)); }
+// every wire into and out of a node, in one step; the node stays where it is
+export function disconnectNode(id: NodeId): void {
+  let p = now();
+  for (const n of Object.values(p.nodes)) {
+    n.inputs.forEach((from, index) => { if (n.id === id || from === id) p = disconnect(p, { to: n.id, index }); });
+    for (const [param, v] of Object.entries(n.params)) if (n.id === id || v.from === id) p = disconnect(p, { node: n.id, param });
+  }
+  commit(p);
+}
 export function remove(node: NodeId): void {
   const project = removeNode(now(), node);
   const { selected } = store.get();
@@ -157,10 +204,12 @@ export function applyAnalysis(a: Analysis, songDuration: number, name: string): 
 export function setBpm(bpm: number): void { const p = now(); commit(retime(p, bpm, p.firstBeat, p.songOffset), {}, 'bpm'); }
 export function setFirstBeat(seconds: number): void { const p = now(); commit(retime(p, p.bpm, seconds, p.songOffset), {}, 'firstBeat'); }
 export function setSongOffset(seconds: number): void { const p = now(); commit(retime(p, p.bpm, p.firstBeat, seconds), {}, 'songOffset'); }
-// the song the project names that is neither loaded nor coming back with its video: the song strip asks for it
+// The song the project names but has not loaded: the song strip asks for it, unless the result is already asking for
+// that same file as its video (its sound comes back with it).
 export function missingSong(): string | null {
-  const { song, source } = now().media;
-  return song !== null && !media.songFile && song !== source ? song : null;
+  const p = now(), { song, source } = p.media;
+  if (song === null || media.songFile) return null;
+  return song === source && !media.sourceFile && needsVideo(p) ? null : song;
 }
 
 export function seek(t: number): void {
@@ -185,9 +234,9 @@ function load<T extends HTMLVideoElement | HTMLImageElement>(el: T, url: string,
 
 // a picture track (or image) with size, and for video a finite length
 export const usable = (w: number, h: number, duration = 1) => w > 0 && h > 0 && duration > 0 && Number.isFinite(duration);
-// a picture's size once drawn: no larger than 1920 x 1080, keeping its shape
+// a picture's size once drawn: its long side no longer than 1920, as the export's, keeping its shape
 export function stillSize(w: number, h: number): [number, number] {
-  const k = Math.min(1, 1920 / w, 1080 / h);
+  const k = Math.min(1, 1920 / Math.max(w, h));
   return [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
 }
 
@@ -226,10 +275,10 @@ export async function loadSource(file: File): Promise<void> {
     loaded({ ...project, media: { ...project.media, source: file.name }, ...(bare ? { duration: clamp(video?.duration ?? 10, 0.1, 600) } : {}) },
       video ? { playing: true } : {});
     clock.t = video ? 0 : Math.min(clock.t, store.get().project.duration);
-    // Unless the user chose a song, the new video's own sound becomes the song; a picture without sound takes the last
-    // video's away.
+    // Unless the user chose a song, or the project names another, the new video's own sound becomes the song; a picture
+    // without sound takes the last video's away.
     // ponytail: reads the whole video file into memory to decode its sound; very large files may fail and stay silent.
-    if (replacesSong('video', media.songFrom)) {
+    if (replacesSong('video', media.songFrom, now().media.song, file.name)) {
       (video ? decode(file) : Promise.resolve(null)).then((b) => {
         if (b) return takeSong(file, b, 'video');
         if (media.songFrom === 'video' && media.sourceFile === file) dropSong();
@@ -246,15 +295,18 @@ async function decode(file: File): Promise<AudioBuffer | null> {
   try { return await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await file.arrayBuffer()); } catch { return null; }
 }
 
-// A song the user chose always wins; a video's own sound replaces no song or another video's sound. Asked when a song
-// is ready, so whichever finishes analysing first, the user's song ends up playing.
-export const replacesSong = (next: SongFrom, current: SongFrom | null): boolean => next === 'user' || current !== 'user';
+// A song the user chose always wins. A video's own sound replaces another video's sound; with no song loaded it becomes
+// the song only when the project (naming `named`) names no song or names this file, so a different song the project
+// names is still asked for. Asked again when a song is ready, so whichever finishes analysing first, the user's song
+// ends up playing.
+export const replacesSong = (next: SongFrom, current: SongFrom | null, named: string | null, name: string): boolean =>
+  next === 'user' || current === 'video' || (current === null && (named === null || named === name));
 
 async function takeSong(file: File, buffer: AudioBuffer, from: SongFrom): Promise<void> {
   say('listening');
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));   // let it show before analyse holds the page
   // meanwhile the user may have chosen a song, or another video replaced this one
-  if (!replacesSong(from, media.songFrom) || (from === 'video' && media.sourceFile !== file)) return say(null);
+  if (!replacesSong(from, media.songFrom, now().media.song, file.name) || (from === 'video' && media.sourceFile !== file)) return say(null);
   const mono = new Float32Array(buffer.length), n = buffer.numberOfChannels;
   for (let c = 0; c < n; c++) {
     const d = buffer.getChannelData(c);
