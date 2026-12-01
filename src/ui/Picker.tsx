@@ -15,22 +15,39 @@ const GROUPS: Group[] = ['picture', 'make', 'music', 'time', 'logic'];
 const GLYPH: Partial<Record<Group, IconName>> = { music: 'song', time: 'clock', logic: 'logic' };
 // an item is a 64 x 56 box, spaced as a circle 86 across (its diagonal), so no two overlap; the rings are 90 apart
 const SIZE = 86, INNER = 80, OUTER = 170, UP = -Math.PI / 2;
+// the smallest radius at which n items go round a whole ring without overlapping
+const least = (n: number) => (n > 1 ? SIZE / (2 * Math.sin(Math.PI / n)) : 0);
 
-// `count` items, each a circle `size` across, on an arc of `radius` round c, centred on the direction `at` (radians,
-// clockwise on screen from the right). `spread` is the arc they share out (2π for a whole ring, 0 to sit side by side).
-// The radius grows when a whole circle at it cannot hold them. Then all of them move together, as little as needed, to
-// lie inside the box.
-export function ring(c: Point, count: number, radius: number, size: number, box: Box, at = UP, spread = 0): Point[] {
-  const r = count > 1 ? Math.max(radius, size / (2 * Math.sin(Math.PI / count))) : radius;
-  const step = count > 1 ? Math.max(2 * Math.asin(Math.min(1, size / (2 * r))), spread / count) : 0;
-  const ps = Array.from({ length: count }, (_, i) => {
+// `count` items on an arc of radius r round c, centred on the direction `at` (radians, clockwise on screen from the
+// right), neighbours SIZE apart; `spread` is the arc they share out (2π for a whole ring, 0 to sit side by side).
+// r must be at least least(count).
+function ring(c: Point, count: number, r: number, at: number, spread: number): Point[] {
+  const step = count > 1 ? Math.max(2 * Math.asin(Math.min(1, SIZE / (2 * r))), spread / count) : 0;
+  return Array.from({ length: count }, (_, i) => {
     const a = at + (i - (count - 1) / 2) * step;
     return { x: c.x + r * Math.cos(a), y: c.y + r * Math.sin(a) };
   });
-  const shift = (lo: number, hi: number, max: number) => (lo < 0 ? -lo : hi > max ? max - hi : 0);
-  const dx = shift(Math.min(...ps.map((p) => p.x)) - size / 2, Math.max(...ps.map((p) => p.x)) + size / 2, box.width);
-  const dy = shift(Math.min(...ps.map((p) => p.y)) - size / 2, Math.max(...ps.map((p) => p.y)) + size / 2, box.height);
-  return ps.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+}
+
+// Where the menu's items stand, round the spot `at` in the canvas `box`. `sizes` holds how many types each group
+// offers; `open` is the index of the open group. Groups go round an inner ring, the open group's types on an arc round
+// it, centred on that group's direction; with one group, its types are the only ring. Both rings share one centre,
+// moved as little as needed to keep the whole menu inside the box. On a box too small for that, the rings shrink, but
+// never below the radii at which items would overlap; below that the menu is centred and clipped.
+export function rings(at: Point, box: Box, sizes: number[], open: number | null): { inner: Point[]; outer: Point[] } {
+  const one = sizes.length === 1;
+  const most = Math.max(0, ...sizes);   // sized for the largest group, so the menu stays put whichever opens
+  const room = Math.min(box.width, box.height) / 2 - SIZE / 2;
+  const smallest = one ? least(most) : Math.max(least(sizes.length) + SIZE, least(most));
+  const outerR = Math.max(smallest, Math.min(one ? Math.max(INNER, least(most)) : OUTER, room));
+  const innerR = Math.min(INNER, outerR - SIZE);
+  const reach = outerR + SIZE / 2;
+  const fit = (v: number, size: number) => (size < 2 * reach ? size / 2 : Math.min(size - reach, Math.max(reach, v)));
+  const c = { x: fit(at.x, box.width), y: fit(at.y, box.height) };
+  if (one) return { inner: [], outer: ring(c, sizes[0], outerR, UP, 2 * Math.PI) };
+  const inner = ring(c, sizes.length, innerR, UP, 2 * Math.PI);
+  const g = open === null ? null : inner[open];
+  return { inner, outer: g ? ring(c, sizes[open!], outerR, Math.atan2(g.y - c.y, g.x - c.x), 0) : [] };
 }
 
 // what the tile reached by keyboard shows; the item the menu focuses on opening shows nothing after a mouse
@@ -49,6 +66,7 @@ export function Picker({ types, from, at, box, onPick, onClose }: {
   const single = groups.length === 1 ? groups[0] : null;
   const [open, setOpen] = useState<Group | null>(single);
   const shown = types.filter((t) => REGISTRY[t].group === open);
+  const aim = useRef(0);   // a pending switch to another group
 
   // focus moves in, and back where it came from when the menu goes (unless it has moved on); a press outside closes it
   useEffect(() => {
@@ -59,15 +77,29 @@ export function Picker({ types, from, at, box, onPick, onClose }: {
     document.addEventListener('pointerdown', down, true);
     return () => {
       document.removeEventListener('pointerdown', down, true);
+      clearTimeout(aim.current);
       picking.hover = null;
       if (!document.activeElement || document.activeElement === document.body) back?.focus();
     };
   }, []);
+  // a group switched under a focused type takes that type away: focus goes to the open group, and its preview with it
+  useEffect(() => {
+    if (menu.current!.contains(document.activeElement)) return;
+    picking.hover = null;
+    menu.current!.querySelector<HTMLElement>('[aria-expanded="true"]')?.focus();
+  }, [open]);
+  // Pointing at a group opens it. Once one is open, another opens only after the pointer rests on it for 180 ms, so a
+  // pointer on its way to one of the open group's types can cross other groups.
+  const point = (g: Group) => {
+    clearTimeout(aim.current);
+    if (open === null) setOpen(g);
+    else if (g !== open) aim.current = window.setTimeout(() => setOpen(g), 180);
+  };
 
   // the items of ring 0 (groups) or ring 1 (types) that can be used
   const items = (level: string) => [...menu.current!.querySelectorAll<HTMLElement>(`[data-ring="${level}"]:not(:disabled)`)];
   // a group picked opens and hands focus to its first type
-  const enter = (g: Group) => { flushSync(() => setOpen(g)); items('1')[0]?.focus(); };
+  const enter = (g: Group) => { clearTimeout(aim.current); flushSync(() => setOpen(g)); items('1')[0]?.focus(); };
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const now = document.activeElement as HTMLElement;
     const level = now.dataset.ring ?? (single ? '1' : '0');
@@ -85,10 +117,8 @@ export function Picker({ types, from, at, box, onPick, onClose }: {
     e.preventDefault();
   };
 
-  const c = ring(at, 1, 0, 2 * (OUTER + SIZE / 2), box)[0];   // the whole menu, moved inside the canvas
-  const inner = single ? [] : ring(c, groups.length, INNER, SIZE, box, UP, 2 * Math.PI);
-  const g = open && !single ? inner[groups.indexOf(open)] : null;
-  const outer = g ? ring(c, shown.length, OUTER, SIZE, box, Math.atan2(g.y - c.y, g.x - c.x)) : ring(c, shown.length, INNER, SIZE, box, UP, 2 * Math.PI);
+  const sizes = groups.map((g) => types.filter((t) => REGISTRY[t].group === g).length);
+  const { inner, outer } = rings(at, box, sizes, open === null ? null : groups.indexOf(open));
   const live = (type: NodeType) => (
     <canvas ref={(el) => registerThumb(`+${type}`, el)} width={112} height={REGISTRY[type].family === 'picture' ? 63 : 32} />
   );
@@ -101,7 +131,8 @@ export function Picker({ types, from, at, box, onPick, onClose }: {
         return (
           <button key={grp} role="menuitem" aria-label={grp} aria-expanded={open === grp} data-ring="0"
             className={glyph ? 'number' : 'picture'} style={{ left: inner[i].x, top: inner[i].y }}
-            onMouseEnter={() => setOpen(grp)} onFocus={(e) => { if (byKeyboard(e)) setOpen(grp); }} onClick={() => enter(grp)}>
+            onMouseEnter={() => point(grp)} onMouseLeave={() => clearTimeout(aim.current)}
+            onFocus={(e) => { if (byKeyboard(e)) setOpen(grp); }} onClick={() => enter(grp)}>
             {glyph ? <Icon name={glyph} /> : live(types.find((t) => REGISTRY[t].group === grp)!)}
             <span>{grp}</span>
           </button>

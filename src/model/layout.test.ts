@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { addNode, connectParam, connectPicture, createProject, disconnect, insertOnEdge, moveNode, setPosition } from './graph';
-import { cardHeight, makeRoom, tidy } from './layout';
+import { cardHeight, freeSpot, makeRoom, tidy } from './layout';
 import type { Project } from './types';
 
 const xy = (p: Project, id: string) => [p.nodes[id].x, p.nodes[id].y];
@@ -132,4 +132,16 @@ test('a card dropped on a wire over another card moves the wire\'s target and ev
 test('a card dropped where it overlaps nothing moves nothing', () => {
   const { p, c } = dropped(360, 400);
   expect(makeRoom(p, c, 'out')).toBe(p);
+});
+test('a new card goes where it is asked when nothing is in the way', () => {
+  expect(freeSpot(createProject(), 'kick', 1000, 1000)).toEqual({ x: 1000, y: 1000 });
+});
+test('a new card asked to go on top of others goes to the nearest place where it overlaps none', () => {
+  const p = createProject();   // video at 0, 0 and out at 260, 0
+  for (const type of ['kick', 'gradient'] as const) {
+    const at = freeSpot(p, type, 100, 20);
+    expect(at, type).not.toEqual({ x: 100, y: 20 });
+    expect(overlaps(addNode(p, type, at.x, at.y).project), type).toEqual([]);
+    expect(Math.hypot(at.x - 100, at.y - 20), type).toBeLessThanOrEqual(400);
+  }
 });

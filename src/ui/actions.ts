@@ -249,15 +249,17 @@ let exportController: AbortController | null = null;
 
 type ExportDeps = Pick<typeof Exporter, 'canExport' | 'exportMp4'> & { download: typeof download };
 
+// One export at a time, from the press on: a second press while the exporter is still loading or running does nothing.
 export async function exportVideo(given?: ExportDeps): Promise<void> {
-  // the exporter, and Mediabunny with it, is fetched on the first export
-  const deps = given ?? { ...(await import('../export/exportMp4')), download };
-  if (!deps.canExport()) return say('export needs a newer browser');
-  const { project } = store.get();
+  if (exportController) return;
   const controller = exportController = new AbortController();
-  // 30 fps until the exporter knows the source's own rate
-  store.set({ exporting: { done: 0, total: Math.round(project.duration * 30) }, message: null });
   try {
+    // the exporter, and Mediabunny with it, is fetched on the first export
+    const deps = given ?? { ...(await import('../export/exportMp4')), download };
+    if (!deps.canExport()) return say('export needs a newer browser');
+    const { project } = store.get();
+    // 30 fps until the exporter knows the source's own rate
+    store.set({ exporting: { done: 0, total: Math.round(project.duration * 30) }, message: null });
     const { blob } = await deps.exportMp4({
       project, timing: timing(), sourceFile: media.sourceFile, image: media.image, songBuffer: media.songBuffer,
       onProgress: (done, total) => store.set({ exporting: { done, total } }), signal: controller.signal,
@@ -267,7 +269,7 @@ export async function exportVideo(given?: ExportDeps): Promise<void> {
     if (!controller.signal.aborted) say("export didn't work");
   } finally {
     exportController = null;
-    store.set({ exporting: null });
+    if (store.get().exporting) store.set({ exporting: null });
   }
 }
 export function cancelExport(): void { exportController?.abort(); }
@@ -290,6 +292,7 @@ export function saveProject(): void {
 function adopt(text: string): void {
   const project = parseProject(text);
   clock.t = 0;
+  lastUses.clear();   // its node ids may name other nodes now
   store.set({ project, selected: null, playing: false, message: null });
 }
 

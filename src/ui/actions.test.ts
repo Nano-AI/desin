@@ -7,7 +7,7 @@ import {
 import { MAX_NODES } from '../model/graph';
 import { serialise } from '../model/file';
 import { media, timing } from './media';
-import { ring } from './Picker';
+import { rings, type Point } from './Picker';
 import { format, snap } from './Slider';
 import { clockText, lengthText, shouldCommit } from './Timeline';
 import { clock, store } from './store';
@@ -90,6 +90,14 @@ test('RF5: cancelling leaves no download and no message', async () => {
   expect(store.get().exporting).not.toBeNull();
   cancelExport(); await run;
   expect(downloaded).toBe(false); expect(store.get().exporting).toBeNull(); expect(store.get().message).toBeNull();
+});
+test('a second export press while one is starting or running does nothing', async () => {
+  let runs = 0;
+  const deps = { canExport: () => true, download() {}, exportMp4: async () => { runs++; return { blob: new Blob([]), frames: 0 }; } };
+  await Promise.all([exportVideo(deps), exportVideo(deps)]);
+  expect(runs).toBe(1);
+  await exportVideo(deps);   // and once it is done, it runs again
+  expect(runs).toBe(2);
 });
 test('a failed export says so and unlocks the interface', async () => {
   await exportVideo({ canExport: () => true, download() {}, exportMp4: async () => { throw new Error('boom'); } });
@@ -225,21 +233,49 @@ test('a code node shows the inputs its formula reads and the wired ones; a broke
   expect(shown()).toEqual(['b', 'c', 'd']);                           // a wire never goes out of sight
   expect(shownParams(store.get().project.nodes[k]).map((d) => d.name)).toEqual(['decay']);
 });
-test('a ring keeps its items apart and inside the canvas, even from a corner', () => {
-  const box = { width: 800, height: 600 }, size = 86, h = size / 2;
-  for (const c of [{ x: 0, y: 0 }, { x: 800, y: 600 }, { x: 800, y: 0 }, { x: 400, y: 300 }]) {
-    for (const [count, radius, spread] of [[5, 80, 2 * Math.PI], [10, 170, 0], [10, 80, 2 * Math.PI], [8, 170, 0], [1, 0, 0]]) {
-      const ps = ring(c, count, radius, size, box, -Math.PI / 2, spread);
-      expect(ps).toHaveLength(count);
-      for (const p of ps) {
-        expect(p.x - h).toBeGreaterThanOrEqual(-1e-9); expect(p.x + h).toBeLessThanOrEqual(box.width + 1e-9);
-        expect(p.y - h).toBeGreaterThanOrEqual(-1e-9); expect(p.y + h).toBeLessThanOrEqual(box.height + 1e-9);
-      }
-      for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++) {
-        expect(Math.hypot(ps[i].x - ps[j].x, ps[i].y - ps[j].y), `${count} items, ${i} and ${j}`).toBeGreaterThanOrEqual(size - 1e-9);
-      }
+test('an opened project does not inherit the last formulas of the one before', async () => {
+  const c = add('code', 0, 0); setCodeText(c, 'b');
+  expect(shownParams(store.get().project.nodes[c]).map((d) => d.name)).toEqual(['b']);
+  const p = store.get().project;
+  await openProject(new File([serialise({ ...p, nodes: { ...p.nodes, [c]: { ...p.nodes[c], code: 'b +' } } })], 'x.json'));
+  expect(shownParams(store.get().project.nodes[c]).map((d) => d.name)).toEqual([]);
+});
+// the picker's groups as the menu sees them: picture 10, make 4, music 5, time 5, logic 8
+const GROUP_SIZES = [10, 4, 5, 5, 8];
+const SIZE = 86;
+const apart = (ps: Point[], why: string) => {
+  for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++)
+    expect(Math.hypot(ps[i].x - ps[j].x, ps[i].y - ps[j].y), `${why}: ${i} and ${j}`).toBeGreaterThanOrEqual(SIZE - 1e-9);
+};
+const inside = (ps: Point[], box: { width: number; height: number }, why: string) => {
+  for (const p of ps) {
+    expect(p.x - SIZE / 2, why).toBeGreaterThanOrEqual(-1e-9); expect(p.x + SIZE / 2, why).toBeLessThanOrEqual(box.width + 1e-9);
+    expect(p.y - SIZE / 2, why).toBeGreaterThanOrEqual(-1e-9); expect(p.y + SIZE / 2, why).toBeLessThanOrEqual(box.height + 1e-9);
+  }
+};
+const cases: [number[], number | null][] = [[GROUP_SIZES, 0], [GROUP_SIZES, 4], [GROUP_SIZES, null], [[10], 0], [[5, 8], 1], [[4], 0]];
+test('the menu keeps every item apart and inside the canvas, even from a corner', () => {
+  const box = { width: 800, height: 600 };
+  for (const at of [{ x: 0, y: 0 }, { x: 800, y: 600 }, { x: 800, y: 0 }, { x: 400, y: 300 }]) {
+    for (const [sizes, open] of cases) {
+      const { inner, outer } = rings(at, box, sizes, open);
+      const why = `${sizes} open ${open} at ${at.x},${at.y}`;
+      expect(inner, why).toHaveLength(sizes.length > 1 ? sizes.length : 0);
+      expect(outer, why).toHaveLength(sizes.length === 1 ? sizes[0] : open === null ? 0 : sizes[open]);
+      apart([...inner, ...outer], why); inside([...inner, ...outer], box, why);
     }
   }
+});
+test('on a short canvas the rings shrink to fit, and never overlap even when they cannot', () => {
+  for (const box of [{ width: 800, height: 420 }, { width: 800, height: 390 }, { width: 800, height: 360 }, { width: 800, height: 200 }, { width: 300, height: 300 }]) {
+    for (const [sizes, open] of cases) {
+      const { inner, outer } = rings({ x: 400, y: 0 }, box, sizes, open);
+      apart([...inner, ...outer], `${box.width}x${box.height} ${sizes} open ${open}`);
+    }
+  }
+  const box = { width: 800, height: 420 };   // too short for the full menu, tall enough for a smaller one
+  const { inner, outer } = rings({ x: 400, y: 0 }, box, GROUP_SIZES, 4);
+  inside([...inner, ...outer], box, 'shrunk');
 });
 test('the clock reads position / length', () => {
   expect(clockText(4, 12.2)).toBe('0:04 / 0:12');

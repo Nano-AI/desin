@@ -5,6 +5,7 @@ import {
 import '@xyflow/react/dist/base.css';
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { canMove, moveNode } from '../model/graph';
+import { freeSpot } from '../model/layout';
 import { REGISTRY } from '../model/registry';
 import type { Edge, NodeId, NodeType, Port, Project } from '../model/types';
 import { add, addFrom, canWire, dropOnWire, offerFor, pictureFrom, place, remove, select, tidyUp, unwire, wire, type End } from './actions';
@@ -14,9 +15,9 @@ import { Picker, type Box, type Point } from './Picker';
 import { store, useApp } from './store';
 
 type At = Edge | Port;
-// where the picker puts the new node (x, y on the canvas) and stands (at, in the canvas box), and the loose wire the
-// node should join, if any
-type Spot = { x: number; y: number; at: Point; box: Box; end?: End };
+// where the picker puts the new node (x, y on the canvas) and stands (at, in the canvas box), the loose wire the node
+// should join, if any, and whether the node should move to the nearest place clear of other cards
+type Spot = { x: number; y: number; at: Point; box: Box; end?: End; clear?: boolean };
 
 const nodeTypes = { card: NodeCard };
 const FIT = { padding: '10%' as const, maxZoom: 1 };
@@ -130,9 +131,9 @@ function Flow() {
       if (at && 'to' in at && moveNode(p, card.id, at) !== p) return dropOnWire(card.id, at);
     }
   };
-  const openAt = (x: number, y: number, end?: End) => {
+  const openAt = (x: number, y: number, end?: End, clear = false) => {
     const r = box.current!.getBoundingClientRect();
-    setSpot({ ...flow.screenToFlowPosition({ x, y }), at: { x: x - r.left, y: y - r.top }, box: { width: r.width, height: r.height }, end });
+    setSpot({ ...flow.screenToFlowPosition({ x, y }), at: { x: x - r.left, y: y - r.top }, box: { width: r.width, height: r.height }, end, clear });
   };
   const onDoubleClick = (e: ReactMouseEvent) => {
     const t = e.target as Element;
@@ -140,7 +141,8 @@ function Flow() {
   };
   const pick = (type: NodeType) => {
     if (!spot) return;
-    const x = spot.x - CARD_W / 2, y = spot.y - 20;
+    const asked = { x: spot.x - CARD_W / 2, y: spot.y - 20 };
+    const { x, y } = spot.clear ? freeSpot(store.get().project, type, asked.x, asked.y) : asked;
     if (spot.end) addFrom(type, x, y, spot.end); else add(type, x, y);
   };
 
@@ -157,7 +159,8 @@ function Flow() {
         <Panel position="bottom-left" className="tools">
           <button aria-label="add" onClick={() => {
             const r = box.current!.getBoundingClientRect();
-            openAt(r.left + r.width / 2, r.top + r.height / 2);
+            // the middle of the view is where the graph usually is: the new card moves clear of the others
+            openAt(r.left + r.width / 2, r.top + r.height / 2, undefined, true);
           }}><Icon name="plus" /></button>
           <button aria-label="tidy" onClick={() => { tidyUp(); requestAnimationFrame(() => void flow.fitView(FIT)); }}><Icon name="tidy" /></button>
         </Panel>
