@@ -1,45 +1,109 @@
+import { compile, randomAt } from './expr';
 import { REGISTRY } from './registry';
-import type { GraphNode, NodeId, Project, Timing } from './types';
+import type { GraphNode, Key, NodeId, Project, Timing } from './types';
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const good = (x: number) => Number.isFinite(x) && x > 0;
+const finite = (x: number) => (Number.isFinite(x) ? x : 0);
+const progress = (p: Project, t: number) => (p.duration > 0 ? clamp(t / p.duration, 0, 1) : 0);
 
 export function beatPosition(t: number, timing: Timing): number {
   return good(timing.bpm) ? ((t + timing.songOffset - timing.firstBeat) * timing.bpm) / 60 : 0;
 }
 
-// latest hit h <= s in a sorted list (linear scan from the end)
-function lastHit(list: number[], s: number): number | null {
-  for (let i = list.length - 1; i >= 0; i--) if (list[i] <= s) return list[i];
-  return null;
+// how many of the first n values of a sorted list (read through at) are <= x, by binary search
+function rank(n: number, at: (i: number) => number, x: number): number {
+  let lo = 0, hi = n;
+  while (lo < hi) {
+    const m = (lo + hi) >> 1;
+    if (at(m) <= x) lo = m + 1; else hi = m;
+  }
+  return lo;
 }
 
-export function signalValue(node: GraphNode, t: number, timing: Timing): number {
-  if (node.range && (t < node.range[0] || t > node.range[1])) return 0;
+// exp(-(s - h) / decay) for the latest hit h <= s, else 0
+function envelope(hits: number[], s: number, decay: number): number {
+  const i = rank(hits.length, (k) => hits[k], s);
+  return i ? Math.exp(-(s - hits[i - 1]) / decay) : 0;
+}
+
+export function keysAt(keys: Key[], x: number): number {
+  if (!keys.length) return 0;
+  const i = rank(keys.length, (k) => keys[k].t, x);
+  if (i === 0) return keys[0].v;
+  if (i === keys.length) return keys[i - 1].v;
+  const a = keys[i - 1], b = keys[i];   // a.t <= x < b.t
+  return a.v + ((b.v - a.v) * (x - a.t)) / (b.t - a.t);
+}
+
+// `seen` holds every number node evaluated in this call: 0 while it is still being worked out (so a loop reads 0),
+// then its value (so a number read twice is worked out once).
+type Seen = Map<NodeId, number>;
+
+function param(p: Project, n: GraphNode, name: string, t: number, timing: Timing, seen: Seen): number {
+  const prm = n.params[name];
+  const d = REGISTRY[n.type].params.find((x) => x.name === name)!;
+  const v = prm.from === null ? progress(p, t) : value(p, prm.from, t, timing, seen);
+  let out: number;
+  if (REGISTRY[n.type].family === 'number') out = prm.from === null ? prm.start : v;
+  else out = prm.from === null && prm.end === null ? prm.start : prm.start + ((prm.end ?? d.max) - prm.start) * v;
+  return clamp(finite(out), d.min, d.max);
+}
+
+function value(p: Project, id: NodeId, t: number, timing: Timing, seen: Seen): number {
+  const known = seen.get(id);
+  if (known !== undefined) return known;
+  const n = p.nodes[id];
+  if (!n || REGISTRY[n.type].family !== 'number') return 0;
+  seen.set(id, 0);
+  const v = finite(compute(p, n, t, timing, seen));
+  seen.set(id, v);
+  return v;
+}
+
+function compute(p: Project, n: GraphNode, t: number, timing: Timing, seen: Seen): number {
+  const arg = (name: string) => param(p, n, name, t, timing, seen);
   const s = t + timing.songOffset;
-  const amount = node.params.amount.start;
-  let env = 0;
-  if (node.type === 'wobble') {
-    env = 0.5 - 0.5 * Math.cos((2 * Math.PI * beatPosition(t, timing)) / node.params.beats.start);
-  } else if (node.type === 'beat') {
-    const bp = beatPosition(t, timing);
-    if (bp >= 0 && good(timing.bpm)) env = Math.exp(-(((bp % 1) * 60) / timing.bpm) / node.params.decay.start);
-  } else if (node.type === 'kick' || node.type === 'snare' || node.type === 'hat') {
-    const h = lastHit(timing.hits[node.type], s);
-    if (h !== null) env = Math.exp(-(s - h) / node.params.decay.start);
+  const B = beatPosition(t, timing);
+  switch (n.type) {
+    case 'beat': return B >= 0 && good(timing.bpm) ? Math.exp(-(((B % 1) * 60) / timing.bpm) / arg('decay')) : 0;
+    case 'kick': case 'snare': case 'hat': return envelope(timing.hits[n.type], s, arg('decay'));
+    case 'wobble': return 0.5 - 0.5 * Math.cos((2 * Math.PI * B) / arg('beats'));
+    case 'time': return t;
+    case 'progress': return progress(p, t);
+    case 'beatcount': return Math.max(0, Math.floor(B));
+    case 'random': return randomAt(Math.floor(B / arg('every')), arg('seed'));
+    case 'keys': return keysAt(n.keys ?? [], progress(p, t));
+    case 'add': return arg('a') + arg('b');
+    case 'multiply': return arg('a') * arg('b');
+    case 'invert': return 1 - arg('a');
+    case 'greater': return arg('a') > arg('b') ? 1 : 0;
+    case 'pick': return arg('when') >= 0.5 ? arg('a') : arg('b');
+    // a wired n may be fractional; every nth beat counts whole beats
+    case 'every': return B >= 0 && Math.floor(B) % Math.round(arg('n')) === 0 ? 1 : 0;
+    case 'between': return arg('from') <= t && t < arg('to') ? 1 : 0;
+    case 'code': {
+      const c = compile(n.code ?? '');
+      if (!c.ok) return 0;
+      return c.run({
+        a: arg('a'), b: arg('b'), c: arg('c'), d: arg('d'), t, beat: B, progress: progress(p, t), bpm: timing.bpm,
+        kick: envelope(timing.hits.kick, s, 0.25), snare: envelope(timing.hits.snare, s, 0.25), hat: envelope(timing.hits.hat, s, 0.25),
+      });
+    }
+    default: return 0;
   }
-  return amount * env;
+}
+
+export function numberValue(p: Project, id: NodeId, t: number, timing: Timing): number {
+  return value(p, id, t, timing, new Map());
 }
 
 export function evalParam(p: Project, node: NodeId, name: string, t: number, timing: Timing): number {
-  const n = p.nodes[node];
-  const prm = n.params[name];
-  const def = REGISTRY[n.type].params.find((d) => d.name === name)!;
-  const base = prm.end === null || !(p.duration > 0) ? prm.start : prm.start + (prm.end - prm.start) * clamp(t / p.duration, 0, 1);
-  const push = prm.signals.reduce((sum, id) => sum + signalValue(p.nodes[id], t, timing) * (def.max - def.min), 0);
-  return clamp(base + push, def.min, def.max);
+  return param(p, p.nodes[node], name, t, timing, new Map());
 }
 
 export function evalNode(p: Project, node: NodeId, t: number, timing: Timing): Record<string, number> {
-  return Object.fromEntries(Object.keys(p.nodes[node].params).map((k) => [k, evalParam(p, node, k, t, timing)]));
+  const n = p.nodes[node];
+  const seen: Seen = new Map();
+  return Object.fromEntries(REGISTRY[n.type].params.map((d) => [d.name, param(p, n, d.name, t, timing, seen)]));
 }

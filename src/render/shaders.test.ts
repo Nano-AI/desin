@@ -11,6 +11,10 @@ test('there is a shader for every effect, and it declares every slider', () => {
   }
   expect(SHADERS.mix).toContain('uTexB'); expect(SHADERS.switch).toContain('uTexB');
 });
+test('switch shows B when pick reaches one half, and no longer keeps time by itself', () => {
+  expect(SHADERS.switch).toContain('u_pick >= 0.5 ? b : a');
+  expect(SHADERS.switch).not.toContain('u_every');
+});
 test('every shader declares uScale, and the pixel-measured effects scale by it', () => {
   for (const [type, src] of Object.entries(SHADERS)) expect(src, type).toMatch(/uniform float uScale\b/);
   for (const type of ['ascii', 'pixelate', 'glow', 'crt', 'glitch'] as const) {

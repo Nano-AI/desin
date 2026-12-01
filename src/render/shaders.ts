@@ -172,11 +172,11 @@ void main() {
 }`,
 
   switch: HEAD + `uniform sampler2D uTexB;
-uniform float u_every;
+uniform float u_pick;
 void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
   vec3 a = texture(uTex, uv).rgb;
   vec3 b = texture(uTexB, uv).rgb;
-  outColor = opaque(mod(floor(uBeat / u_every), 2.0) < 0.5 ? a : b);
+  outColor = opaque(u_pick >= 0.5 ? b : a);
 }`,
 };

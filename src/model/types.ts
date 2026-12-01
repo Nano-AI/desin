@@ -1,14 +1,20 @@
 export type NodeId = string;
 export type PictureType = 'source'|'out'|'ascii'|'glitch'|'crt'|'pixelate'|'colour'|'glow'|'rgbsplit'|'mirror'|'mix'|'switch';
-export type SignalType = 'beat'|'kick'|'snare'|'hat'|'wobble';
-export type NodeType = PictureType | SignalType;
-export interface Param { start: number; end: number | null; signals: NodeId[] }   // end null = one fixed value
-export interface GraphNode { id: NodeId; type: NodeType; inputs: NodeId[]; params: Record<string, Param>; range: [number, number] | null }
+export type NumberType = 'beat'|'kick'|'snare'|'hat'|'wobble'|'time'|'progress'|'beatcount'|'random'|'keys'
+  |'add'|'multiply'|'invert'|'greater'|'pick'|'every'|'between'|'code';
+export type NodeType = PictureType | NumberType;
+export interface Param { start: number; end: number | null; from: NodeId | null }   // from = the number node wired in
+export interface Key { t: number; v: number }                                        // t: 0..1 through the clip
+export interface GraphNode {
+  id: NodeId; type: NodeType; inputs: (NodeId | null)[]; params: Record<string, Param>;
+  x: number; y: number; code?: string; keys?: Key[];
+}
 export interface Project {
-  version: 1; nodes: Record<NodeId, GraphNode>;
+  version: 2; nodes: Record<NodeId, GraphNode>;
   duration: number; bpm: number; firstBeat: number; songOffset: number;
   media: { source: string | null; song: string | null };
 }
-export interface Edge { to: NodeId; index: number }
+export interface Edge { to: NodeId; index: number }      // a picture input
+export interface Port { node: NodeId; param: string }    // a slider's number input
 export interface Hits { kick: number[]; snare: number[]; hat: number[] }
 export interface Timing { bpm: number; firstBeat: number; songOffset: number; hits: Hits }

@@ -2,7 +2,7 @@ import {
   Camera, GLSL3, Mesh, MirroredRepeatWrapping, PlaneGeometry, RawShaderMaterial, Texture, Vector2,
   VideoFrameTexture, WebGLRenderer, WebGLRenderTarget, type IUniform,
 } from 'three';
-import { pictureOrder } from '../model/graph';
+import { allPictures, pictureOrder } from '../model/graph';
 import { beatPosition, evalNode } from '../model/params';
 import { EFFECTS, REGISTRY } from '../model/registry';
 import type { NodeId, Project, Timing } from '../model/types';
@@ -68,9 +68,12 @@ export class Engine {
     this.time.value = t;
     this.beat.value = beatPosition(t, timing);
     this.scale.value = this.res.y / 720; // shader pixel sizes are measured on a picture 720 high
-    const reachable = pictureOrder(project);
-    // extra nodes are drawn after the reachable ones; their inputs read targets already drawn
-    const order = [...reachable, ...extra.filter((id, i) => project.nodes[id] && !reachable.includes(id) && extra.indexOf(id) === i)];
+    // extra picture nodes are drawn after the reachable ones, each after its inputs
+    const wanted = new Set([...pictureOrder(project), ...extra]);
+    const order = allPictures(project).filter((id) => wanted.has(id));
+    // dropped first, so an input not drawn this frame reads as black, never as an earlier frame
+    const drawn = new Set(order);
+    for (const [id, rt] of this.targets) if (!drawn.has(id)) { rt.dispose(); this.targets.delete(id); }
     for (const id of order) {
       const node = project.nodes[id];
       const target = this.target(id);
@@ -94,7 +97,6 @@ export class Engine {
         this.draw(mat, this.picture(node.inputs[0]), target);
       }
     }
-    for (const [id, rt] of this.targets) if (!order.includes(id)) { rt.dispose(); this.targets.delete(id); }
   }
 
   present(node: NodeId): void {
@@ -121,9 +123,9 @@ export class Engine {
     return rt;
   }
 
-  // null (a missing input) samples as black
-  private picture(id: NodeId | undefined): Texture | null {
-    return (id !== undefined && this.targets.get(id)?.texture) || null;
+  // an empty input (null), a missing one (undefined) or one not drawn this frame samples as black
+  private picture(id: NodeId | null | undefined): Texture | null {
+    return (id != null && this.targets.get(id)?.texture) || null;
   }
 
   private draw(material: RawShaderMaterial, input: Texture | null, target: WebGLRenderTarget | null): void {

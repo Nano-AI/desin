@@ -1,12 +1,13 @@
-import type { NodeType, PictureType, SignalType } from './types';
+import type { NodeType, NumberType, PictureType } from './types';
 
 export interface ParamDef { name: string; min: number; max: number; step: number; default: number }
-export interface NodeDef { family: 'picture' | 'signal'; label: string; inputs: 0 | 1 | 2; params: ParamDef[] }
+export interface NodeDef { family: 'picture' | 'number'; group: 'picture' | 'music' | 'time' | 'logic'; label: string; inputs: 0 | 1 | 2; params: ParamDef[] }
 
 const p = (name: string, min: number, max: number, step: number, def: number): ParamDef => ({ name, min, max, step, default: def });
-const pic = (label: string, inputs: 0 | 1 | 2, params: ParamDef[] = []): NodeDef => ({ family: 'picture', label, inputs, params });
-const sig = (label: string, params: ParamDef[]): NodeDef => ({ family: 'signal', label, inputs: 0, params });
-const hit = [p('amount', -1, 1, 0.01, 0.5), p('decay', 0.05, 2, 0.01, 0.25)];
+const pic = (label: string, inputs: 0 | 1 | 2, params: ParamDef[] = []): NodeDef => ({ family: 'picture', group: 'picture', label, inputs, params });
+const num = (group: 'music' | 'time' | 'logic', label: string, params: ParamDef[] = []): NodeDef => ({ family: 'number', group, label, inputs: 0, params });
+const decay = [p('decay', 0.05, 2, 0.01, 0.25)];
+const wide = (name: string, def: number) => p(name, -1000, 1000, 0.01, def);
 
 export const REGISTRY: Record<NodeType, NodeDef> = {
   source: pic('video', 0),
@@ -20,13 +21,27 @@ export const REGISTRY: Record<NodeType, NodeDef> = {
   rgbsplit: pic('rgb', 1, [p('amount', 0, 1, 0.01, 0.3), p('angle', 0, 360, 1, 0)]),
   mirror: pic('mirror', 1, [p('segments', 1, 12, 1, 2)]),
   mix: pic('mix', 2, [p('amount', 0, 1, 0.01, 0.5), p('mode', 0, 3, 1, 0)]),
-  switch: pic('switch', 2, [p('every', 0.25, 8, 0.25, 1)]),
-  beat: sig('beat', hit),
-  kick: sig('kick', hit),
-  snare: sig('snare', hit),
-  hat: sig('hat', hit),
-  wobble: sig('wobble', [p('amount', -1, 1, 0.01, 0.5), p('beats', 0.5, 16, 0.5, 4)]),
+  switch: pic('switch', 2, [p('pick', 0, 1, 0.01, 0)]),
+  beat: num('music', 'beat', decay),
+  kick: num('music', 'kick', decay),
+  snare: num('music', 'snare', decay),
+  hat: num('music', 'hat', decay),
+  wobble: num('music', 'wobble', [p('beats', 0.5, 16, 0.5, 4)]),
+  time: num('time', 'time'),
+  progress: num('time', 'progress'),
+  beatcount: num('time', 'beat no'),
+  random: num('time', 'random', [p('every', 0.25, 16, 0.25, 1), p('seed', 0, 99, 1, 0)]),
+  keys: num('time', 'keys'),
+  add: num('logic', 'add', [wide('a', 0), wide('b', 0)]),
+  multiply: num('logic', 'multiply', [wide('a', 1), wide('b', 1)]),
+  invert: num('logic', 'invert', [wide('a', 0)]),
+  greater: num('logic', 'greater', [wide('a', 0), wide('b', 0.5)]),
+  pick: num('logic', 'pick', [p('when', 0, 1, 0.01, 0), wide('a', 1), wide('b', 0)]),
+  every: num('logic', 'every', [p('n', 1, 32, 1, 2)]),
+  between: num('logic', 'between', [p('from', 0, 600, 0.1, 0), p('to', 0, 600, 0.1, 4)]),
+  code: num('logic', 'code', [wide('a', 0), wide('b', 0), wide('c', 0), wide('d', 0)]),
 };
 
 export const EFFECTS: PictureType[] = ['ascii', 'glitch', 'crt', 'pixelate', 'colour', 'glow', 'rgbsplit', 'mirror', 'mix', 'switch'];
-export const SIGNALS: SignalType[] = ['beat', 'kick', 'snare', 'hat', 'wobble'];
+export const NUMBERS: NumberType[] = ['beat', 'kick', 'snare', 'hat', 'wobble', 'time', 'progress', 'beatcount', 'random', 'keys',
+  'add', 'multiply', 'invert', 'greater', 'pick', 'every', 'between', 'code'];

@@ -1,35 +1,58 @@
-import { pictureOrder } from './graph';
-import type { NodeId, Project } from './types';
+import { allPictures, pictureOrder } from './graph';
+import { REGISTRY } from './registry';
+import type { GraphNode, NodeId, Project } from './types';
 
-export interface Placed { id: NodeId; col: number; row: number }
-export interface Wire { from: NodeId; to: NodeId; index: number; lane: number }
+const W = 240, H = 170;
+const links = (n: GraphNode) => [...n.inputs, ...Object.values(n.params).map((v) => v.from)];
 
-export function layout(p: Project): { nodes: Placed[]; wires: Wire[]; cols: number; rows: number } {
-  const order = pictureOrder(p);   // inputs before users
-  const col: Record<NodeId, number> = {};
-  for (const id of order) col[id] = id === 'source' ? 0 : 1 + Math.max(...p.nodes[id].inputs.map((i) => col[i]));
+// Sets every node's x and y on a grid. A node's column is one past the furthest node wired into it, by picture or
+// number wire, so every wire runs left to right. Picture rows: a node shares its first input's row, and each
+// further input opens a new row below; pictures that do not reach out follow in rows of their own, and number
+// nodes sit below all of them, stacked by column.
+export function tidy(p: Project): Project {
+  const col = new Map<NodeId, number>();
+  const colOf = (id: NodeId): number => {
+    if (!col.has(id)) {
+      col.set(id, 0);   // a loop in a hand-edited file stops here
+      const fed = links(p.nodes[id]).filter((x): x is NodeId => x !== null && Object.hasOwn(p.nodes, x));
+      col.set(id, Math.max(-1, ...fed.map(colOf)) + 1);
+    }
+    return col.get(id)!;
+  };
 
-  const row: Record<NodeId, number> = {};
-  const extent: Record<NodeId, number> = {};   // deepest row used by a node's inputs chain
+  const row = new Map<NodeId, number>();
+  const extent = new Map<NodeId, number>();   // deepest row used by a node's inputs chain
+  let rows = 0;                                // rows used so far
   // places id at r (keeping the smaller row if reached twice); returns the deepest row it occupies
   const place = (id: NodeId, r: number): number => {
-    if (row[id] !== undefined && row[id] <= r) return extent[id];
-    row[id] = r;
+    if (row.has(id) && row.get(id)! <= r) return extent.get(id)!;
+    row.set(id, r);
     let deepest = r;
     p.nodes[id].inputs.forEach((i, k) => {
-      deepest = Math.max(deepest, place(i, k === 0 ? r : deepest + 1));
+      if (i !== null) deepest = Math.max(deepest, place(i, k === 0 ? r : deepest + 1));
     });
-    return (extent[id] = deepest);
+    rows = Math.max(rows, deepest + 1);
+    extent.set(id, deepest);
+    return deepest;
   };
   place('out', 0);
+  const reachable = new Set(pictureOrder(p));
+  const consumed = new Set(Object.values(p.nodes).flatMap((n) => n.inputs));
+  for (const id of allPictures(p)) if (!reachable.has(id) && !consumed.has(id)) place(id, rows);
 
-  const nodes = order.map((id) => ({ id, col: col[id], row: row[id] }));
-  const wires: Wire[] = [];
-  for (const id of order) {
-    p.nodes[id].inputs.forEach((from, index) => {
-      wires.push({ from, to: id, index, lane: index === 0 ? row[id] : Math.max(row[from], row[id] + 1) });
-    });
+  const stacked = new Map<number, number>();   // number nodes already in each column
+  for (const [id, n] of Object.entries(p.nodes)) {
+    if (REGISTRY[n.type].family !== 'number') continue;
+    const c = colOf(id), k = stacked.get(c) ?? 0;
+    row.set(id, rows + k);
+    stacked.set(c, k + 1);
   }
-  const rows = 1 + Math.max(...nodes.map((n) => n.row), ...wires.map((w) => w.lane));
-  return { nodes, wires, cols: 1 + Math.max(...nodes.map((n) => n.col)), rows };
+
+  const nodes = { ...p.nodes };
+  let moved = false;
+  for (const [id, n] of Object.entries(p.nodes)) {
+    const x = colOf(id) * W, y = row.get(id)! * H;
+    if (n.x !== x || n.y !== y) { nodes[id] = { ...n, x, y }; moved = true; }
+  }
+  return moved ? { ...p, nodes } : p;
 }

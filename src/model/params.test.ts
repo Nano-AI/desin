@@ -1,41 +1,142 @@
 import { expect, test } from 'vitest';
-import { addSignal, createProject, insertOnEdge, setParam, setRange } from './graph';
-import { beatPosition, evalParam, signalValue } from './params';
-import type { Timing } from './types';
+import { addNode, connectNumber, createProject, insertOnEdge, setCode, setParam } from './graph';
+import { beatPosition, evalNode, evalParam, keysAt, numberValue } from './params';
+import { NUMBERS } from './registry';
+import type { NodeId, NumberType, Project, Timing } from './types';
 
 const T: Timing = { bpm: 120, firstBeat: 0, songOffset: 0, hits: { kick: [1], snare: [], hat: [] } };
-const g = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'glitch');
+const g = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'glitch');   // duration 10
+
+// adds a number node of `type` and wires it into node.param
+function wire(p: Project, type: NumberType, node: NodeId, param: string): { project: Project; id: NodeId } {
+  const n = addNode(p, type, 0, 0);
+  return { project: connectNumber(n.project, n.id, { node, param }), id: n.id };
+}
 
 test('a start/end slider moves in a straight line and holds at the end', () => {
   const p = setParam(g.project, g.id, 'amount', { start: 0, end: 1 });
   expect(evalParam(p, g.id, 'amount', 5, T)).toBeCloseTo(0.5);
   expect(evalParam(p, g.id, 'amount', 20, T)).toBe(1);
 });
-test('a kick pushes the slider and fades', () => {
-  let p = setParam(g.project, g.id, 'amount', { start: 0.2 });
-  p = addSignal(p, 'kick', g.id, 'amount').project;
+test('a wired number moves an effect slider between its two marks', () => {
+  const k = wire(g.project, 'kick', g.id, 'amount');
+  const p = setParam(k.project, g.id, 'amount', { start: 0.2, end: 0.8 });
   expect(evalParam(p, g.id, 'amount', 0.9, T)).toBeCloseTo(0.2);
-  expect(evalParam(p, g.id, 'amount', 1, T)).toBeCloseTo(0.7);
-  expect(evalParam(p, g.id, 'amount', 1.25, T)).toBeCloseTo(0.2 + 0.5 * Math.exp(-1));
+  expect(evalParam(p, g.id, 'amount', 1, T)).toBeCloseTo(0.8);
+  expect(evalParam(p, g.id, 'amount', 1.25, T)).toBeCloseTo(0.2 + 0.6 * Math.exp(-1));
 });
-test('a signal is silent outside its range, and the result stays in the slider range', () => {
-  const p = setParam(g.project, g.id, 'amount', { start: 0.9 });
-  const s = addSignal(p, 'kick', g.id, 'amount');
-  expect(evalParam(s.project, g.id, 'amount', 1, T)).toBe(1);
-  expect(evalParam(setRange(s.project, s.id, [2, 3]), g.id, 'amount', 1, T)).toBeCloseTo(0.9);
+test('with nothing wired, two marks still mean start and end of the clip', () => {
+  const p = setParam(g.project, g.id, 'amount', { start: 0, end: 1 });
+  expect(p.nodes[g.id].params.amount.from).toBeNull();
+  expect(evalParam(p, g.id, 'amount', 5, T)).toBeCloseTo(0.5);
+});
+test('the result stays in the slider range', () => {
+  const w = wire(g.project, 'time', g.id, 'amount');                     // amount 0.5 -> 1, pushed by t = 5
+  expect(evalParam(w.project, g.id, 'amount', 5, T)).toBe(1);
+  const add = addNode(createProject(), 'add', 0, 0);
+  const tm = wire(add.project, 'time', add.id, 'a');
+  expect(numberValue(tm.project, add.id, 5000, T)).toBe(1000);
+});
+test('on a number node a wire is used as it is', () => {
+  const add = addNode(createProject(), 'add', 0, 0);
+  const tm = wire(add.project, 'time', add.id, 'a');
+  const p = setParam(tm.project, add.id, 'b', { start: 2 });
+  expect(numberValue(p, add.id, 3, T)).toBeCloseTo(5);
+  expect(evalParam(p, add.id, 'a', 3, T)).toBeCloseTo(3);
+});
+test('"every second beat, between 4 and 8 seconds" is buildable', () => {
+  const m = addNode(createProject(), 'multiply', 0, 0);
+  const e = wire(m.project, 'every', m.id, 'a');
+  const w = wire(e.project, 'between', m.id, 'b');
+  const p = setParam(w.project, w.id, 'to', { start: 8 });
+  const mul = m.id;
+  expect(p.nodes[w.id].params.from.start).toBe(0);
+  const q = setParam(p, w.id, 'from', { start: 4 });
+  expect(numberValue(q, mul, 4.0, T)).toBe(1);     // beat 8
+  expect(numberValue(q, mul, 4.5, T)).toBe(0);     // beat 9
+  expect(numberValue(q, mul, 2.0, T)).toBe(0);     // beat 4, outside the window
+  expect(numberValue(q, mul, 8.0, T)).toBe(0);
+  expect(numberValue(q, e.id, -0.5, T)).toBe(0);   // before the first beat
+});
+test('random holds for a whole interval and is repeatable', () => {
+  const r = addNode(createProject(), 'random', 0, 0);
+  const v = numberValue(r.project, r.id, 1.1, T);
+  expect(numberValue(r.project, r.id, 1.4, T)).toBe(v); expect(numberValue(r.project, r.id, 1.6, T)).not.toBe(v);
+  expect(v).toBeGreaterThanOrEqual(0); expect(v).toBeLessThan(1);
+  const p2 = setParam(r.project, r.id, 'seed', { start: 1 });
+  expect(numberValue(p2, r.id, 1.1, T)).not.toBe(v);
+});
+test('keys follow their curve', () => {
+  expect(keysAt([{ t: 0, v: 0 }, { t: 1, v: 1 }], 0.5)).toBeCloseTo(0.5);
+  expect(keysAt([{ t: 0.2, v: 1 }, { t: 0.6, v: 0 }], 0.4)).toBeCloseTo(0.5);
+  expect(keysAt([{ t: 0.2, v: 1 }, { t: 0.6, v: 0 }], 0)).toBe(1); expect(keysAt([{ t: 0.2, v: 1 }, { t: 0.6, v: 0 }], 1)).toBe(0);
+  expect(keysAt([], 0.5)).toBe(0);
+  const k = addNode(createProject(), 'keys', 0, 0);
+  expect(numberValue(k.project, k.id, 2.5, T)).toBeCloseTo(0.25);   // progress 0.25 on the default rising line
+});
+test('a code node runs its formula over its inputs, time and beat', () => {
+  const n = addNode(createProject(), 'code', 0, 0); const c = n.id;
+  const p = setParam(setCode(n.project, c, 'a * 2 + 1'), c, 'a', { start: 3 });
+  expect(numberValue(p, c, 0, T)).toBeCloseTo(7);
+  const p2 = setParam(setParam(setCode(n.project, c, 'beat % 2 < 1 ? a : b'), c, 'a', { start: 1 }), c, 'b', { start: 0 });
+  expect(numberValue(p2, c, 0.6, T)).toBe(0); expect(numberValue(p2, c, 1.1, T)).toBe(1);
+  const p3 = setCode(n.project, c, 'window');
+  expect(numberValue(p3, c, 0, T)).toBe(0);
+  const p4 = setCode(n.project, c, 'kick + progress * 10 + bpm');
+  expect(numberValue(p4, c, 1, T)).toBeCloseTo(1 + 1 + 120);
+});
+test('RF2: loops and bad numbers give 0, never NaN or a crash', () => {
+  const add = addNode(createProject(), 'add', 0, 0);
+  const looped = structuredClone(add.project);
+  looped.nodes[add.id].params.a.from = add.id;
+  expect(numberValue(looped, add.id, 1, T)).toBe(0);
+  const n = addNode(createProject(), 'code', 0, 0);
+  const p = setCode(n.project, n.id, '1 / 0');
+  expect(numberValue(p, n.id, 0, T)).toBe(0);
+});
+test('a number read twice in one evaluation gives the same value both times', () => {
+  const m = addNode(createProject(), 'multiply', 0, 0);
+  const tm = wire(m.project, 'time', m.id, 'a');
+  const p = connectNumber(tm.project, tm.id, { node: m.id, param: 'b' });
+  expect(numberValue(p, m.id, 3, T)).toBeCloseTo(9);
+});
+test('a hit envelope follows the latest hit', () => {
+  const k = addNode(createProject(), 'kick', 0, 0);
+  const hits = { ...T, hits: { kick: [1, 2, 3], snare: [], hat: [] } };
+  expect(numberValue(k.project, k.id, 0.5, hits)).toBe(0);
+  expect(numberValue(k.project, k.id, 2.5, hits)).toBeCloseTo(Math.exp(-2));
+  expect(numberValue(k.project, k.id, 3, hits)).toBeCloseTo(1);
+  expect(numberValue(k.project, k.id, 1.25, { ...hits, songOffset: 1 })).toBeCloseTo(Math.exp(-1));   // s = 2.25
 });
 test('wobble is 0 on the beat and 1 half a cycle later', () => {
-  const s = addSignal(g.project, 'wobble', g.id, 'amount');
-  expect(signalValue(s.project.nodes[s.id], 0, T)).toBeCloseTo(0);
-  expect(signalValue(s.project.nodes[s.id], 1, T)).toBeCloseTo(0.5);
+  const w = addNode(createProject(), 'wobble', 0, 0);   // beats 4
+  expect(numberValue(w.project, w.id, 0, T)).toBeCloseTo(0);
+  expect(numberValue(w.project, w.id, 1, T)).toBeCloseTo(1);
 });
 test('beat envelope is 0 before the first beat and decays after', () => {
-  const s = addSignal(g.project, 'beat', g.id, 'amount');
-  const n = s.project.nodes[s.id];
+  const b = addNode(createProject(), 'beat', 0, 0);
   const late = { ...T, firstBeat: 1 };
-  expect(signalValue(n, 0, late)).toBe(0);
-  expect(signalValue(n, 1, late)).toBeCloseTo(0.5);
-  expect(signalValue(n, 1.25, late)).toBeCloseTo(0.5 * Math.exp(-1));
+  expect(numberValue(b.project, b.id, 0, late)).toBe(0);
+  expect(numberValue(b.project, b.id, 1, late)).toBeCloseTo(1);
+  expect(numberValue(b.project, b.id, 1.25, late)).toBeCloseTo(Math.exp(-1));
+});
+test('time, progress, beat number and the small logic nodes', () => {
+  const at = (type: NumberType, t: number, set: Record<string, number> = {}) => {
+    const n = addNode(createProject(), type, 0, 0);
+    const p = Object.entries(set).reduce((q, [k, v]) => setParam(q, n.id, k, { start: v }), n.project);
+    return numberValue(p, n.id, t, T);
+  };
+  expect(at('time', 3)).toBe(3); expect(at('progress', 2.5)).toBe(0.25); expect(at('progress', 30)).toBe(1);
+  expect(at('beatcount', 1.6)).toBe(3); expect(at('beatcount', -1)).toBe(0);
+  expect(at('invert', 0, { a: 0.25 })).toBe(0.75);
+  expect(at('greater', 0, { a: 1 })).toBe(1); expect(at('greater', 0, { a: 0.5 })).toBe(0);
+  expect(at('pick', 0, { when: 0.5 })).toBe(1); expect(at('pick', 0, { when: 0.4 })).toBe(0);
+});
+test('evalNode gives exactly the registry params', () => {
+  const s = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'switch');
+  expect(evalNode(s.project, s.id, 0, T)).toEqual({ pick: 0 });
+  const c = addNode(createProject(), 'code', 0, 0);
+  expect(Object.keys(evalNode(c.project, c.id, 0, T))).toEqual(['a', 'b', 'c', 'd']);
 });
 test('RF2/RF3: bad tempo or zero length never produce NaN', () => {
   const bad = { ...T, bpm: NaN };
@@ -43,6 +144,8 @@ test('RF2/RF3: bad tempo or zero length never produce NaN', () => {
   expect(beatPosition(3, { ...T, bpm: 0 })).toBe(0);
   const p = { ...setParam(g.project, g.id, 'amount', { start: 0.3, end: 1 }), duration: 0 };
   expect(evalParam(p, g.id, 'amount', 5, bad)).toBeCloseTo(0.3);
-  const s = addSignal(g.project, 'beat', g.id, 'amount');
-  expect(signalValue(s.project.nodes[s.id], 3, bad)).toBe(0);
+  for (const type of NUMBERS) {
+    const n = addNode({ ...createProject(), duration: 0 }, type, 0, 0);
+    for (const timing of [bad, { ...T, bpm: 0 }, T]) expect(Number.isFinite(numberValue(n.project, n.id, 3, timing)), type).toBe(true);
+  }
 });
