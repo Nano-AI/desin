@@ -91,7 +91,8 @@ void main() {
   glitch: `void main() {
   float amount = P_amount;
   vec2 uv = gl_FragCoord.xy / uRes;
-  float t = floor(uTime * 10.0);
+  // + 0.125: a time on a step's start, rounded to a float, can fall just under it and floor would take the step before
+  float t = floor(uTime * 10.0 + 0.125);
   float band = floor(uv.y * mix(5.0, 36.0, hash(t * 1.7)));
   float on = step(1.0 - amount * 0.7, hash(band * 13.1 + t));
   float shift = (hash(band * 5.3 + t * 3.7) - 0.5) * 0.5 * amount * on;
@@ -272,7 +273,7 @@ void main() {
   // whole pixels per dot, so dots stay square and crisp; at 720 high a whole size is unchanged
   float px = max(1.0, floor(P_size * uScale + 0.5));
   float steps = floor(P_levels + 0.5) - 1.0;
-  float colour = P_colour;
+  float colour = P_colour;   // a wired colour between its marks blends the two, on purpose, as gradient's radial does
   vec2 at = floor(gl_FragCoord.xy / px);
   vec3 c = texture(uTex, (at + 0.5) * px / uRes).rgb;
   c = mix(vec3(dot(c, LUMA)), c, colour);
@@ -287,7 +288,8 @@ void main() {
   float speed = P_speed;
   float a = radians(P_angle);
   vec2 along = vec2(cos(a), sin(a));
-  float shift = amount * sin(TAU * (dot(gl_FragCoord.xy, vec2(-along.y, along.x)) / len - speed * uTime));
+  // the phase in whole cycles is wrapped, so sin keeps its precision however long the clip runs
+  float shift = amount * sin(TAU * fract(dot(gl_FragCoord.xy, vec2(-along.y, along.x)) / len - speed * uTime));
   outColor = opaque(texture(uTex, (gl_FragCoord.xy + shift * along) / uRes).rgb);
 }`,
 
@@ -296,7 +298,7 @@ void main() {
   float zoom = P_zoom;
   float a = radians(P_turn);
   vec2 shift = vec2(P_x, P_y);
-  float tile = P_tile;
+  float tile = P_tile;   // a wired tile between its marks fades the repeats in, on purpose, as gradient's radial does
   vec2 aspect = vec2(uRes.x / uRes.y, 1.0);
   // back from this pixel to where it was in the picture: from the centre in picture heights, so turning keeps the shape
   vec2 p = (gl_FragCoord.xy / uRes - 0.5 - shift) * aspect;
@@ -313,7 +315,8 @@ void main() {
   vhs: `const int TAPS = 8;
 void main() {
   float amount = P_amount;
-  float frame = floor(uTime * 30.0);
+  // + 0.125: an export frame's time, i / 30 as a float, can fall just under frame i and floor would take the one before
+  float frame = floor(uTime * 30.0 + 0.125);
   vec2 cell = floor(gl_FragCoord.xy / uScale);   // the pixel of a picture 720 high this one falls in
   vec2 uv = gl_FragCoord.xy / uRes;
   // the tracking band, 8% of the height (whole across 6%, gone by 10%), rolling up the picture every four seconds;

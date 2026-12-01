@@ -88,6 +88,15 @@ test('vhs at 0.6: rows jitter by 3 and tear by 30 in the band, colour smears ove
   expect(SHADERS.vhs).toContain('- 0.5) * 0.267 * amount');                           // 0.5 * 0.267 * 0.6 = 0.08
   expect(SHADERS.vhs).toContain('smoothstep(0.03, 0.05,');                            // the band: 6% whole, 10% at most
 });
+test('stepped noise lands on the step an export frame\'s time names; wave\'s phase is wrapped', () => {
+  expect(SHADERS.vhs).toContain('floor(uTime * 30.0 + 0.125)'); expect(SHADERS.glitch).toContain('floor(uTime * 10.0 + 0.125)');
+  // as the GPU does it: frame i's time as a float uniform, times the rate in float, nudged, floored
+  const f = Math.fround, step = (i: number, rate: number, nudge: number) => Math.floor(f(f(f(i / 30) * rate) + nudge));
+  const off = (rate: number, nudge: number) => Array.from({ length: 18000 }, (_, i) => i).filter((i) => step(i, rate, nudge) !== Math.floor((i * rate) / 30));
+  expect(off(30, 0).length).toBeGreaterThan(0);   // without the nudge some frames land one low
+  expect(off(30, 0.125)).toEqual([]); expect(off(10, 0.125)).toEqual([]);
+  expect(SHADERS.wave).toContain('sin(TAU * fract(');
+});
 test('move makes its own black outside and its own repeats, whatever the wrap mode', () => {
   expect(SHADERS.move).toContain('fract(uv)'); expect(SHADERS.move).toMatch(/inside \? c : vec3\(0\.0\)/);
 });

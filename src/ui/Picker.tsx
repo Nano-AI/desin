@@ -13,7 +13,8 @@ type Group = NodeDef['group'];
 
 export const GROUPS: Group[] = ['look', 'tone', 'warp', 'blend', 'make', 'music', 'time', 'logic'];
 const GLYPH: Partial<Record<Group, IconName>> = { music: 'song', time: 'clock', logic: 'logic' };
-// an item is a 64 x 56 box, spaced as a circle 86 across (its diagonal), so no two overlap; the rings are 90 apart
+// an item is a 64 x 56 box, spaced as a circle 86 across (its diagonal), so no two overlap; the rings' usual radii,
+// which rings() widens for many groups and shrinks on a small canvas
 const SIZE = 86, INNER = 80, OUTER = 170, UP = -Math.PI / 2;
 // the smallest radius at which n items go round a whole ring without overlapping
 const least = (n: number) => (n > 1 ? SIZE / (2 * Math.sin(Math.PI / n)) : 0);

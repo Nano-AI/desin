@@ -77,6 +77,15 @@ test('the word not binds looser than a comparison and tighter than and; the sign
   const c = compile('not a and not b');
   expect(c.ok && [...c.uses].sort()).toEqual(['a', 'b']);
 });
+test('a not after a sign says to put it in brackets', () => {
+  for (const bad of ['a + not b', '-not a', 'a == not b', '!not 1', 'a * not(1)'])
+    expect(compile(bad), bad).toMatchObject({ ok: false, error: 'put not in brackets' });
+  expect(run('a + (not b)', { a: 2, b: 0 })).toBe(3);
+  for (const name of ['not1', 'NOT', 'nothing']) expect(compile(name), name).toMatchObject({ ok: false, error: 'unknown name' });
+  // a not out of place anywhere else keeps its own message
+  expect([compile('not'), compile('not)'), compile('a not b'), compile('not(1, 2)')].map((c) => !c.ok && c.error))
+    .toEqual(['unfinished', 'unexpected symbol', 'unexpected symbol', 'missing bracket']);
+});
 test('maths, waves and noise', () => {
   expect(run('remap(5, 0, 10, 0, 1)')).toBe(0.5); expect(run('remap(5, 2, 2, 7, 9)')).toBe(7); expect(run('remap(20, 0, 10, 0, 1)')).toBe(2);
   expect(run('tan(0) + round(2.5) + ceil(0.2) + sign(-3) + exp(0)')).toBe(0 + 3 + 1 - 1 + 1);

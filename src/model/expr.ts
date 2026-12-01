@@ -161,6 +161,8 @@ function parse(code: string, uses: Set<string>): Fn {
     if (tok === '(') { const f = ternary(); expect(')'); return f; }
     if (/^[\d.]/.test(tok)) { const n = Number(tok); return () => n; }
     if (!/^[a-z_]/i.test(tok)) return refuse('unexpected symbol');
+    // `not` after a sign is never a name; it is a button in the word list, so say how to use it there
+    if (tok === 'not') return refuse('put not in brackets');
     if (toks[i] === '(') {
       const fn = tok === 'if' ? null : FUNCS.get(tok) ?? refuse('unknown name');
       i++;
