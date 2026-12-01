@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest';
 import {
-  addNode, allPictures, canMove, connectParam, connectPicture, createProject, disconnect, insertOnEdge, MAX_NODES, moveNode,
-  pictureOrder, removeNode, setCode, setKeys, setParam, setPosition,
+  addNode, allPictures, canMove, connectParam, connectPicture, createProject, disconnect, MAX_NODES, moveNode,
+  needsVideo, pictureOrder, removeNode, setCode, setKeys, setParam, setPosition,
 } from './graph';
+import { onWire } from './fixtures';
 import { parseProject, serialise } from './file';
 import { MAKERS, REGISTRY } from './registry';
 
@@ -13,16 +14,9 @@ test('new project is video -> out', () => {
   expect(p.nodes.source).toMatchObject({ x: 0, y: 0, inputs: [] });
   expect(p.nodes.out).toMatchObject({ x: 260, y: 0, inputs: ['source'] });
 });
-test('insert puts a node on the edge with default sliders, midway between its ends', () => {
-  const { project, id } = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'ascii');
-  expect(pictureOrder(project)).toEqual(['source', id, 'out']);
-  expect(project.nodes[id].params.size).toEqual({ start: 12, end: null, from: null });
-  expect(project.nodes[id]).toMatchObject({ x: 130, y: 0 });
-});
-test('mix starts as a branch of the same picture, and a branch can be filled', () => {
-  const a = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'mix');
-  expect(a.project.nodes[a.id].inputs).toEqual(['source', 'source']);
-  const b = insertOnEdge(a.project, { to: a.id, index: 1 }, 'glitch');
+test('a mix fed one picture twice, with a branch filled, draws each picture once, inputs first', () => {
+  const a = onWire(createProject(), { to: 'out', index: 0 }, 'mix');
+  const b = onWire(a.project, { to: a.id, index: 1 }, 'glitch');
   expect(b.project.nodes[a.id].inputs).toEqual(['source', b.id]);
   const order = pictureOrder(b.project);
   expect(new Set(order).size).toBe(order.length);
@@ -30,7 +24,7 @@ test('mix starts as a branch of the same picture, and a branch can be filled', (
 });
 test('edits do not mutate', () => {
   const p = createProject(); const snap = JSON.stringify(p);
-  const g = insertOnEdge(p, { to: 'out', index: 0 }, 'crt');
+  const g = onWire(p, { to: 'out', index: 0 }, 'crt');
   const k = addNode(g.project, 'kick', 0, 0); const snap2 = JSON.stringify(k.project);
   connectParam(k.project, k.id, { node: g.id, param: 'amount' });
   disconnect(k.project, { to: 'out', index: 0 });
@@ -44,11 +38,11 @@ test('source and out cannot be removed', () => {
   expect(removeNode(p, 'source')).toBe(p); expect(removeNode(p, 'out')).toBe(p);
 });
 test('removing an effect reconnects around it', () => {
-  const { project, id } = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'crt');
+  const { project, id } = onWire(createProject(), { to: 'out', index: 0 }, 'crt');
   expect(removeNode(project, id).nodes.out.inputs).toEqual(['source']);
 });
 test('setParam clamps to the slider range', () => {
-  const g = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'glitch');
+  const g = onWire(createProject(), { to: 'out', index: 0 }, 'glitch');
   expect(setParam(g.project, g.id, 'amount', { start: 7, end: -3 }).nodes[g.id].params.amount)
     .toEqual({ start: 1, end: 0, from: null });
   expect(setParam(g.project, g.id, 'amount', { start: NaN }).nodes[g.id].params.amount.start).toBe(0.5);
@@ -84,7 +78,7 @@ test('connectPicture wires, and refuses loops and wrong kinds', () => {
   expect(connectPicture(p, a.id, { to: b.id, index: 5 })).toBe(p);
 });
 test('connectParam gives an effect slider its second mark, and refuses loops', () => {
-  const g = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'glitch'); const k = addNode(g.project, 'kick', 0, 0);
+  const g = onWire(createProject(), { to: 'out', index: 0 }, 'glitch'); const k = addNode(g.project, 'kick', 0, 0);
   const p = connectParam(k.project, k.id, { node: g.id, param: 'amount' });
   expect(p.nodes[g.id].params.amount).toEqual({ start: 0.5, end: 1, from: k.id });
   const x = addNode(p, 'add', 0, 0); const y = addNode(x.project, 'multiply', 0, 0);
@@ -97,7 +91,7 @@ test('connectParam gives an effect slider its second mark, and refuses loops', (
   expect(connectParam(q, 'ghost', { node: g.id, param: 'amount' })).toBe(q);
 });
 test('a picture can be wired into a slider or a map input, and loops through sliders are refused', () => {
-  const a = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'ascii'); const n = addNode(a.project, 'noise', 0, 0); const g = addNode(n.project, 'gradient', 0, 0);
+  const a = onWire(createProject(), { to: 'out', index: 0 }, 'ascii'); const n = addNode(a.project, 'noise', 0, 0); const g = addNode(n.project, 'gradient', 0, 0);
   let p = connectParam(g.project, n.id, { node: a.id, param: 'size' });
   expect(p.nodes[a.id].params.size).toEqual({ start: 12, end: 48, from: n.id });
   p = connectParam(p, g.id, { node: a.id, param: 'colour' });
@@ -108,12 +102,12 @@ test('a picture can be wired into a slider or a map input, and loops through sli
   expect(connectParam(k.project, k.id, { node: a.id, param: 'colour' })).toBe(k.project);   // a number cannot be a map
   expect(connectParam(k.project, n.id, { node: k.id, param: 'decay' })).toBe(k.project);    // a picture cannot drive a number node
   expect(connectParam(p, a.id, { node: a.id, param: 'size' })).toBe(p);                      // itself
-  const c = insertOnEdge(p, { to: 'out', index: 0 }, 'crt');                                 // source -> ascii -> crt -> out
+  const c = onWire(p, { to: 'out', index: 0 }, 'crt');                                 // source -> ascii -> crt -> out
   expect(connectParam(c.project, c.id, { node: a.id, param: 'size' })).toBe(c.project);     // crt depends on ascii already
   expect(connectParam(p, 'out', { node: a.id, param: 'size' })).toBe(p);
 });
 test('a map input keeps no marks, and wiring the same picture again changes nothing', () => {
-  const a = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'ascii'); const g = addNode(a.project, 'gradient', 0, 0);
+  const a = onWire(createProject(), { to: 'out', index: 0 }, 'ascii'); const g = addNode(a.project, 'gradient', 0, 0);
   const p = connectParam(g.project, g.id, { node: a.id, param: 'colour' });
   expect(p.nodes[a.id].params.colour).toEqual({ start: 0, end: null, from: g.id });
   expect(connectParam(p, g.id, { node: a.id, param: 'colour' })).toBe(p);
@@ -122,7 +116,7 @@ test('a map input keeps no marks, and wiring the same picture again changes noth
   expect(connectParam(s.project, g.id, { node: s.id, param: 'size' }).nodes[s.id].params.size).toEqual({ start: 0.5, end: 1, from: g.id });
 });
 test('a picture wire is refused when the picture already depends on the target through a slider', () => {
-  const a = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'ascii'); const m = addNode(a.project, 'mix', 0, 0);
+  const a = onWire(createProject(), { to: 'out', index: 0 }, 'ascii'); const m = addNode(a.project, 'mix', 0, 0);
   const p = connectParam(m.project, m.id, { node: a.id, param: 'size' });                    // ascii depends on mix
   expect(connectPicture(p, a.id, { to: m.id, index: 0 })).toBe(p);
   expect(connectPicture(p, 'source', { to: m.id, index: 0 }).nodes[m.id].inputs).toEqual(['source', null]);
@@ -145,36 +139,35 @@ test('allPictures puts a map before the picture it drives, wherever either sits'
   expect(allPictures(p)).toEqual(['source', 'out', s.id, a.id]);
 });
 test('RF4: removing a map clears the sliders it drove', () => {
-  const a = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'ascii'); const n = addNode(a.project, 'noise', 0, 0);
+  const a = onWire(createProject(), { to: 'out', index: 0 }, 'ascii'); const n = addNode(a.project, 'noise', 0, 0);
   const p = connectParam(n.project, n.id, { node: a.id, param: 'size' });
   expect(removeNode(p, n.id).nodes[a.id].params.size.from).toBeNull();
 });
 test('disconnect clears a wire of either kind', () => {
-  const g = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'glitch'); const k = addNode(g.project, 'kick', 0, 0);
+  const g = onWire(createProject(), { to: 'out', index: 0 }, 'glitch'); const k = addNode(g.project, 'kick', 0, 0);
   const p = connectParam(k.project, k.id, { node: g.id, param: 'amount' });
   expect(disconnect(p, { node: g.id, param: 'amount' }).nodes[g.id].params.amount.from).toBeNull();
   expect(disconnect(p, { node: g.id, param: 'amount' }).nodes[g.id].params.amount.end).toBe(1);
   expect(disconnect(p, { to: 'out', index: 0 }).nodes.out.inputs).toEqual([null]);
 });
 test('edits that change nothing return the same project', () => {
-  const g = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'glitch'); const p = g.project;
+  const g = onWire(createProject(), { to: 'out', index: 0 }, 'glitch'); const p = g.project;
   expect(connectPicture(p, g.id, { to: 'out', index: 0 })).toBe(p);
   expect(disconnect(p, { node: g.id, param: 'amount' })).toBe(p);
   expect(disconnect(p, { to: 'ghost', index: 0 })).toBe(p);
   expect(setParam(p, g.id, 'amount', { start: 0.5 })).toBe(p);
   expect(setParam(p, g.id, 'nope', { start: 0.5 })).toBe(p);
-  expect(setPosition(p, g.id, 130, 0)).toBe(p);
+  expect(setPosition(p, g.id, 0, 0)).toBe(p);
   expect(setPosition(p, g.id, NaN, 0)).toBe(p);
-  expect(insertOnEdge(p, { to: 'out', index: 3 }, 'crt').project).toBe(p);
   expect(setPosition(p, g.id, 10, 20).nodes[g.id]).toMatchObject({ x: 10, y: 20 });
 });
 test('RF4: removing nodes never leaves a dangling id', () => {
-  const a = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'ascii'); const k = addNode(a.project, 'kick', 0, 0);
+  const a = onWire(createProject(), { to: 'out', index: 0 }, 'ascii'); const k = addNode(a.project, 'kick', 0, 0);
   let p = connectParam(k.project, k.id, { node: a.id, param: 'size' });
   expect(removeNode(p, k.id).nodes[a.id].params.size.from).toBeNull();
   expect(removeNode(p, a.id).nodes.out.inputs).toEqual(['source']);              // bypassed
   expect(removeNode(p, a.id).nodes[k.id]).toBeDefined();                          // unconnected nodes survive
-  const m = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'mix');
+  const m = onWire(createProject(), { to: 'out', index: 0 }, 'mix');
   expect(removeNode(m.project, m.id).nodes.out.inputs).toEqual([null]);           // two inputs: no bypass
 });
 test('setKeys sorts and clamps; setCode only applies to code nodes', () => {
@@ -191,9 +184,9 @@ test('setKeys sorts and clamps; setCode only applies to code nodes', () => {
 // source -> a(ascii) -> b(glitch) -> c(crt) -> out
 function chain() {
   let p = createProject();
-  const c = insertOnEdge(p, { to: 'out', index: 0 }, 'crt'); p = c.project;
-  const b = insertOnEdge(p, { to: c.id, index: 0 }, 'glitch'); p = b.project;
-  const a = insertOnEdge(p, { to: b.id, index: 0 }, 'ascii'); p = a.project;
+  const c = onWire(p, { to: 'out', index: 0 }, 'crt'); p = c.project;
+  const b = onWire(p, { to: c.id, index: 0 }, 'glitch'); p = b.project;
+  const a = onWire(p, { to: b.id, index: 0 }, 'ascii'); p = a.project;
   return { p, a: a.id, b: b.id, c: c.id };
 }
 const { p, a, b, c } = chain();
@@ -213,7 +206,7 @@ test('moveNode keeps number wires', () => {
   expect(moved.nodes[k.id]).toBeDefined();
 });
 test('moveNode into and out of a branch', () => {
-  const m = insertOnEdge(p, { to: 'out', index: 0 }, 'mix');        // mix [c, c]
+  const m = onWire(p, { to: 'out', index: 0 }, 'mix');        // mix [c, c]
   const moved = moveNode(m.project, a, { to: m.id, index: 1 });      // a onto the lower branch
   expect(moved.nodes[m.id].inputs).toEqual([c, a]);
   expect(moved.nodes[a].inputs).toEqual([c]);
@@ -235,7 +228,7 @@ test('moves that change nothing, or are not allowed, return the same project', (
   expect(moveNode(p, 'out', { to: a, index: 0 })).toBe(p);
   expect(moveNode(p, a, { to: 'ghost', index: 0 })).toBe(p);
   expect(moveNode(p, a, { to: 'out', index: 3 })).toBe(p);
-  const m = insertOnEdge(p, { to: 'out', index: 0 }, 'mix');
+  const m = onWire(p, { to: 'out', index: 0 }, 'mix');
   expect(moveNode(m.project, m.id, { to: a, index: 0 })).toBe(m.project);
   expect(canMove(m.project, m.id)).toBe(false); expect(canMove(p, a)).toBe(true);
   const k = addNode(p, 'kick', 0, 0);
@@ -262,10 +255,34 @@ test('a project of 500 nodes takes no more, and still opens', () => {
   expect(Object.keys(p.nodes)).toHaveLength(500);
   expect(addNode(p, 'kick', 0, 0)).toEqual({ project: p, id: '' });
   expect(addNode(p, 'kick', 0, 0).project).toBe(p);
-  expect(insertOnEdge(p, { to: 'out', index: 0 }, 'crt')).toEqual({ project: p, id: '' });
-  expect(insertOnEdge(p, { to: 'out', index: 0 }, 'crt').project).toBe(p);
   expect(parseProject(serialise(p))).toEqual(p);
   const room = removeNode(p, 'n2');                                     // one fewer: room for one more
   expect(Object.keys(addNode(room, 'kick', 0, 0).project.nodes)).toHaveLength(500);
-  expect(Object.keys(insertOnEdge(room, { to: 'out', index: 0 }, 'crt').project.nodes)).toHaveLength(500);
+});
+
+test('a wire into a slider at its maximum moves it down: the second mark is the min', () => {
+  const a = onWire(createProject(), { to: 'out', index: 0 }, 'ascii'); const k = addNode(a.project, 'kick', 0, 0);
+  expect(connectParam(k.project, k.id, { node: a.id, param: 'green' }).nodes[a.id].params.green).toEqual({ start: 1, end: 0, from: k.id });
+  const c = onWire(k.project, { to: 'out', index: 0 }, 'colour');
+  expect(connectParam(c.project, k.id, { node: c.id, param: 'levels' }).nodes[c.id].params.levels).toEqual({ start: 32, end: 2, from: k.id });
+});
+test('setKeys refuses more than 256 keys', () => {
+  const k = addNode(createProject(), 'keys', 0, 0);
+  const keys = (n: number) => Array.from({ length: n }, (_, i) => ({ t: i / n, v: 0 }));
+  expect(setKeys(k.project, k.id, keys(256)).nodes[k.id].keys).toHaveLength(256);
+  expect(setKeys(k.project, k.id, keys(257))).toBe(k.project);
+});
+test('setPosition keeps a node within a million either way', () => {
+  const p = createProject();
+  expect(setPosition(p, 'out', 1e308, -1e308).nodes.out).toMatchObject({ x: 1e6, y: -1e6 });
+  expect(setPosition(setPosition(p, 'out', 1e6, 0), 'out', 2e6, 0).nodes.out.x).toBe(1e6);
+});
+test('the result needs the video only while the video reaches out, by picture wire or map wire', () => {
+  const p = createProject();
+  expect(needsVideo(p)).toBe(true);
+  const f = addNode(p, 'fill', 0, 0); const q = connectPicture(f.project, f.id, { to: 'out', index: 0 });
+  expect(needsVideo(q)).toBe(false);
+  const a = onWire(q, { to: 'out', index: 0 }, 'ascii');                       // fill -> ascii -> out
+  expect(needsVideo(a.project)).toBe(false);
+  expect(needsVideo(connectParam(a.project, 'source', { node: a.id, param: 'colour' }))).toBe(true);   // the video as a map
 });

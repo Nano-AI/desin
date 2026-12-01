@@ -10,13 +10,20 @@ if (import.meta.env.DEV) Object.assign(window, { __desin: { store, clock, media,
 
 const KEY = 'desin.project';
 try { actions.restore(localStorage.getItem(KEY)); } catch { /* storage blocked */ }
-let saved = store.get().project, timer: number | undefined;
+let saved = store.get().project, pending = false, timer: number | undefined;
+const write = () => {
+  if (!pending) return;
+  pending = false;
+  try { localStorage.setItem(KEY, serialise(saved)); } catch { /* full or blocked */ }
+};
 store.subscribe(() => {
   const { project } = store.get();
   if (project === saved) return;   // selection and playback do not count
-  saved = project;
+  saved = project; pending = true;
   clearTimeout(timer);
-  timer = window.setTimeout(() => { try { localStorage.setItem(KEY, serialise(project)); } catch { /* full or blocked */ } }, 500);
+  timer = window.setTimeout(write, 500);
 });
+// a page closed, or put away, inside the half second still keeps its last change
+addEventListener('pagehide', () => { clearTimeout(timer); write(); });
 
 createRoot(document.getElementById('root')!).render(<App />);

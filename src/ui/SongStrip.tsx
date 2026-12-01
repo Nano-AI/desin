@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import { beatTicks } from '../model/time';
-import { setBpm, setFirstBeat, setSongOffset } from './actions';
+import { missingSong, setBpm, setFirstBeat, setSongOffset } from './actions';
 import { Icon } from './icons';
 import { media, timing } from './media';
 import { store, useApp } from './store';
@@ -12,6 +12,8 @@ export function SongStrip() {
   useApp((s) => s.mediaVersion);   // re-read media when the song changes
   const { duration, bpm, firstBeat, songOffset } = useApp((s) => s.project);
   const drag = useRef<{ x: number; offset: number } | null>(null);
+  const missing = useApp(missingSong);
+  if (missing) return <span className="missing">drop {missing} again</span>;
   if (!media.songFile) return null;
   const spb = 60 / bpm;
   const ticks = beatTicks(duration, timing());

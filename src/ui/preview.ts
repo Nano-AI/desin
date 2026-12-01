@@ -47,7 +47,9 @@ export function resultPng(): Promise<Blob | null> {
 }
 
 export function startPreview(canvas: HTMLCanvasElement): () => void {
-  const engine = new Engine(canvas);
+  let engine: Engine;
+  // no WebGL2: the page stays, and says why the result is empty
+  try { engine = new Engine(canvas); } catch { store.set({ message: 'desin needs a newer browser' }); return () => {}; }
   snapshot = () => { engine.present('out'); return new Promise((resolve) => canvas.toBlob(resolve, 'image/png')); };
   let raf = 0, last = 0, frame = 0, w = 0, h = 0;
   let lastT = 0, lastOffset = 0, wasPlaying = false, blocked = false;
@@ -116,7 +118,7 @@ export function startPreview(canvas: HTMLCanvasElement): () => void {
     const el = v ?? media.image;
     const ready = el && (!v || v.readyState >= 2);
     const tm = timing();
-    engine.renderGraph(shown, clock.t, tm, ready ? el : null, media.sourceWidth, media.sourceHeight, extra);
+    engine.renderGraph(shown, clock.t, tm, ready ? el : null, media.sourceWidth, media.sourceHeight, extra, !v);
     // fit inside the thumbnail; the cleared bars show the black behind it
     const copy = (node: NodeId, c: HTMLCanvasElement) => {
       const g = c.getContext('2d');

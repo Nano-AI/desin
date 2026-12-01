@@ -1,9 +1,12 @@
 import { MAX_CODE } from './expr';
-import { REGISTRY } from './registry';
-import type { Edge, GraphNode, Key, NodeId, NodeType, Param, PictureType, Port, Project } from './types';
+import { REGISTRY, type ParamDef } from './registry';
+import type { Edge, GraphNode, Key, NodeId, NodeType, Param, Port, Project } from './types';
 
 // the most nodes a project holds; evaluation and the file's loop check recurse once per node, so this bounds their depth
 export const MAX_NODES = 500;
+export const MAX_KEYS = 256;
+// how far from the middle a card may stand
+export const MAX_XY = 1e6;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const full = (p: Project) => Object.keys(p.nodes).length >= MAX_NODES;
@@ -53,23 +56,11 @@ export function createProject(): Project {
   };
 }
 
-// a full project is refused as { project: p, id: '' }, as insertOnEdge refuses an invalid edge
+// a full project is refused as { project: p, id: '' }
 export function addNode(p: Project, type: NodeType, x: number, y: number): { project: Project; id: NodeId } {
   if (full(p)) return { project: p, id: '' };
   const id = nextId(p);
   return { id, project: withNode(p, makeNode(id, type, Array(REGISTRY[type].inputs).fill(null), x, y)) };
-}
-
-// The new node takes over the edge; for mix and switch both inputs start as the node that fed it.
-export function insertOnEdge(p: Project, edge: Edge, type: PictureType): { project: Project; id: NodeId } {
-  const target = p.nodes[edge.to];
-  const prev = target?.inputs[edge.index];
-  if (prev === undefined || full(p)) return { project: p, id: '' };
-  const id = nextId(p);
-  // an empty input has no far end; stand one in a column to the left
-  const from = (prev !== null && p.nodes[prev]) || { x: target.x - 260, y: target.y };
-  const node = makeNode(id, type, Array(REGISTRY[type].inputs).fill(prev), (from.x + target.x) / 2, (from.y + target.y) / 2);
-  return { id, project: withNode(withNode(p, node), { ...target, inputs: put(target.inputs, edge.index, id) }) };
 }
 
 export function connectPicture(p: Project, from: NodeId, edge: Edge): Project {
@@ -81,6 +72,9 @@ export function connectPicture(p: Project, from: NodeId, edge: Edge): Project {
   return withNode(p, { ...target, inputs: put(target.inputs, edge.index, from) });
 }
 
+// a wired slider's second mark: the max, or the min for a slider already at its max, so the wire always moves it
+export const secondMark = (d: ParamDef, start: number) => (start === d.max ? d.min : d.max);
+
 // A number may drive any slider; a picture (not out) may drive any slider or map of a picture node.
 export function connectParam(p: Project, from: NodeId, port: Port): Project {
   const source = p.nodes[from];
@@ -91,7 +85,7 @@ export function connectParam(p: Project, from: NodeId, port: Port): Project {
   if (!ok || reaches(p, from, port.node)) return p;
   const cur = target.params[port.param];
   // an effect slider gets its second mark, so the wire has somewhere to push it
-  const end = isPicture(target) && !d.map && cur.end === null ? d.max : cur.end;
+  const end = isPicture(target) && !d.map && cur.end === null ? secondMark(d, cur.start) : cur.end;
   if (cur.from === from && cur.end === end) return p;
   return withNode(p, { ...target, params: { ...target.params, [port.param]: { ...cur, end, from } } });
 }
@@ -164,8 +158,9 @@ export function setParam(p: Project, node: NodeId, name: string, patch: Partial<
 
 export function setPosition(p: Project, node: NodeId, x: number, y: number): Project {
   const n = p.nodes[node];
-  if (!n || !Number.isFinite(x) || !Number.isFinite(y) || (n.x === x && n.y === y)) return p;
-  return withNode(p, { ...n, x, y });
+  if (!n || !Number.isFinite(x) || !Number.isFinite(y)) return p;
+  const at = { x: clamp(x, -MAX_XY, MAX_XY), y: clamp(y, -MAX_XY, MAX_XY) };
+  return n.x === at.x && n.y === at.y ? p : withNode(p, { ...n, ...at });
 }
 
 export function setCode(p: Project, node: NodeId, code: string): Project {
@@ -177,7 +172,7 @@ export function setCode(p: Project, node: NodeId, code: string): Project {
 
 export function setKeys(p: Project, node: NodeId, keys: Key[]): Project {
   const n = p.nodes[node];
-  if (n?.type !== 'keys') return p;
+  if (n?.type !== 'keys' || keys.length > MAX_KEYS) return p;
   const next = cleanKeys(keys);
   if (JSON.stringify(next) === JSON.stringify(n.keys)) return p;
   return withNode(p, { ...n, keys: next });
@@ -208,6 +203,9 @@ function visitPictures(p: Project, roots: NodeId[]): NodeId[] {
 export function pictureOrder(p: Project): NodeId[] {
   return visitPictures(p, ['out']);
 }
+
+// the result shows the video: it reaches out by picture wire or map wire
+export const needsVideo = (p: Project): boolean => pictureOrder(p).includes('source');
 
 export function allPictures(p: Project): NodeId[] {
   return visitPictures(p, ['out', ...Object.keys(p.nodes)]);

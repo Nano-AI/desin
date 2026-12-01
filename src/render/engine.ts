@@ -35,6 +35,7 @@ export class Engine {
   private targets = new Map<NodeId, WebGLRenderTarget>();
   // re-allocated on every upload, so a frame of a new size just works
   private frameTex = new VideoFrameTexture();
+  private still: TexImageSource | null = null;   // the still picture frameTex holds, uploaded once
   private atlas = glyphAtlas();
   // every sampler with nothing to show reads this, so an empty input or an unwired map is black
   private black = new DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1);
@@ -70,7 +71,9 @@ export class Engine {
     for (const rt of this.targets.values()) rt.setSize(width, height);
   }
 
-  renderGraph(project: Project, t: number, timing: Timing, frame: TexImageSource | null, frameWidth: number, frameHeight: number, extra: NodeId[] = []): void {
+  // still: the frame is a picture that does not change while it is the same object, so it is uploaded only when it is new
+  renderGraph(project: Project, t: number, timing: Timing, frame: TexImageSource | null, frameWidth: number, frameHeight: number,
+    extra: NodeId[] = [], still = false): void {
     this.time.value = t;
     this.beat.value = beatPosition(t, timing);
     this.scale.value = this.res.y / 720; // shader pixel sizes are measured on a picture 720 high
@@ -85,10 +88,12 @@ export class Engine {
       const target = this.target(id);
       if (node.type === 'source') {
         if (frame && frameWidth > 0 && frameHeight > 0) {
-          this.frameTex.setFrame(frame);
+          if (!still || frame !== this.still) this.frameTex.setFrame(frame);
           this.fit.uniforms.uSrc.value.set(frameWidth, frameHeight);
           this.draw(this.fit, this.frameTex, target);
-          this.frameTex.image = {}; // uploaded; drop the frame so the caller may close it
+          // a video frame is uploaded; drop it so the caller may close it. A still stays, to be drawn again without one.
+          this.still = still ? frame : null;
+          if (!still) this.frameTex.image = {};
         } else {
           this.renderer.setRenderTarget(target);
           this.renderer.clear();

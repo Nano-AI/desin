@@ -3,14 +3,14 @@ import type * as Exporter from '../export/exportMp4';
 import { compile } from '../model/expr';
 import { parseProject, serialise } from '../model/file';
 import {
-  addNode, connectParam, connectPicture, disconnect, insertOnEdge, MAX_NODES, moveNode, removeNode, setCode, setKeys, setParam, setPosition,
+  addNode, connectParam, connectPicture, createProject, disconnect, MAX_NODES, moveNode, removeNode, setCode, setKeys, setParam, setPosition,
 } from '../model/graph';
 import { makeRoom, tidy } from '../model/layout';
 import { EFFECTS, MAKERS, NUMBERS, REGISTRY, type ParamDef } from '../model/registry';
-import type { Edge, GraphNode, Key, NodeId, NodeType, PictureType, Port, Project } from '../model/types';
+import type { Edge, GraphNode, Key, NodeId, NodeType, Port, Project } from '../model/types';
 import { media, noSong, timing, type SongFrom } from './media';
 import { resultPng } from './preview';
-import { clock, store, type AppState } from './store';
+import { clock, forget, history, store, type AppState } from './store';
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const finite = (v: number, fallback: number) => (Number.isFinite(v) ? v : fallback);
@@ -20,24 +20,46 @@ export function play(): void { store.set({ playing: true, message: null }); }
 export function pause(): void { store.set({ playing: false, message: null }); }
 
 // A graph function that refuses, or changes nothing, returns the same project: then the store is left untouched.
-function commit(project: Project, patch: Partial<AppState> = {}): boolean {
-  if (project === store.get().project) return false;
+// Every change is recorded for undo, at most 100 steps back. `key` names what an edit changes: the same key again within
+// a second of the last (one slider drag, one burst of typing) is folded into that step; '' is never folded.
+function commit(project: Project, patch: Partial<AppState> = {}, key = ''): boolean {
+  const before = now();
+  if (project === before) return false;
+  const t = Date.now();
+  if (!key || key !== history.key || t - history.at > 1000) history.undo = [...history.undo, before].slice(-100);
+  Object.assign(history, { redo: [], key, at: t });
   store.set({ ...patch, project, message: null });
   return true;
 }
 const now = () => store.get().project;
+
+// One step back or forward: the graph, length and timing of then, with the media loaded now.
+function step(back: boolean): void {
+  const from = back ? history.undo : history.redo;
+  if (!from.length || store.get().exporting) return;
+  const cur = now(), project = { ...from[from.length - 1], media: cur.media };
+  history.undo = back ? history.undo.slice(0, -1) : [...history.undo, cur];
+  history.redo = back ? [...history.redo, cur] : history.redo.slice(0, -1);
+  history.key = '';
+  lastUses.clear();   // its node ids may name other nodes now
+  clock.t = Math.min(clock.t, project.duration);
+  const { selected } = store.get();
+  store.set({ project, selected: selected && project.nodes[selected] ? selected : null, message: null });
+}
+export const undo = () => step(true);
+export const redo = () => step(false);
+
+// Loaded media cannot be un-loaded, and the project's timing must match it: loading clears the history.
+function loaded(project: Project, patch: Partial<AppState> = {}): void {
+  forget();
+  store.set({ ...patch, project, mediaVersion: store.get().mediaVersion + 1, message: null });
+}
 
 // '' when the model refuses (the project is full)
 export function add(type: NodeType, x: number, y: number): NodeId {
   const { project, id } = addNode(now(), type, x, y);
   return commit(project, { selected: id }) ? id : '';
 }
-export function insert(edge: Edge, type: PictureType): void {
-  const { project, id } = insertOnEdge(now(), edge, type);
-  commit(project, { selected: id });
-}
-export function wirePicture(from: NodeId, edge: Edge): void { commit(connectPicture(now(), from, edge)); }
-export function wireParam(from: NodeId, port: Port): void { commit(connectParam(now(), from, port)); }
 
 // One copy of the wiring rules: the graph functions decide, for a wire into a picture input or into a param.
 const connect = (p: Project, from: NodeId, at: Edge | Port) => ('to' in at ? connectPicture(p, from, at) : connectParam(p, from, at));
@@ -104,34 +126,42 @@ export function dropOnWire(node: NodeId, edge: Edge): void {
   const moved = moveNode(now(), node, edge);
   commit(moved === now() ? moved : makeRoom(moved, node, edge.to));
 }
-export function place(node: NodeId, x: number, y: number): void { commit(setPosition(now(), node, x, y)); }
-export function setCodeText(node: NodeId, code: string): void { commit(setCode(now(), node, code)); }
-export function setKeyList(node: NodeId, keys: Key[]): void { commit(setKeys(now(), node, keys)); }
+export function place(node: NodeId, x: number, y: number): void { commit(setPosition(now(), node, x, y), {}, `place:${node}`); }
+export function setCodeText(node: NodeId, code: string): void { commit(setCode(now(), node, code), {}, `code:${node}`); }
+// false when the model refuses (too many keys)
+export function setKeyList(node: NodeId, keys: Key[]): boolean { return commit(setKeys(now(), node, keys), {}, `keys:${node}`); }
 export function tidyUp(): void { commit(tidy(now())); }
 export function select(node: NodeId | null): void { store.set({ selected: node, message: null }); }
 export function setSlider(node: NodeId, name: string, patch: { start?: number; end?: number }): void {
-  commit(setParam(now(), node, name, patch));
+  commit(setParam(now(), node, name, patch), {}, `slider:${node}:${name}`);
 }
 export function toggleRamp(node: NodeId, name: string): void {
   const { start, end } = now().nodes[node].params[name];
   commit(setParam(now(), node, name, { end: end === null ? start : null }));
 }
 
-// tempo, first beat and song offset, each kept inside its range and never NaN
-function retime(bpm: number, firstBeat: number, songOffset: number, patch: Partial<AppState> = {}): void {
-  const p = store.get().project;
+// p with tempo, first beat and song offset, each kept inside its range and never NaN; p itself when nothing changes
+function retime(p: Project, bpm: number, firstBeat: number, songOffset: number): Project {
   const b = clamp(finite(bpm, p.bpm), 40, 240);
-  store.set({ ...patch, message: null, project: { ...p, bpm: b,
-    firstBeat: clamp(finite(firstBeat, p.firstBeat), 0, 60 / b),
-    songOffset: clamp(finite(songOffset, p.songOffset), 0, Math.max(0, media.songDuration - 0.1)) } });
+  const f = clamp(finite(firstBeat, p.firstBeat), 0, 60 / b);
+  const s = clamp(finite(songOffset, p.songOffset), 0, Math.max(0, media.songDuration - 0.1));
+  return b === p.bpm && f === p.firstBeat && s === p.songOffset ? p : { ...p, bpm: b, firstBeat: f, songOffset: s };
 }
-export function applyAnalysis(a: Analysis, songDuration: number): void {
+// The same song dropped again (media is not saved in the project) keeps the tempo and first beat, which the user may
+// have corrected; another song brings its own.
+export function applyAnalysis(a: Analysis, songDuration: number, name: string): void {
   media.hits = a.hits; media.songDuration = songDuration;
-  retime(a.bpm, a.firstBeat, store.get().project.songOffset, { mediaVersion: store.get().mediaVersion + 1 });
+  const p = now(), same = p.media.song === name;
+  loaded({ ...retime(p, same ? p.bpm : a.bpm, same ? p.firstBeat : a.firstBeat, p.songOffset), media: { ...p.media, song: name } });
 }
-export function setBpm(bpm: number): void { const p = store.get().project; retime(bpm, p.firstBeat, p.songOffset); }
-export function setFirstBeat(seconds: number): void { const p = store.get().project; retime(p.bpm, seconds, p.songOffset); }
-export function setSongOffset(seconds: number): void { const p = store.get().project; retime(p.bpm, p.firstBeat, seconds); }
+export function setBpm(bpm: number): void { const p = now(); commit(retime(p, bpm, p.firstBeat, p.songOffset), {}, 'bpm'); }
+export function setFirstBeat(seconds: number): void { const p = now(); commit(retime(p, p.bpm, seconds, p.songOffset), {}, 'firstBeat'); }
+export function setSongOffset(seconds: number): void { const p = now(); commit(retime(p, p.bpm, p.firstBeat, seconds), {}, 'songOffset'); }
+// the song the project names that is neither loaded nor coming back with its video: the song strip asks for it
+export function missingSong(): string | null {
+  const { song, source } = now().media;
+  return song !== null && !media.songFile && song !== source ? song : null;
+}
 
 export function seek(t: number): void {
   clock.t = clamp(Number.isFinite(t) ? t : 0, 0, store.get().project.duration);
@@ -140,8 +170,9 @@ export function seek(t: number): void {
 export function setDuration(seconds: number): void {
   if (!Number.isFinite(seconds)) return;
   const duration = clamp(seconds, 0.1, 600);
+  if (duration === now().duration) return;
   clock.t = Math.min(clock.t, duration);
-  store.set({ project: { ...store.get().project, duration }, message: null });
+  commit({ ...now(), duration }, {}, 'duration');
 }
 
 function load<T extends HTMLVideoElement | HTMLImageElement>(el: T, url: string, ready: string): Promise<T> {
@@ -154,39 +185,46 @@ function load<T extends HTMLVideoElement | HTMLImageElement>(el: T, url: string,
 
 // a picture track (or image) with size, and for video a finite length
 export const usable = (w: number, h: number, duration = 1) => w > 0 && h > 0 && duration > 0 && Number.isFinite(duration);
+// a picture's size once drawn: no larger than 1920 x 1080, keeping its shape
+export function stillSize(w: number, h: number): [number, number] {
+  const k = Math.min(1, 1920 / w, 1080 / h);
+  return [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
+}
 
 export async function loadSource(file: File): Promise<void> {
   const isVideo = file.type.startsWith('video/');
   if (!isVideo && !file.type.startsWith('image/')) return say("that's not a video or picture");
   const url = URL.createObjectURL(file);
   try {
-    let video: HTMLVideoElement | null = null, image: HTMLImageElement | null = null;
+    let video: HTMLVideoElement | null = null, image: HTMLCanvasElement | null = null;
     if (isVideo) {
       const v = document.createElement('video');
       v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto';
       video = await load(v, url, 'loadeddata');
       if (!usable(v.videoWidth, v.videoHeight, v.duration)) throw new Error('empty');
     } else {
-      image = await load(document.createElement('img'), url, 'load');
-      if (!usable(image.naturalWidth, image.naturalHeight)) throw new Error('empty');
+      const img = await load(document.createElement('img'), url, 'load');
+      if (!usable(img.naturalWidth, img.naturalHeight)) throw new Error('empty');
+      // drawn once at load: the engine uploads this canvas once, and the exporter draws every frame from it
+      image = document.createElement('canvas');
+      [image.width, image.height] = stillSize(img.naturalWidth, img.naturalHeight);
+      image.getContext('2d')!.drawImage(img, 0, 0, image.width, image.height);
+      URL.revokeObjectURL(url);
     }
-    const old = media.video?.src || media.image?.src;
+    const old = media.video?.src;
     if (old) URL.revokeObjectURL(old);
     const o = media.video;
     if (o) { o.pause(); o.removeAttribute('src'); o.load(); }
     Object.assign(media, {
       sourceFile: file, video, image,
-      sourceWidth: video?.videoWidth ?? image!.naturalWidth,
-      sourceHeight: video?.videoHeight ?? image!.naturalHeight,
+      sourceWidth: video?.videoWidth ?? image!.width,
+      sourceHeight: video?.videoHeight ?? image!.height,
       sourceDuration: video?.duration ?? 0,
     });
-    const { project } = store.get();
+    const project = now();
     const bare = Object.keys(project.nodes).every((id) => id === 'source' || id === 'out');
-    store.set({
-      project: { ...project, media: { ...project.media, source: file.name }, ...(bare ? { duration: clamp(video?.duration ?? 10, 0.1, 600) } : {}) },
-      mediaVersion: store.get().mediaVersion + 1, message: null,
-      ...(video ? { playing: true } : {}),
-    });
+    loaded({ ...project, media: { ...project.media, source: file.name }, ...(bare ? { duration: clamp(video?.duration ?? 10, 0.1, 600) } : {}) },
+      video ? { playing: true } : {});
     clock.t = video ? 0 : Math.min(clock.t, store.get().project.duration);
     // Unless the user chose a song, the new video's own sound becomes the song; a picture without sound takes the last
     // video's away.
@@ -199,7 +237,7 @@ export async function loadSource(file: File): Promise<void> {
     }
   } catch {
     URL.revokeObjectURL(url);
-    say("this browser can't play that video");
+    say(isVideo ? "this browser can't play that video" : "can't open that picture");
   }
 }
 
@@ -226,16 +264,14 @@ async function takeSong(file: File, buffer: AudioBuffer, from: SongFrom): Promis
   try { analysis = analyse(mono, buffer.sampleRate); } catch { return say("this browser can't play that song"); }
   if (media.audio) { media.audio.pause(); URL.revokeObjectURL(media.audio.src); }
   Object.assign(media, { songFile: file, songBuffer: buffer, audio: new Audio(URL.createObjectURL(file)), songFrom: from });
-  applyAnalysis(analysis, buffer.duration);
-  const { project } = store.get();
-  store.set({ project: { ...project, media: { ...project.media, song: file.name } } });
+  applyAnalysis(analysis, buffer.duration, file.name);
 }
 
 function dropSong(): void {
   if (media.audio) { media.audio.pause(); URL.revokeObjectURL(media.audio.src); }
   Object.assign(media, noSong());
-  const { project, mediaVersion } = store.get();
-  store.set({ project: { ...project, media: { ...project.media, song: null } }, mediaVersion: mediaVersion + 1 });
+  const p = now();
+  loaded({ ...p, media: { ...p.media, song: null } });
 }
 
 function download(blob: Blob, name: string): void {
@@ -288,20 +324,58 @@ export function saveProject(): void {
   download(new Blob([serialise(store.get().project)], { type: 'application/json' }), 'desin.json');
 }
 
-// a parsed project replaces the current one; anything unreadable throws before anything changes
-function adopt(text: string): void {
+// The project a file holds, to replace the current one; anything unreadable throws before anything changes. With a song
+// loaded its offset is kept inside the song; without one it waits, as the parser left it, for the song to come back.
+function adopt(text: string): Project {
   const project = parseProject(text);
   clock.t = 0;
   lastUses.clear();   // its node ids may name other nodes now
-  store.set({ project, selected: null, playing: false, message: null });
+  return media.songDuration > 0 ? retime(project, project.bpm, project.firstBeat, project.songOffset) : project;
 }
 
 export async function openProject(file: File): Promise<void> {
-  try { adopt(await file.text()); } catch { say("that file isn't a desin project"); }
+  try { commit(adopt(await file.text()), { selected: null, playing: false }); } catch { say("that file isn't a desin project"); }
 }
 
-// the autosaved text at startup; a missing or unreadable one is dropped silently
+// the autosaved text at startup, where the history begins; a missing or unreadable one is dropped silently
 export function restore(text: string | null): void {
   if (text === null) return;
-  try { adopt(text); } catch { /* discarded */ }
+  try {
+    const project = adopt(text);
+    forget();
+    store.set({ project, selected: null, playing: false, message: null });
+  } catch { /* discarded */ }
+}
+
+// Starts over at time 0. The files loaded stay attached: their names, the video's length and the song's tempo.
+export function newProject(): void {
+  const p = now(), source = media.sourceFile !== null, song = media.songFile !== null;
+  clock.t = 0;
+  lastUses.clear();
+  commit({
+    ...createProject(),
+    ...(source ? { duration: p.duration } : {}),
+    ...(song ? { bpm: p.bpm, firstBeat: p.firstBeat } : {}),
+    media: { source: source ? p.media.source : null, song: song ? p.media.song : null },
+  }, { selected: null }, 'new');
+}
+
+// Of several files dropped: the first project file, the first video or picture, the first song. With no video or
+// picture, the first other file is passed on as the source, to be told it is not one.
+export function sortDrop(files: File[]): { project?: File; source?: File; song?: File } {
+  const isProject = (f: File) => f.name.endsWith('.json') || f.type === 'application/json';
+  const isSong = (f: File) => f.type.startsWith('audio/');
+  return {
+    project: files.find(isProject),
+    source: files.find((f) => /^(video|image)\//.test(f.type)) ?? files.find((f) => !isProject(f) && !isSong(f)),
+    song: files.find(isSong),
+  };
+}
+// the project is opened before the media, so the media is attached to it
+export async function openDropped(files: File[]): Promise<void> {
+  if (store.get().exporting) return;
+  const { project, source, song } = sortDrop(files);
+  if (project) await openProject(project);
+  if (source) loadSource(source);
+  if (song) loadSong(song);
 }

@@ -1,38 +1,41 @@
 import { expect, test } from 'vitest';
-import { addNode, connectParam, createProject, insertOnEdge, setCode, setParam } from './graph';
-import { beatPosition, driveOf, drivesOf, evalNode, evalParam, keysAt, numberValue } from './params';
+import { addNode, connectParam, createProject, setCode, setParam } from './graph';
+import { beatPosition, drivesOf, keysAt, numberValue } from './params';
+import { onWire } from './fixtures';
 import { NUMBERS } from './registry';
 import type { NodeId, NumberType, Project, Timing } from './types';
 
 const T: Timing = { bpm: 120, firstBeat: 0, songOffset: 0, hits: { kick: [1], snare: [], hat: [] } };
-const g = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'glitch');   // duration 10
+const g = onWire(createProject(), { to: 'out', index: 0 }, 'glitch');   // duration 10
 
 // adds a number node of `type` and wires it into node.param
 function wire(p: Project, type: NumberType, node: NodeId, param: string): { project: Project; id: NodeId } {
   const n = addNode(p, type, 0, 0);
   return { project: connectParam(n.project, n.id, { node, param }), id: n.id };
 }
+// a slider's value as the engine gets it
+const valueOf = (p: Project, node: NodeId, name: string, t: number, timing: Timing) => drivesOf(p, node, t, timing)[name].value;
 
 test('a start/end slider moves in a straight line and holds at the end', () => {
   const p = setParam(g.project, g.id, 'amount', { start: 0, end: 1 });
-  expect(evalParam(p, g.id, 'amount', 5, T)).toBeCloseTo(0.5);
-  expect(evalParam(p, g.id, 'amount', 20, T)).toBe(1);
+  expect(valueOf(p, g.id, 'amount', 5, T)).toBeCloseTo(0.5);
+  expect(valueOf(p, g.id, 'amount', 20, T)).toBe(1);
 });
 test('a wired number moves an effect slider between its two marks', () => {
   const k = wire(g.project, 'kick', g.id, 'amount');
   const p = setParam(k.project, g.id, 'amount', { start: 0.2, end: 0.8 });
-  expect(evalParam(p, g.id, 'amount', 0.9, T)).toBeCloseTo(0.2);
-  expect(evalParam(p, g.id, 'amount', 1, T)).toBeCloseTo(0.8);
-  expect(evalParam(p, g.id, 'amount', 1.25, T)).toBeCloseTo(0.2 + 0.6 * Math.exp(-1));
+  expect(valueOf(p, g.id, 'amount', 0.9, T)).toBeCloseTo(0.2);
+  expect(valueOf(p, g.id, 'amount', 1, T)).toBeCloseTo(0.8);
+  expect(valueOf(p, g.id, 'amount', 1.25, T)).toBeCloseTo(0.2 + 0.6 * Math.exp(-1));
 });
 test('with nothing wired, two marks still mean start and end of the clip', () => {
   const p = setParam(g.project, g.id, 'amount', { start: 0, end: 1 });
   expect(p.nodes[g.id].params.amount.from).toBeNull();
-  expect(evalParam(p, g.id, 'amount', 5, T)).toBeCloseTo(0.5);
+  expect(valueOf(p, g.id, 'amount', 5, T)).toBeCloseTo(0.5);
 });
 test('the result stays in the slider range', () => {
   const w = wire(g.project, 'time', g.id, 'amount');                     // amount 0.5 -> 1, pushed by t = 5
-  expect(evalParam(w.project, g.id, 'amount', 5, T)).toBe(1);
+  expect(valueOf(w.project, g.id, 'amount', 5, T)).toBe(1);
   const add = addNode(createProject(), 'add', 0, 0);
   const tm = wire(add.project, 'time', add.id, 'a');
   expect(numberValue(tm.project, add.id, 5000, T)).toBe(1000);
@@ -42,7 +45,7 @@ test('on a number node a wire is used as it is', () => {
   const tm = wire(add.project, 'time', add.id, 'a');
   const p = setParam(tm.project, add.id, 'b', { start: 2 });
   expect(numberValue(p, add.id, 3, T)).toBeCloseTo(5);
-  expect(evalParam(p, add.id, 'a', 3, T)).toBeCloseTo(3);
+  expect(valueOf(p, add.id, 'a', 3, T)).toBeCloseTo(3);
 });
 test('"every second beat, between 4 and 8 seconds" is buildable', () => {
   const m = addNode(createProject(), 'multiply', 0, 0);
@@ -132,16 +135,16 @@ test('time, progress, beat number and the small logic nodes', () => {
   expect(at('greater', 0, { a: 1 })).toBe(1); expect(at('greater', 0, { a: 0.5 })).toBe(0);
   expect(at('pick', 0, { when: 0.5 })).toBe(1); expect(at('pick', 0, { when: 0.4 })).toBe(0);
 });
-test('evalNode gives exactly the registry params', () => {
-  const s = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'switch');
-  expect(evalNode(s.project, s.id, 0, T)).toEqual({ pick: 0 });
+test('drivesOf gives exactly the registry params', () => {
+  const s = onWire(createProject(), { to: 'out', index: 0 }, 'switch');
+  expect(drivesOf(s.project, s.id, 0, T)).toEqual({ pick: { value: 0, span: 0, map: null } });
   const c = addNode(createProject(), 'code', 0, 0);
-  expect(Object.keys(evalNode(c.project, c.id, 0, T))).toEqual(['a', 'b', 'c', 'd']);
+  expect(Object.keys(drivesOf(c.project, c.id, 0, T))).toEqual(['a', 'b', 'c', 'd']);
 });
 // source -> ascii -> out; p3 leaves ascii as it comes, p has size 8..40 driven by noise and colour by gradient,
 // p2 has size 8..40 driven by a kick
 function maps() {
-  const a = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'ascii'); const p3 = a.project;
+  const a = onWire(createProject(), { to: 'out', index: 0 }, 'ascii'); const p3 = a.project;
   const n = addNode(p3, 'noise', 0, 0); const gr = addNode(n.project, 'gradient', 0, 0);
   const wired = connectParam(connectParam(gr.project, n.id, { node: a.id, param: 'size' }), gr.id, { node: a.id, param: 'colour' });
   const p = setParam(wired, a.id, 'size', { start: 8, end: 40 });
@@ -149,38 +152,32 @@ function maps() {
   const p2 = setParam(k.project, a.id, 'size', { start: 8, end: 40 });
   return { p, p2, p3, a: a.id, n: n.id, g: gr.id };
 }
-test('driveOf tells the engine how a slider is driven', () => {
+test('drivesOf tells the engine how a slider is driven', () => {
   const { p, p2, p3, a, n, g } = maps();
-  expect(driveOf(p, a, 'size', 3, T)).toEqual({ value: 8, span: 32, map: n });
-  expect(driveOf(p2, a, 'size', 1, T)).toEqual({ value: 40, span: 0, map: null });
-  expect(driveOf(p3, a, 'size', 3, T)).toEqual({ value: 12, span: 0, map: null });
-  expect(driveOf(p, a, 'colour', 0, T).map).toBe(g); expect(driveOf(p3, a, 'colour', 0, T)).toEqual({ value: 0, span: 0, map: null });
+  expect(drivesOf(p, a, 3, T).size).toEqual({ value: 8, span: 32, map: n });
+  expect(drivesOf(p2, a, 1, T).size).toEqual({ value: 40, span: 0, map: null });
+  expect(drivesOf(p3, a, 3, T).size).toEqual({ value: 12, span: 0, map: null });
+  expect(drivesOf(p, a, 0, T).colour.map).toBe(g); expect(drivesOf(p3, a, 0, T).colour).toEqual({ value: 0, span: 0, map: null });
   expect(Object.keys(drivesOf(p3, a, 0, T)).sort()).toEqual(['colour', 'green', 'size']);
 });
-test('a map input drives with nothing but its picture, and drivesOf agrees with driveOf', () => {
+test('a map input drives with nothing but its picture', () => {
   const { p, a, g } = maps();
-  expect(driveOf(p, a, 'colour', 2, T)).toEqual({ value: 0, span: 0, map: g });
-  expect(drivesOf(p, a, 2, T)).toEqual({ size: driveOf(p, a, 'size', 2, T), green: driveOf(p, a, 'green', 2, T), colour: driveOf(p, a, 'colour', 2, T) });
+  expect(drivesOf(p, a, 2, T).colour).toEqual({ value: 0, span: 0, map: g });
 });
 test('a picture-wired slider spans from its first mark to its second, the second defaulting to the max', () => {
   const { p, a, n } = maps();
   const back = setParam(p, a, 'size', { start: 40, end: 8 });
-  expect(driveOf(back, a, 'size', 0, T)).toEqual({ value: 40, span: -32, map: n });
+  expect(drivesOf(back, a, 0, T).size).toEqual({ value: 40, span: -32, map: n });
   const open = structuredClone(p);
   open.nodes[a].params.size.end = null;
-  expect(driveOf(open, a, 'size', 0, T)).toEqual({ value: 8, span: 40, map: n });
-});
-test('a number reading a picture-wired slider gets its first mark', () => {
-  const { p, a } = maps();
-  expect(evalParam(p, a, 'size', 3, T)).toBe(8);
-  expect(evalNode(p, a, 3, T)).toEqual({ size: 8, green: 1, colour: 0 });
+  expect(drivesOf(open, a, 0, T).size).toEqual({ value: 8, span: 40, map: n });
 });
 test('RF2/RF3: bad tempo or zero length never produce NaN', () => {
   const bad = { ...T, bpm: NaN };
   expect(beatPosition(3, bad)).toBe(0);
   expect(beatPosition(3, { ...T, bpm: 0 })).toBe(0);
   const p = { ...setParam(g.project, g.id, 'amount', { start: 0.3, end: 1 }), duration: 0 };
-  expect(evalParam(p, g.id, 'amount', 5, bad)).toBeCloseTo(0.3);
+  expect(valueOf(p, g.id, 'amount', 5, bad)).toBeCloseTo(0.3);
   for (const type of NUMBERS) {
     const n = addNode({ ...createProject(), duration: 0 }, type, 0, 0);
     for (const timing of [bad, { ...T, bpm: 0 }, T]) expect(Number.isFinite(numberValue(n.project, n.id, 3, timing)), type).toBe(true);

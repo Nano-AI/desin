@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
-import { addNode, connectParam, connectPicture, createProject, disconnect, insertOnEdge, moveNode, setPosition } from './graph';
+import { addNode, connectParam, connectPicture, createProject, disconnect, moveNode, setPosition } from './graph';
 import { cardHeight, freeSpot, makeRoom, tidy } from './layout';
+import { onWire } from './fixtures';
 import type { Project } from './types';
 
 const xy = (p: Project, id: string) => [p.nodes[id].x, p.nodes[id].y];
@@ -8,27 +9,27 @@ const xy = (p: Project, id: string) => [p.nodes[id].x, p.nodes[id].y];
 const rowOf = (p: Project, id: string) => [...new Set(Object.values(p.nodes).map((n) => n.y))].sort((a, b) => a - b).indexOf(p.nodes[id].y);
 
 test('a chain is one row, 240 apart', () => {
-  const a = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'glitch');
-  const b = insertOnEdge(a.project, { to: 'out', index: 0 }, 'crt');
+  const a = onWire(createProject(), { to: 'out', index: 0 }, 'glitch');
+  const b = onWire(a.project, { to: 'out', index: 0 }, 'crt');
   const p = tidy(b.project);
   expect(['source', a.id, b.id, 'out'].map((id) => xy(p, id))).toEqual([[0, 0], [240, 0], [480, 0], [720, 0]]);
 });
 test('a filled branch sits on row 1', () => {
-  const m = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'mix');
-  const g = insertOnEdge(m.project, { to: m.id, index: 1 }, 'glitch');
+  const m = onWire(createProject(), { to: 'out', index: 0 }, 'mix');
+  const g = onWire(m.project, { to: m.id, index: 1 }, 'glitch');
   const p = tidy(g.project);
   expect(xy(p, g.id)).toEqual([240, 156 + 54]);   // under row 0, whose tallest card is the mix (two param rows)
   expect(xy(p, m.id)).toEqual([480, 0]);
 });
 test('nested branches stack downward', () => {
   // mix1 [a, mix2], mix2 [b, c]; a, b, c each sit directly on source
-  let p = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'mix');
+  let p = onWire(createProject(), { to: 'out', index: 0 }, 'mix');
   const mix1 = p.id;
-  p = insertOnEdge(p.project, { to: mix1, index: 1 }, 'mix');
+  p = onWire(p.project, { to: mix1, index: 1 }, 'mix');
   const mix2 = p.id;
-  const a = insertOnEdge(p.project, { to: mix1, index: 0 }, 'glitch');
-  const b = insertOnEdge(a.project, { to: mix2, index: 0 }, 'crt');
-  const c = insertOnEdge(b.project, { to: mix2, index: 1 }, 'glow');
+  const a = onWire(p.project, { to: mix1, index: 0 }, 'glitch');
+  const b = onWire(a.project, { to: mix2, index: 0 }, 'crt');
+  const c = onWire(b.project, { to: mix2, index: 1 }, 'glow');
   const l = tidy(c.project);
   expect([a.id, mix1, mix2, b.id, c.id].map((id) => rowOf(l, id))).toEqual([0, 0, 1, 1, 2]);
   // mix1 [mix2, a]: swap the roles
@@ -41,8 +42,8 @@ test('nested branches stack downward', () => {
 // out <- mix [glitch(source), null]; an unconnected crt fed by source; an unconnected ascii with no input;
 // time -> add -> glitch.amount, kick -> ascii.size, add -> crt.amount, a lone random
 function busy() {
-  const m = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'mix');
-  const g = insertOnEdge(m.project, { to: m.id, index: 0 }, 'glitch');
+  const m = onWire(createProject(), { to: 'out', index: 0 }, 'mix');
+  const g = onWire(m.project, { to: m.id, index: 0 }, 'glitch');
   let p = disconnect(g.project, { to: m.id, index: 1 });
   const crt = addNode(p, 'crt', 900, 900); p = connectPicture(crt.project, 'source', { to: crt.id, index: 0 });
   const ascii = addNode(p, 'ascii', -50, 7); p = ascii.project;
@@ -119,7 +120,7 @@ test('cards no taller than video keep rows 170 apart', () => {
 
 // source 0 -> glitch 240 -> out 480 on one row, a kick further right below, and a crt dropped on the glitch -> out wire at x
 function dropped(x: number, y: number) {
-  const g = insertOnEdge(createProject(), { to: 'out', index: 0 }, 'glitch');
+  const g = onWire(createProject(), { to: 'out', index: 0 }, 'glitch');
   const k = addNode(setPosition(setPosition(g.project, g.id, 240, 0), 'out', 480, 0), 'kick', 600, 300);
   const c = addNode(k.project, 'crt', x, y);
   return { p: moveNode(c.project, c.id, { to: 'out', index: 0 }), g: g.id, k: k.id, c: c.id };

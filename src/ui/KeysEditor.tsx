@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { keysAt } from '../model/params';
 import type { GraphNode } from '../model/types';
 import { setKeyList } from './actions';
 import { clock, store } from './store';
@@ -28,12 +29,11 @@ export function KeysEditor({ node }: { node: GraphNode }) {
     return () => cancelAnimationFrame(raf);
   }, []);
 
-  // replaces key i (adds one when i is null) and keeps it selected through the sort
+  // replaces key i (adds one when i is null) and keeps it selected through the sort; a refused list changes nothing
   const put = (i: number | null, t: number, v: number) => {
     const k = { t: clamp01(t), v: clamp01(v) };
     const next = [...keys.filter((_, j) => j !== i), k].sort((a, b) => a.t - b.t);
-    setKeyList(node.id, next);
-    setSel(next.indexOf(k));
+    if (setKeyList(node.id, next)) setSel(next.indexOf(k));
   };
   const at = (e: PointerEvent<SVGSVGElement>): [number, number] => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -59,6 +59,18 @@ export function KeysEditor({ node }: { node: GraphNode }) {
           e.preventDefault(); e.stopPropagation();   // here these keys remove a point, never the node
           if (sel !== null && keys[sel]) { setKeyList(node.id, keys.filter((_, j) => j !== sel)); setSel(null); }
           return;
+        }
+        // Enter adds a point at the playhead, on the curve; PageUp and PageDown step through the points
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          const t = clamp01(clock.t / store.get().project.duration);
+          return put(null, t, keysAt(keys, t));
+        }
+        if ((e.key === 'PageUp' || e.key === 'PageDown') && keys.length) {
+          e.preventDefault();
+          const up = e.key === 'PageUp';
+          if (sel === null) { if (!up) setSel(0); return; }
+          return setSel(Math.min(keys.length - 1, Math.max(0, sel + (up ? -1 : 1))));
         }
         const d = NUDGE[e.key];
         if (!d || !keys.length) return;

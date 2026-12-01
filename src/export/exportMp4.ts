@@ -27,7 +27,7 @@ export function sliceChannel(data: Float32Array, sampleRate: number, offset: num
 }
 
 export async function exportMp4(o: {
-  project: Project; timing: Timing; sourceFile: File | null; image: HTMLImageElement | null;
+  project: Project; timing: Timing; sourceFile: File | null; image: HTMLCanvasElement | null;
   songBuffer: AudioBuffer | null; onProgress(done: number, total: number): void; signal: AbortSignal;
 }): Promise<{ blob: Blob; frames: number }> {
   const { project, timing, sourceFile, image, songBuffer, onProgress, signal } = o;
@@ -42,7 +42,7 @@ export async function exportMp4(o: {
     // CanvasSink draws each frame upright at the display size, as the preview's video element shows it
     const [sw, sh] = track
       ? [await track.getDisplayWidth(), await track.getDisplayHeight()]
-      : [image?.naturalWidth ?? 0, image?.naturalHeight ?? 0];
+      : [image?.width ?? 0, image?.height ?? 0];
     const fps = track ? Math.min(60, Math.max(1, Math.round((await track.computeFrameRateMetrics()).averageFrameRate))) : 30;
     const first = track ? await track.getFirstTimestamp() : 0;
     const length = track ? (await track.computeDuration()) - first : 0;
@@ -77,7 +77,7 @@ export async function exportMp4(o: {
     for (let i = 0; i < times.length; i++) {
       signal.throwIfAborted();
       const frame = frames ? (await frames.next()).value?.canvas ?? null : image;
-      engine.renderGraph(project, times[i], timing, frame, sw, sh);
+      engine.renderGraph(project, times[i], timing, frame, sw, sh, [], !frames);
       engine.present('out');
       // the canvas has no preserved drawing buffer: add() must capture it now, before anything awaits
       await video.add(times[i], 1 / fps);

@@ -19,11 +19,16 @@ const emit = () => subs.forEach((fn) => fn());
 
 export const clock = { t: 0 };   // playhead in seconds; read it inside requestAnimationFrame
 
+// Undo and redo: the projects before and after the current one (immutable, so these are references), and the key and
+// time of the last recorded edit, which a burst of the same edit is folded into. Changed only next to a store.set.
+export const history = { undo: [] as Project[], redo: [] as Project[], key: '', at: 0 };
+export const forget = () => Object.assign(history, { undo: [], redo: [], key: '' });
+
 export const store = {
   get: () => state,
   set(patch: Partial<AppState>) { state = { ...state, ...patch }; emit(); },
   subscribe(fn: () => void) { subs.add(fn); return () => { subs.delete(fn); }; },
-  reset() { state = initial(); clock.t = 0; media.audio?.pause(); Object.assign(media, noSong()); emit(); },
+  reset() { state = initial(); clock.t = 0; media.audio?.pause(); Object.assign(media, noSong()); forget(); emit(); },
 };
 
 export function useApp<T>(pick: (s: AppState) => T): T {

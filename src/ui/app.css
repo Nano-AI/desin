@@ -126,3 +126,5 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .keys circle.on { fill: #fff; }
 .code textarea { display: block; width: 100%; box-sizing: border-box; padding: 6px; font: 13px ui-monospace, Menlo, Consolas, monospace; resize: vertical; }
 .code .error { display: block; margin-top: 4px; font-size: 12px; color: #8a8a8a; }
+/* a song the project names that is not loaded yet, asked for where its strip goes */
+.missing { grid-column: 2; }

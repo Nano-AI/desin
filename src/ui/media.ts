@@ -5,7 +5,8 @@ import { store } from './store';
 export type SongFrom = 'video' | 'user';
 
 export interface Media {
-  sourceFile: File | null; video: HTMLVideoElement | null; image: HTMLImageElement | null;
+  sourceFile: File | null; video: HTMLVideoElement | null;
+  image: HTMLCanvasElement | null;   // a picture, drawn once at load no larger than 1920 x 1080
   sourceWidth: number; sourceHeight: number; sourceDuration: number;   // 0 for an image
   songFile: File | null; songBuffer: AudioBuffer | null; audio: HTMLAudioElement | null; hits: Hits;
   songDuration: number;   // 0 with no song

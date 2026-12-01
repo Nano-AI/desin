@@ -18,3 +18,7 @@ test('beat ticks follow tempo, first beat and song offset', () => {
   expect(beatTicks(1, { bpm: 120, firstBeat: 0.25, songOffset: 0.5, hits: none }))
     .toEqual([0.25, 0.75].map((x) => expect.closeTo(x)));
 });
+test('beat ticks end for any finite input, at 10,000 at most', () => {
+  expect(beatTicks(600, { bpm: 240, firstBeat: 0, songOffset: 1e17, hits: none }).length).toBeLessThanOrEqual(10000);
+  expect(beatTicks(1e9, { bpm: 240, firstBeat: 0, songOffset: 0, hits: none })).toHaveLength(10000);
+});
