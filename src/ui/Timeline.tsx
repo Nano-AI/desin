@@ -6,6 +6,8 @@ const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).p
 
 export const lengthText = (d: number) => String(Math.round(d * 10) / 10);
 
+export const shouldCommit = (value: string, duration: number) => value.trim() !== '' && value !== lengthText(duration);
+
 export function Timeline() {
   const playing = useApp((s) => s.playing);
   const duration = useApp((s) => s.project.duration);
@@ -20,7 +22,7 @@ export function Timeline() {
     tick();
     return () => cancelAnimationFrame(raf);
   }, []);
-  const commit = (el: HTMLInputElement) => { if (el.value.trim() !== '') setDuration(Number(el.value)); el.value = lengthText(store.get().project.duration); };
+  const commit = (el: HTMLInputElement) => { if (shouldCommit(el.value, store.get().project.duration)) setDuration(Number(el.value)); el.value = lengthText(store.get().project.duration); };
   return (
     <div className="timeline">
       <button aria-label={playing ? 'pause' : 'play'} onClick={playing ? pause : play}>{playing ? '❚❚' : '▶'}</button>
