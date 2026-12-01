@@ -30,11 +30,13 @@ uniform sampler2D uTex;
 uniform vec2 uRes;
 uniform float uTime;
 uniform float uBeat;
+// pixel sizes are measured on a picture 720 high; uScale = height / 720 keeps them a fixed fraction of the picture
+uniform float uScale;
 out vec4 outColor;
 const vec3 LUMA = vec3(0.299, 0.587, 0.114);
 float hash(float n) { return fract(sin(n * 91.345) * 47453.5453); }
-// every effect ends here; the zero term keeps uTime and uBeat in use where the effect ignores them
-vec4 opaque(vec3 c) { return vec4(c, 1.0 + 0.0 * (uTime + uBeat)); }
+// every effect ends here; the zero term keeps uTime, uBeat and uScale in use where the effect ignores them
+vec4 opaque(vec3 c) { return vec4(c, 1.0 + 0.0 * (uTime + uBeat + uScale)); }
 `;
 
 export const SHADERS: Record<ShaderType, string> = {
@@ -43,7 +45,9 @@ uniform float u_size;
 uniform float u_green;
 const float COUNT = ${GLYPHS.length}.0;
 void main() {
-  vec2 cell = vec2(u_size * 0.6, u_size);
+  // the cell height snaps to whole pixels so glyph rows stay crisp; at 720 high a whole size is unchanged
+  float h = max(1.0, floor(u_size * uScale + 0.5));
+  vec2 cell = vec2(h * 0.6, h);
   vec2 at = floor(gl_FragCoord.xy / cell);
   vec3 c = texture(uTex, (at + 0.5) * cell / uRes).rgb;
   float l = dot(c, LUMA);
@@ -69,7 +73,7 @@ void main() {
   uv.x += shift;
   float split = 0.012 * u_amount + abs(shift) * 0.25;
   vec3 c = vec3(texture(uTex, uv + vec2(split, 0.0)).r, texture(uTex, uv).g, texture(uTex, uv - vec2(split, 0.0)).b);
-  c += (hash(floor(uv.y * uRes.y * 0.5) + t) - 0.5) * 0.3 * u_amount * on;
+  c += (hash(floor(uv.y * uRes.y * 0.5 / uScale) + t) - 0.5) * 0.3 * u_amount * on;
   outColor = opaque(c);
 }`,
 
@@ -84,15 +88,16 @@ void main() {
   vec3 halo = texture(uTex, uv + vec2(0.004, 0.0)).rgb + texture(uTex, uv - vec2(0.004, 0.0)).rgb
             + texture(uTex, uv + vec2(0.0, 0.006)).rgb + texture(uTex, uv - vec2(0.0, 0.006)).rgb;
   c += halo * 0.12 * u_amount;
-  c *= 1.0 - u_amount * 0.35 * (0.5 + 0.5 * sin(gl_FragCoord.y * 1.5708));
+  c *= 1.0 - u_amount * 0.35 * (0.5 + 0.5 * sin(gl_FragCoord.y * 1.5708 / uScale));
   c *= 1.0 - u_amount * 0.25 * dot(p, p);
   outColor = opaque(c * (1.0 + 0.25 * u_amount));
 }`,
 
   pixelate: HEAD + `uniform float u_size;
 void main() {
-  vec2 at = floor(gl_FragCoord.xy / u_size);
-  outColor = opaque(texture(uTex, (at + 0.5) * u_size / uRes).rgb);
+  float block = u_size * uScale;
+  vec2 at = floor(gl_FragCoord.xy / block);
+  outColor = opaque(texture(uTex, (at + 0.5) * block / uRes).rgb);
 }`,
 
   colour: HEAD + `uniform float u_hue;
@@ -121,7 +126,7 @@ void main() {
   vec2 uv = gl_FragCoord.xy / uRes;
   vec3 sum = vec3(0.0);
   for (int i = 0; i < TAPS; i++) {
-    float r = sqrt((float(i) + 0.5) / float(TAPS)) * u_size;
+    float r = sqrt((float(i) + 0.5) / float(TAPS)) * u_size * uScale;
     float a = float(i) * 2.39996323;
     sum += bright(uv + r * vec2(cos(a), sin(a)) / uRes);
   }

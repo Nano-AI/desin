@@ -31,6 +31,7 @@ export class Engine {
   private res: Vector2;
   private time = { value: 0 };
   private beat = { value: 0 };
+  private scale = { value: 1 };
   private targets = new Map<NodeId, WebGLRenderTarget>();
   // re-allocated on every upload, so a frame of a new size just works
   private frameTex = new VideoFrameTexture();
@@ -42,7 +43,7 @@ export class Engine {
   constructor(canvas: HTMLCanvasElement | OffscreenCanvas) {
     this.renderer = new WebGLRenderer({ canvas });
     this.res = new Vector2(canvas.width, canvas.height);
-    const shared = { uRes: { value: this.res }, uTime: this.time, uBeat: this.beat };
+    const shared = { uRes: { value: this.res }, uTime: this.time, uBeat: this.beat, uScale: this.scale };
     const material = (fragmentShader: string, uniforms: Record<string, IUniform>) =>
       new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: VERTEX, fragmentShader, uniforms });
     this.fit = material(FIT, { uTex: { value: null }, uRes: shared.uRes, uSrc: { value: new Vector2() } });
@@ -66,6 +67,7 @@ export class Engine {
   renderGraph(project: Project, t: number, timing: Timing, frame: TexImageSource | null, frameWidth: number, frameHeight: number, extra: NodeId[] = []): void {
     this.time.value = t;
     this.beat.value = beatPosition(t, timing);
+    this.scale.value = this.res.y / 720; // shader pixel sizes are measured on a picture 720 high
     const reachable = pictureOrder(project);
     // extra nodes are drawn after the reachable ones; their inputs read targets already drawn
     const order = [...reachable, ...extra.filter((id, i) => project.nodes[id] && !reachable.includes(id) && extra.indexOf(id) === i)];
