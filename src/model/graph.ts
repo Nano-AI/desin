@@ -54,6 +54,25 @@ export function removeNode(p: Project, id: NodeId): Project {
   return { ...p, nodes };
 }
 
+export function canMove(p: Project, id: NodeId): boolean {
+  const n = p.nodes[id];
+  return !!n && id !== 'out' && REGISTRY[n.type].family === 'picture' && n.inputs.length === 1;
+}
+
+// Lifts a node out of its wire and puts it on another one. Unlike removeNode, nothing is garbage-collected.
+export function moveNode(p: Project, id: NodeId, edge: Edge): Project {
+  const target = p.nodes[edge.to];
+  if (!canMove(p, id) || !target || edge.to === id || edge.index < 0 || edge.index >= target.inputs.length || target.inputs[edge.index] === id) return p;
+  const node = p.nodes[id];
+  const bypass = node.inputs[0];
+  const nodes = { ...p.nodes };
+  for (const n of Object.values(p.nodes)) if (n.inputs.includes(id)) nodes[n.id] = { ...n, inputs: n.inputs.map((x) => (x === id ? bypass : x)) };
+  const t = nodes[edge.to];
+  nodes[edge.to] = { ...t, inputs: t.inputs.map((x, i) => (i === edge.index ? id : x)) };
+  nodes[id] = { ...node, inputs: [t.inputs[edge.index]] };
+  return { ...p, nodes };
+}
+
 export function addSignal(p: Project, type: SignalType, node: NodeId, param: string): { project: Project; id: NodeId } {
   const target = p.nodes[node];
   if (REGISTRY[target.type].family === 'signal') throw new Error('signals cannot be plugged into signals');

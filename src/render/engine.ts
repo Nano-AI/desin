@@ -63,10 +63,12 @@ export class Engine {
     for (const rt of this.targets.values()) rt.setSize(width, height);
   }
 
-  renderGraph(project: Project, t: number, timing: Timing, frame: TexImageSource | null, frameWidth: number, frameHeight: number): void {
+  renderGraph(project: Project, t: number, timing: Timing, frame: TexImageSource | null, frameWidth: number, frameHeight: number, extra: NodeId[] = []): void {
     this.time.value = t;
     this.beat.value = beatPosition(t, timing);
-    const order = pictureOrder(project);
+    const reachable = pictureOrder(project);
+    // extra nodes are drawn after the reachable ones; their inputs read targets already drawn
+    const order = [...reachable, ...extra.filter((id, i) => project.nodes[id] && !reachable.includes(id) && extra.indexOf(id) === i)];
     for (const id of order) {
       const node = project.nodes[id];
       const target = this.target(id);
