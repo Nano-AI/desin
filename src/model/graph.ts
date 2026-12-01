@@ -2,7 +2,11 @@ import { MAX_CODE } from './expr';
 import { REGISTRY } from './registry';
 import type { Edge, GraphNode, Key, NodeId, NodeType, Param, PictureType, Port, Project } from './types';
 
+// the most nodes a project holds; evaluation and the file's loop check recurse once per node, so this bounds their depth
+export const MAX_NODES = 500;
+
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+const full = (p: Project) => Object.keys(p.nodes).length >= MAX_NODES;
 const isPicture = (n: GraphNode | undefined): n is GraphNode => !!n && REGISTRY[n.type].family === 'picture';
 const put = <T>(xs: T[], i: number, v: T): T[] => xs.map((x, k) => (k === i ? v : x));
 
@@ -49,7 +53,9 @@ export function createProject(): Project {
   };
 }
 
+// a full project is refused as { project: p, id: '' }, as insertOnEdge refuses an invalid edge
 export function addNode(p: Project, type: NodeType, x: number, y: number): { project: Project; id: NodeId } {
+  if (full(p)) return { project: p, id: '' };
   const id = nextId(p);
   return { id, project: withNode(p, makeNode(id, type, Array(REGISTRY[type].inputs).fill(null), x, y)) };
 }
@@ -58,7 +64,7 @@ export function addNode(p: Project, type: NodeType, x: number, y: number): { pro
 export function insertOnEdge(p: Project, edge: Edge, type: PictureType): { project: Project; id: NodeId } {
   const target = p.nodes[edge.to];
   const prev = target?.inputs[edge.index];
-  if (prev === undefined) return { project: p, id: '' };
+  if (prev === undefined || full(p)) return { project: p, id: '' };
   const id = nextId(p);
   // an empty input has no far end; stand one in a column to the left
   const from = (prev !== null && p.nodes[prev]) || { x: target.x - 260, y: target.y };

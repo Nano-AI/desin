@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest';
 import {
-  addNode, allPictures, canMove, connectParam, connectPicture, createProject, disconnect, insertOnEdge, moveNode,
+  addNode, allPictures, canMove, connectParam, connectPicture, createProject, disconnect, insertOnEdge, MAX_NODES, moveNode,
   pictureOrder, removeNode, setCode, setKeys, setParam, setPosition,
 } from './graph';
+import { parseProject, serialise } from './file';
 import { MAKERS, REGISTRY } from './registry';
 
 test('new project is video -> out', () => {
@@ -253,4 +254,18 @@ test('moveNode refuses a move that would loop through a map', () => {
   q = connectPicture(q, x.id, { to: 'out', index: 0 });               // source -> x -> out
   expect(moveNode(q, a.id, { to: 'out', index: 0 })).toBe(q);        // a would read x, which reads a
   expect(moveNode(q, a.id, { to: x.id, index: 0 }).nodes[x.id].inputs).toEqual([a.id]);   // source -> a -> x: fine
+});
+test('a project of 500 nodes takes no more, and still opens', () => {
+  expect(MAX_NODES).toBe(500);
+  let p = createProject();
+  while (Object.keys(p.nodes).length < MAX_NODES) p = addNode(p, 'glitch', 0, 0).project;
+  expect(Object.keys(p.nodes)).toHaveLength(500);
+  expect(addNode(p, 'kick', 0, 0)).toEqual({ project: p, id: '' });
+  expect(addNode(p, 'kick', 0, 0).project).toBe(p);
+  expect(insertOnEdge(p, { to: 'out', index: 0 }, 'crt')).toEqual({ project: p, id: '' });
+  expect(insertOnEdge(p, { to: 'out', index: 0 }, 'crt').project).toBe(p);
+  expect(parseProject(serialise(p))).toEqual(p);
+  const room = removeNode(p, 'n2');                                     // one fewer: room for one more
+  expect(Object.keys(addNode(room, 'kick', 0, 0).project.nodes)).toHaveLength(500);
+  expect(Object.keys(insertOnEdge(room, { to: 'out', index: 0 }, 'crt').project.nodes)).toHaveLength(500);
 });

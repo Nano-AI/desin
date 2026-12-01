@@ -1,11 +1,9 @@
 import { MAX_CODE } from './expr';
-import { cleanKeys, wiredInto } from './graph';
+import { cleanKeys, MAX_NODES, wiredInto } from './graph';
 import { REGISTRY } from './registry';
 import type { GraphNode, NodeId, NodeType, Param, Project } from './types';
 
 const BAD = "that file isn't a desin project";
-// evaluation and the loop check recurse once per node, so this also bounds their depth
-const MAX_NODES = 500;
 const fail = (): never => { throw new Error(BAD); };
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : fail());
