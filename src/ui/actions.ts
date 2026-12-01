@@ -1,3 +1,5 @@
+import { insertOnEdge, removeNode, setParam } from '../model/graph';
+import type { Edge, NodeId, PictureType } from '../model/types';
 import { media } from './media';
 import { clock, store } from './store';
 
@@ -6,6 +8,24 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 export function say(message: string | null): void { store.set({ message }); }
 export function play(): void { store.set({ playing: true, message: null }); }
 export function pause(): void { store.set({ playing: false, message: null }); }
+
+export function insert(edge: Edge, type: PictureType): void {
+  const { project, id } = insertOnEdge(store.get().project, edge, type);
+  store.set({ project, selected: id, message: null });
+}
+export function remove(node: NodeId): void {
+  const project = removeNode(store.get().project, node);
+  const { selected } = store.get();
+  store.set({ project, selected: selected && project.nodes[selected] ? selected : null, message: null });
+}
+export function select(node: NodeId | null): void { store.set({ selected: node, message: null }); }
+export function setSlider(node: NodeId, name: string, patch: { start?: number; end?: number }): void {
+  store.set({ project: setParam(store.get().project, node, name, patch), message: null });
+}
+export function toggleRamp(node: NodeId, name: string): void {
+  const { start, end } = store.get().project.nodes[node].params[name];
+  store.set({ project: setParam(store.get().project, node, name, { end: end === null ? start : null }), message: null });
+}
 export function seek(t: number): void {
   clock.t = clamp(Number.isFinite(t) ? t : 0, 0, store.get().project.duration);
   say(null);

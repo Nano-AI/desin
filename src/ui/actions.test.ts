@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'vitest';
-import { loadSource, say, seek, setDuration, usable } from './actions';
+import { insert, loadSource, remove, say, seek, setDuration, setSlider, toggleRamp, usable } from './actions';
 import { media } from './media';
-import { lengthText } from './Timeline';
+import { lengthText, shouldCommit } from './Timeline';
 import { clock, store } from './store';
 
 beforeEach(() => store.reset());
@@ -34,4 +34,30 @@ test('store notifies subscribers', () => {
   let n = 0; const off = store.subscribe(() => n++);
   say('x'); off(); say(null);
   expect(n).toBe(1);
+});
+test('insert adds a node and selects it', () => {
+  insert({ to: 'out', index: 0 }, 'ascii');
+  const id = store.get().selected!;
+  expect(store.get().project.nodes[id].type).toBe('ascii');
+});
+test('RF4: removing the selected node clears the selection', () => {
+  insert({ to: 'out', index: 0 }, 'mix'); const mix = store.get().selected!;
+  insert({ to: mix, index: 1 }, 'glitch'); const g = store.get().selected!;
+  remove(mix);
+  expect(store.get().selected).toBeNull();
+  expect(store.get().project.nodes[g]).toBeUndefined();
+});
+test('toggleRamp turns a fixed slider into start/end and back', () => {
+  insert({ to: 'out', index: 0 }, 'glitch'); const g = store.get().selected!;
+  toggleRamp(g, 'amount');
+  expect(store.get().project.nodes[g].params.amount.end).toBe(0.5);
+  setSlider(g, 'amount', { end: 1 });
+  expect(store.get().project.nodes[g].params.amount).toMatchObject({ start: 0.5, end: 1 });
+  toggleRamp(g, 'amount');
+  expect(store.get().project.nodes[g].params.amount.end).toBeNull();
+});
+test('an untouched length field does not commit', () => {
+  expect(shouldCommit('12.2', 12.236)).toBe(false);
+  expect(shouldCommit('12.3', 12.236)).toBe(true);
+  expect(shouldCommit('', 12.236)).toBe(false);
 });

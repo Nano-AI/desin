@@ -39,7 +39,15 @@ export function startPreview(canvas: HTMLCanvasElement): () => void {
     const ready = el && (!v || v.readyState >= 2);
     engine.renderGraph(project, clock.t, timing(), ready ? el : null, media.sourceWidth, media.sourceHeight);
     if (frame++ % 6 === 0) {
-      for (const [id, c] of thumbs) { engine.present(id); c.getContext('2d')?.drawImage(canvas, 0, 0, c.width, c.height); }
+      for (const [id, c] of thumbs) {
+        const g = c.getContext('2d');
+        if (!g) continue;
+        // fit inside the thumbnail; the cleared bars show the black behind it
+        const k = Math.min(c.width / canvas.width, c.height / canvas.height), dw = canvas.width * k, dh = canvas.height * k;
+        engine.present(id);
+        g.clearRect(0, 0, c.width, c.height);
+        g.drawImage(canvas, (c.width - dw) / 2, (c.height - dh) / 2, dw, dh);
+      }
     }
     engine.present(selected ?? 'out');
   };
