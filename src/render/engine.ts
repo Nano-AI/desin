@@ -1,0 +1,131 @@
+import {
+  Camera, GLSL3, Mesh, MirroredRepeatWrapping, PlaneGeometry, RawShaderMaterial, Texture, Vector2,
+  VideoFrameTexture, WebGLRenderer, WebGLRenderTarget, type IUniform,
+} from 'three';
+import { pictureOrder } from '../model/graph';
+import { beatPosition, evalNode } from '../model/params';
+import { EFFECTS, REGISTRY } from '../model/registry';
+import type { NodeId, Project, Timing } from '../model/types';
+import { FIT, GLYPHS, SHADERS, VERTEX, type ShaderType } from './shaders';
+
+// White glyphs on black, one 30 x 50 cell each (the 0.6 aspect of an ascii cell).
+function glyphAtlas(): Texture<OffscreenCanvas> {
+  const w = 30, h = 50;
+  const canvas = new OffscreenCanvas(w * GLYPHS.length, h);
+  const g = canvas.getContext('2d')!;
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, canvas.width, h);
+  g.fillStyle = '#fff';
+  g.font = 'bold 42px ui-monospace, Menlo, Consolas, monospace';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  [...GLYPHS].forEach((ch, i) => g.fillText(ch, i * w + w / 2, h / 2));
+  const tex = new Texture(canvas);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export class Engine {
+  private renderer: WebGLRenderer;
+  private camera = new Camera();
+  private res: Vector2;
+  private time = { value: 0 };
+  private beat = { value: 0 };
+  private targets = new Map<NodeId, WebGLRenderTarget>();
+  // re-allocated on every upload, so a frame of a new size just works
+  private frameTex = new VideoFrameTexture();
+  private atlas = glyphAtlas();
+  private fit: RawShaderMaterial;
+  private effects: Record<ShaderType, RawShaderMaterial>;
+  private quad: Mesh<PlaneGeometry, RawShaderMaterial>;
+
+  constructor(canvas: HTMLCanvasElement | OffscreenCanvas) {
+    this.renderer = new WebGLRenderer({ canvas });
+    this.res = new Vector2(canvas.width, canvas.height);
+    const shared = { uRes: { value: this.res }, uTime: this.time, uBeat: this.beat };
+    const material = (fragmentShader: string, uniforms: Record<string, IUniform>) =>
+      new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: VERTEX, fragmentShader, uniforms });
+    this.fit = material(FIT, { uTex: { value: null }, uRes: shared.uRes, uSrc: { value: new Vector2() } });
+    // uniforms a shader does not declare are ignored by three.js, so every effect gets the same set
+    this.effects = Object.fromEntries(EFFECTS.map((type) => [type, material(SHADERS[type as ShaderType], {
+      ...shared,
+      uTex: { value: null },
+      uTexB: { value: null },
+      uAtlas: { value: this.atlas },
+      ...Object.fromEntries(REGISTRY[type].params.map((p) => [`u_${p.name}`, { value: p.default }])),
+    })])) as Record<ShaderType, RawShaderMaterial>;
+    this.quad = new Mesh(new PlaneGeometry(2, 2), this.fit);
+  }
+
+  setSize(width: number, height: number): void {
+    this.renderer.setSize(width, height, false);
+    this.res.set(width, height);
+    for (const rt of this.targets.values()) rt.setSize(width, height);
+  }
+
+  renderGraph(project: Project, t: number, timing: Timing, frame: TexImageSource | null, frameWidth: number, frameHeight: number): void {
+    this.time.value = t;
+    this.beat.value = beatPosition(t, timing);
+    const order = pictureOrder(project);
+    for (const id of order) {
+      const node = project.nodes[id];
+      const target = this.target(id);
+      if (node.type === 'source') {
+        if (frame && frameWidth > 0 && frameHeight > 0) {
+          this.frameTex.setFrame(frame);
+          this.fit.uniforms.uSrc.value.set(frameWidth, frameHeight);
+          this.draw(this.fit, this.frameTex, target);
+          this.frameTex.image = {}; // uploaded; drop the frame so the caller may close it
+        } else {
+          this.renderer.setRenderTarget(target);
+          this.renderer.clear();
+        }
+      } else if (node.type === 'out') {
+        this.fit.uniforms.uSrc.value.copy(this.res);
+        this.draw(this.fit, this.picture(node.inputs[0]), target);
+      } else {
+        const mat = this.effects[node.type as ShaderType];
+        mat.uniforms.uTexB.value = this.picture(node.inputs[1]);
+        for (const [name, v] of Object.entries(evalNode(project, id, t, timing))) mat.uniforms[`u_${name}`].value = v;
+        this.draw(mat, this.picture(node.inputs[0]), target);
+      }
+    }
+    for (const [id, rt] of this.targets) if (!order.includes(id)) { rt.dispose(); this.targets.delete(id); }
+  }
+
+  present(node: NodeId): void {
+    this.fit.uniforms.uSrc.value.copy(this.res);
+    this.draw(this.fit, this.picture(this.targets.has(node) ? node : 'out'), null);
+  }
+
+  dispose(): void {
+    for (const rt of this.targets.values()) rt.dispose();
+    this.targets.clear();
+    for (const m of [this.fit, ...Object.values(this.effects)]) m.dispose();
+    this.quad.geometry.dispose();
+    this.frameTex.dispose();
+    this.atlas.dispose();
+    this.renderer.dispose();
+  }
+
+  private target(id: NodeId): WebGLRenderTarget {
+    let rt = this.targets.get(id);
+    if (!rt) {
+      rt = new WebGLRenderTarget(this.res.x, this.res.y, { depthBuffer: false, wrapS: MirroredRepeatWrapping, wrapT: MirroredRepeatWrapping });
+      this.targets.set(id, rt);
+    }
+    return rt;
+  }
+
+  // null (a missing input) samples as black
+  private picture(id: NodeId | undefined): Texture | null {
+    return (id !== undefined && this.targets.get(id)?.texture) || null;
+  }
+
+  private draw(material: RawShaderMaterial, input: Texture | null, target: WebGLRenderTarget | null): void {
+    material.uniforms.uTex.value = input;
+    this.quad.material = material;
+    this.renderer.setRenderTarget(target);
+    this.renderer.render(this.quad, this.camera);
+  }
+}
