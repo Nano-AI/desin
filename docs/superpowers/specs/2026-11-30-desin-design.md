@@ -1,0 +1,131 @@
+# desin: design
+
+30 November 2026. "desin" is a working name taken from the project folder.
+
+Each decision below is marked **(owner)** when the project owner said it, or **(call)** when it was decided on their behalf and they have not yet confirmed it.
+
+## Intent
+
+A free, open-source web tool for making Y2K-style music visuals out of ordinary video, for people who have never used TouchDesigner and never will. The owner's test case: take a video of a rose blooming in pitch-black darkness, turn it into terminal ASCII, and have it slowly go glitchy, in time with a song, without doing the timing by hand.
+
+TouchDesigner can do this, but it takes weeks to learn. Existing browser stylizers (the owner's reference is ascii-magic.com) are easy but mostly apply one look to one clip: no change over time, no music sync, and the reference is not open source. desin sits between them.
+
+## Goals
+
+- **(owner)** Someone who has never used a visual tool makes their first video without reading anything. "Literally, a child needs to be able to understand this."
+- **(owner)** Effects can change over the length of the clip (clean at the start, glitchy by the end).
+- **(owner)** Effects can follow the music automatically: the beat, and kick, snare and hat hits.
+- **(owner)** Export a video file.
+- **(owner)** Free, open source, runs in a browser.
+- **(owner)** 3D and particles are part of the product (phase 2, see Phasing).
+
+## Non-goals
+
+- **(owner)** Hardware: MIDI controllers, projectors, sensors.
+- **(call)** A 3D editor. 3D arrives as a source node with a few knobs, not a scene editor.
+- **(call)** Multi-clip editing (cuts, tracks, titles). One project is one continuous picture.
+- **(call)** Accounts, cloud storage, collaboration, AI generation.
+- **(call)** Isolating instruments from a full mix (stem separation). Hits are detected by frequency band, which is good enough for kick, snare and hat on most music.
+- **(call)** Editing on a phone. The page should not break on one, but the editor is designed for a laptop or desktop.
+
+## Anti-goals
+
+These make it a failure even if everything works:
+
+- **(owner)** Bloat. Every panel, option and word has to earn its place.
+- **(owner)** An interface that explains itself in paragraphs. Controls show what they do with a picture and at most a word or two.
+- **(owner)** A Y2K-styled interface. Y2K is what the tool produces. The tool itself is black and minimal.
+- **(owner)** Projects that turn into an unreadable mess once they get complicated.
+- **(call)** Dragging wires around a blank canvas. That is the part of node tools beginners find hard.
+
+## Approaches considered
+
+1. **Layer stack with a timeline** (like a photo editor: effects stacked on a source, keyframes on a timeline). Easy to learn, but one straight line cannot split a video into two branches or mix two sources, and keyframes are a concept to learn.
+2. **Scratch-style snap-together blocks.** Prototyped in `spike/index.html` (throwaway). The owner liked the concept ("concept-wise, this is pretty good") and rejected the look. Blocks made of text still have to be read, and a single stack still cannot branch.
+3. **Free-form node graph** (Unreal Blueprints, TouchDesigner). Most flexible, and the owner wants to move toward graphs. But hand-placed wires are the hard part for beginners, and large graphs become the mess the owner is worried about.
+4. **Self-arranging graph of live previews.** Picked.
+
+**Why 4:** it is a real graph underneath, so it branches, mixes, and lets a signal such as the beat plug into any knob. But nobody places a node or drags a wire: you choose "add after", "split" or "mix", and the layout is computed. A simple project is still a straight line, so a beginner never has to think of it as a graph. The owner was offered 3 or 4 and said "whichever you think is best", so this is a **(call)**.
+
+## How it works for the person using it
+
+```
+┌─────────────────────────────────────────────┐
+│                                             │
+│                   result                    │
+│                                             │
+├─────────────────────────────────────────────┤
+│  ▶ ━━━━━━━●━━━━━━━━━━━━━━━━━━━━━━━━━  0:04  │
+├─────────────────────────────────────────────┤
+│  [rose] ──▶ [ascii] ──▶ [glitch] ──▶ [out]  │
+│                            ▲                │
+│                    ( ♪ kick 0:04–0:08 )     │
+└─────────────────────────────────────────────┘
+```
+
+- **Start:** an empty black page with one drop target. Dropping a video creates `video → out`. **(call)** No bundled sample media.
+- **Nodes are pictures (owner):** every picture node is a small live preview of the video as it looks after that step, with one word under it. The result area shows the selected node, or the final output when nothing is selected. **(call)**
+- **Adding (call):** `+` on a wire or after a node opens a picker where every effect is shown as a preview of the user's own video, so choosing is done by looking.
+- **Knobs (call):** selecting a node shows its one to three sliders, nothing else.
+- **Change over time (call):** any slider can be switched to two handles, one for the value at the start of the clip and one for the end. The value moves in a straight line between them. This is the only form of keyframing in version 1.
+- **Follow the music (owner's example, call on the form):** a signal node (beat, kick, snare, hat, or a beat-synced wobble) plugs into a slider. A signal has an optional time range, which is the owner's "for every beat in this interval, do X". Signal wires look different from picture wires by shape, not only colour.
+- **A signal pushes a slider, it does not replace it (call):** the slider keeps its own value, which may be a single number or a start/end pair. The signal adds a swing on top: `value = slider value at t + amount × signal at t`, kept inside the slider's range. A signal node has two knobs, amount (how far it pushes, may be negative) and decay (how fast each hit fades). Outside its time range a signal is zero. So "slowly go glitchy, pulsing on the kick" is a start/end slider with a kick plugged in.
+- **Branching (call):** "split" gives a node a second output branch; "mix" joins two branches (blend amount, blend mode); "switch" alternates between two branches on a signal, which is the cheap form of "swap the frames on every beat".
+- **Music (call):** drop a song. The tool finds the tempo and the hits by itself and shows the BPM. The BPM and the position of the first beat can be corrected by hand, because detection is never perfect.
+- **Song and length (call):** the song appears as a strip under the timeline. Dragging it sideways chooses which part of the song plays under the clip; it starts at the song's beginning. The project is as long as the video by default. Its length can be stretched, up to the length of the song, and the video loops to fill it. That covers both a ten-second loop and a full-song video with one length control and one drag. If no song is added, the video's own sound is treated as the song: analysed, and kept in the export. A project whose source is an image is 10 seconds long until changed.
+- **Export (call):** one button, MP4 with the song as its audio track, plus "save this frame" as PNG.
+
+### What is in version 1 **(call)**
+
+- Sources: one video or one image per project. Branches in version 1 are branches of that one source. A second source is phase 2, because two videos means two frame-accurate decoders kept in step.
+- Effects: ascii, glitch, crt, pixelate, colour (tint, limited palette), glow, rgb split, mirror.
+- Structure: split, mix, switch.
+- Signals: beat, kick, snare, hat, wobble.
+
+## Constraints
+
+- **(owner)** Open source and free. **(call)** MIT licence. Dependencies may be permissive (MIT, BSD, Apache-2.0) or MPL-2.0 used unmodified. GPL, AGPL and LGPL libraries are out, which rules out essentia.js for audio analysis. The builder confirms each dependency's licence before adding it.
+- **(call)** No server. A static site that works from any static host. Media never leaves the user's machine.
+- **(owner)** Black, minimal interface, described under Anti-goals. **(call)** The exact look is settled with the owner through mockups before the interface is built, and making those mockups is the first step of the phase 1 plan. The owner's approval of this document covers how the tool behaves; their approval of the mockups covers how it looks. Work that does not depend on the look (rendering, audio analysis, export) may go ahead before the mockups are approved. The spike's look is not a starting point.
+- **(call)** Keyboard-operable, visible focus, reduced-motion respected.
+
+## Decided parts of the how
+
+All **(call)**: the owner asked for a recommended stack and has not objected to it, but only "web first, desktop later" is theirs.
+
+- **Platform:** web app. Desktop later by wrapping the same app (Tauri).
+- **Language and build:** TypeScript, Vite.
+- **Interface:** React, with the project held in one plain store. Chosen as the most widely known option for outside contributors.
+- **Rendering:** three.js on WebGL2. It is not needed for the 2D effects, but phase 2 needs model loading, cameras and particles, and switching renderers later would be a rewrite.
+- **One context:** all node previews and the result are drawn from a single WebGL context. Browsers cap the number of contexts, so one context per preview is not an option.
+- **The project is a graph:** nodes (type, parameters) and edges, with no cycles. Two node families: picture and signal. A parameter holds a number or a start/end pair, plus any signals plugged into it.
+- **Browsers and formats:** editing and preview work in current Chrome, Edge, Safari and Firefox. Export must work in Chrome and Edge; in Safari and Firefox it works where the browser provides what is needed and otherwise shows the plain message. A video is accepted if the browser can decode it, with a plain message when it cannot. Rotation in phone footage is respected. HDR footage is not colour-corrected in version 1. Export runs at a fixed frame rate taken from the source. Long exports show progress and can be cancelled.
+- **The picture is a pure function of time:** `frame = render(project, t, analysed audio)`, with no dependence on the wall clock or on the previous frame. This is what makes scrubbing exact and export identical to the preview. It rules out feedback effects (trails, echoes) in version 1.
+- **Layout is computed:** node positions come from the graph, never from the user. No graph-editor library is needed, since there is no free dragging or panning.
+- **Audio analysis happens once, at load:** decode the song, then compute tempo, a beat grid, and hit times in low, mid and high bands. Signals read those results at time `t`. Nothing listens live, so export does not depend on playback.
+- **Export is rendered frame by frame**, not screen-recorded: WebCodecs encodes to H.264 in MP4, and the source video is decoded frame-accurately for it. Browsers without WebCodecs get a plain message saying export needs a current browser.
+- **Saving:** a project is a small JSON file. It autosaves in the browser and can be downloaded and reopened. Media is not embedded; on reopening, the tool asks for the missing file by name.
+- **Resolution:** preview at up to 720p; export at the source's resolution up to 1080p.
+
+## Phasing
+
+1. **Version 1:** everything under "How it works" above.
+2. **3D and particles (owner):** a 3D model source (load a GLB, spin, zoom) and a particle source (points sampled from a picture). Their output is a picture like any other, so a 3D rose can become ASCII and then glitch. Also: a second media source, so two videos can be mixed, and saving a chain as one reusable node.
+3. **Desktop wrap, webcam source, ASCII text export, feedback effects, 4K export.**
+
+Each phase gets its own plan. This document is detailed enough to plan phase 1 only.
+
+## Known risks
+
+- **Jumping around in the source video on the beat** ("swap the frames" read literally) needs random access to video frames, which is slow in a live preview. Version 1 offers "switch" between branches instead. A real frame-jump node needs a small experiment first.
+- **Beat detection is imperfect** on music without clear drums. The manual BPM and first-beat correction is the answer, not a better algorithm.
+- **Many live previews are expensive.** Previews are small and may update less often than the result if needed.
+
+## Left to the builder
+
+- Shader code for each effect, and the exact slider ranges.
+- The layout algorithm for the graph.
+- The audio analysis method and whether to use a library for it, within the licence constraint.
+- The library for reading and writing MP4, within the licence constraint.
+- How the store is structured, and file layout.
+- Tests: at minimum, automated checks for evaluating a parameter at time `t`, graph ordering, and the beat grid, plus one check that a short export contains the expected number of frames.

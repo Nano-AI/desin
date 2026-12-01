@@ -1,0 +1,574 @@
+<!doctype html>
+<!-- THROWAWAY SPIKE: answers one question, "do snap-together blocks feel right?"
+     One file, no build, no export, no audio. Not the real architecture. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>desin: block stack prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@500;700&family=Silkscreen&display=swap" rel="stylesheet">
+<style>
+:root{
+  --night:#120a2e; --panel:#1c1146; --line:#3b2a80; --ink:#f3edff; --dim:#a89bd6;
+  --pink:#ff4fb8; --aqua:#2fe6d9; --lime:#b9f53a; --tang:#ff9b2f; --grape:#9a6bff;
+  --on-candy:#1a0f3d;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0; color:var(--ink);
+  background:radial-gradient(1100px 480px at 72% -12%, #4a22a855, transparent 70%), var(--night);
+  font:500 15px/1.35 "Chakra Petch",system-ui,sans-serif;
+  display:grid; grid-template-rows:auto 1fr;
+}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:3px solid #fff; outline-offset:2px}
+h2{font-size:15px; font-weight:700; margin:0 0 2px}
+p{margin:0 0 10px; color:var(--dim); font-size:13px; max-width:60ch}
+
+/* ---------- top bar ---------- */
+header{
+  display:flex; flex-wrap:wrap; align-items:center; gap:10px 24px;
+  padding:12px 18px; border-bottom:2px solid var(--line);
+}
+h1{
+  margin:0; font:400 26px/1 "Silkscreen","Chakra Petch",monospace; letter-spacing:1px;
+  background:linear-gradient(#fff 8%,#c3ccff 44%,#6a55d8 52%,#f0dcff 92%);
+  -webkit-background-clip:text; background-clip:text; color:transparent;
+}
+h1 + span{color:var(--dim); font-size:13px}
+.transport{margin-left:auto; display:flex; flex-wrap:wrap; align-items:center; gap:10px}
+.transport input[type=range]{width:min(34vw,300px); accent-color:var(--pink)}
+#clock{min-width:5ch; font-variant-numeric:tabular-nums}
+.chrome{
+  border:0; border-radius:99px; padding:6px 16px; font-weight:700; color:var(--on-candy); cursor:pointer;
+  background:linear-gradient(#fff,#cfd6ff 48%,#9aa3e6 52%,#e6e0ff);
+  box-shadow:inset 0 -2px 0 #0000002b, 0 0 0 2px #0b0620;
+}
+.chrome:active{transform:translateY(1px)}
+.num{
+  width:5.5ch; border:0; border-radius:99px; padding:2px 6px; text-align:center;
+  background:#fff; color:var(--on-candy); font-weight:700; appearance:textfield; -moz-appearance:textfield;
+}
+.num::-webkit-inner-spin-button{appearance:none; -webkit-appearance:none}
+
+/* ---------- layout ---------- */
+main{display:grid; grid-template-columns:200px minmax(0,1fr) 380px; min-height:0}
+main > *{padding:16px 18px; min-width:0}
+#shelf{border-right:2px solid var(--line)}
+#shelf h2:not(:first-child){margin-top:22px}
+#stackzone{border-left:2px solid var(--line); background:#150c3680; overflow:auto}
+#view{
+  display:block; width:100%; height:auto; aspect-ratio:16/9; background:#000;
+  border-radius:16px; box-shadow:0 0 0 2px var(--line), 0 0 0 8px var(--panel), 0 0 60px #7a4dff40;
+}
+#msg{margin:18px 0 6px; color:var(--tang); min-height:1.35em}
+@media (max-width:980px){
+  main{grid-template-columns:1fr}
+  #shelf,#stackzone{border:0; border-top:2px solid var(--line)}
+  #stage{order:-1}
+}
+
+/* ---------- blocks: the one loud thing on the page ---------- */
+.block{
+  --c:var(--grape);
+  position:relative; display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px;
+  margin:0 0 3px; padding:9px 10px 10px 12px; border:0; border-radius:10px; text-align:left;
+  color:var(--on-candy); font-weight:700; cursor:grab;
+  background:linear-gradient(#ffffff80,#ffffff00 46%), var(--c);
+  box-shadow:inset 0 -3px 0 #00000030, inset 0 1px 0 #ffffffb0;
+}
+.block::after{ /* the Scratch tab that plugs into the block below */
+  content:""; position:absolute; z-index:2; left:18px; bottom:-7px; width:26px; height:8px;
+  border-radius:0 0 7px 7px; background:var(--c); box-shadow:inset 0 -3px 0 #00000030;
+}
+.block.off{filter:saturate(.2) brightness(.62)}
+.block.hat{--c:var(--tang); border-radius:24px 24px 10px 10px; cursor:default; padding-top:12px}
+.block.mini{width:100%; margin-bottom:12px; font-size:14px}
+.block .gap{flex:1}
+.block .tiny{
+  border:0; border-radius:99px; padding:1px 9px; cursor:pointer; font-weight:700;
+  background:#1a0f3d26; color:var(--on-candy);
+}
+.block .tiny:hover{background:#1a0f3d45}
+.chip{background:#1a0f3d; color:var(--ink); border-radius:99px; padding:2px 10px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.slot{display:inline-flex; align-items:center; gap:6px; border-radius:99px}
+.slot.hot{outline:3px solid #fff; outline-offset:3px}
+.arming .slot{outline:3px dashed #fff; outline-offset:3px; cursor:copy}
+select.num{width:auto; padding:2px 8px; text-align:left; appearance:auto}
+
+.pill{
+  display:inline-flex; flex-wrap:wrap; align-items:center; gap:5px; border:0; border-radius:99px;
+  padding:3px 6px 3px 11px; color:#fff; font-weight:700; cursor:grab;
+  background:linear-gradient(#ffffff59,#ffffff00 50%), var(--grape);
+  box-shadow:inset 0 -2px 0 #00000038, inset 0 1px 0 #ffffff90;
+}
+.pill .num{width:4.6ch}
+.slot.ramped{flex-basis:100%; flex-wrap:wrap; border-radius:14px}
+.slot.ramped .pill{flex-wrap:nowrap; cursor:default}
+.slot output{font-variant-numeric:tabular-nums}
+.pill .tiny{background:#ffffff33; color:#fff}
+#ramp{padding:5px 16px}
+#ramp[aria-pressed=true]{outline:3px solid #fff; outline-offset:2px}
+
+.marker{height:6px; margin:0 0 3px; border-radius:3px; background:#fff}
+#empty{border:2px dashed var(--line); border-radius:10px; padding:14px; margin-top:8px}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>desin</h1><span>throwaway prototype of the block stack</span>
+  <div class="transport">
+    <button id="play" class="chrome" aria-pressed="true">Pause</button>
+    <input id="scrub" type="range" min="0" max="10" step="0.01" value="0" aria-label="Time in the loop">
+    <output id="clock">0.0s</output>
+    <label>loop <input id="loop" class="num" type="number" min="1" max="120" value="10"> s</label>
+  </div>
+</header>
+
+<main>
+  <aside id="shelf">
+    <h2>Blocks</h2>
+    <p>Drag one into the stack, or click it.</p>
+    <div id="palette"></div>
+    <h2>Pills</h2>
+    <p>Drag onto a round slot to make that number change over time. Or click the pill, then a slot.</p>
+    <button id="ramp" class="pill" draggable="true" aria-pressed="false">ramp</button>
+  </aside>
+
+  <section id="stage">
+    <canvas id="view" width="1280" height="720"></canvas>
+    <p id="msg" role="status"></p>
+    <p>Blocks run top to bottom, so order matters: ASCII then glitch tears the letters apart, glitch then ASCII spells out the tearing. Drag a block to move it.</p>
+  </section>
+
+  <section id="stackzone" aria-label="Your stack">
+    <div class="block hat">
+      <span>when &#9654; starts, show</span>
+      <span id="srcname" class="chip">built-in flower</span>
+      <button id="pick" class="tiny">Choose a video or image</button>
+      <button id="useflower" class="tiny" hidden>Back to the flower</button>
+      <input id="file" type="file" accept="video/*,image/*" hidden>
+    </div>
+    <div id="list"></div>
+  </section>
+</main>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const say = text => { $('msg').textContent = text; };
+
+// ---------- the model: a stack of blocks, each with slots ----------
+// slot def: [name, default, min, max]
+const DEFS = {
+  ascii:  {name:'turn into ASCII', color:'var(--lime)', slots:[['size',12,4,48]], opts:['video colors','terminal green','hot pink']},
+  glitch: {name:'glitch',          color:'var(--pink)', slots:[['amount',50,0,100]]},
+  crt:    {name:'CRT screen',      color:'var(--aqua)', slots:[['amount',70,0,100]]},
+};
+let uid = 0;
+const make = (type, over = {}) => ({
+  id: ++uid, type, on: true, opt: 0,
+  slots: Object.fromEntries(DEFS[type].slots.map(([k, v]) => [k, {v}])), ...over,
+});
+const state = {
+  t: 0, loop: 10, playing: true,
+  // Starts as the brief's own example: a flower blooms as terminal ASCII and slowly turns glitchy.
+  stack: [
+    make('ascii', {opt: 1}),
+    make('glitch', {slots: {amount: {v: 50, ramp: {from: 0, to: 100, secs: 10}}}}),
+    make('crt', {slots: {amount: {v: 60}}}),
+  ],
+};
+const byId = id => state.stack.find(b => b.id === +id);
+
+const rampAt = (r, t) => r.from + (r.to - r.from) * (r.secs > 0 ? Math.min(1, Math.max(0, t / r.secs)) : 1);
+console.assert(
+  rampAt({from:0,to:100,secs:10}, 5) === 50 && rampAt({from:0,to:100,secs:10}, 99) === 100 &&
+  rampAt({from:20,to:0,secs:0}, 0) === 0, 'rampAt is broken');
+
+function val(b, key, t = state.t) {
+  const [, , lo, hi] = DEFS[b.type].slots.find(s => s[0] === key);
+  const s = b.slots[key];
+  const x = s.ramp ? rampAt(s.ramp, t) : s.v;
+  return Number.isFinite(x) ? Math.min(hi, Math.max(lo, x)) : lo;
+}
+
+// ---------- drawing: source -> each block's shader in order -> screen ----------
+const cv = $('view');
+const gl = cv.getContext('webgl2');
+const W = cv.width, H = cv.height;
+
+const VS = `#version 300 es
+void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p*2.0-1.0, 0.0, 1.0); }`;
+const HEAD = `#version 300 es
+precision highp float;
+uniform sampler2D uTex; uniform vec2 uRes; uniform float uTime;
+out vec4 o;
+float h(float n){ return fract(sin(n*91.345)*47453.5453); }
+`;
+const FS = {
+flower: `uniform float uProg;
+void main(){
+  vec2 p = (gl_FragCoord.xy*2.0-uRes)/uRes.y;
+  vec3 col = mix(vec3(0.07,0.03,0.2), vec3(0.01,0.0,0.05), length(p)*0.6);
+  float bloom = smoothstep(0.0, 0.75, uProg);
+  vec2 c = vec2(0.04*sin(uTime*0.8), 0.12);
+  float sx = c.x*(p.y+1.0)/(c.y+1.0) + 0.09*sin((p.y+1.0)*2.2)*(c.y-p.y);
+  float stem = smoothstep(0.03, 0.014, abs(p.x-sx)) * step(p.y, c.y);
+  col = mix(col, vec3(0.15,0.75,0.35), stem);
+  vec2 q = p-c; float a = atan(q.y,q.x), r = length(q);
+  for(int i=0;i<5;i++){
+    float fi = float(i);
+    float s = (0.1+0.66*bloom)*(1.0-fi*0.17);
+    float rot = fi*0.55 + (1.0-bloom)*1.6*(1.0-fi*0.2) + uTime*0.04;
+    float rr = s*(0.42+0.58*pow(abs(cos(2.5*(a+rot))), 0.7));
+    vec3 pc = mix(vec3(0.78,0.08,0.46), vec3(1.0,0.72,0.86), fi/4.0);
+    pc *= 0.5+0.5*smoothstep(0.0, rr, r);
+    pc *= 0.86+0.14*cos(10.0*(a+rot));
+    col = mix(col, pc, smoothstep(0.012, -0.012, r-rr));
+  }
+  float core = smoothstep(0.012, -0.012, r-(0.03+0.06*bloom));
+  col = mix(col, vec3(1.0,0.85,0.2)*(0.8+0.2*cos(r*200.0)), core);
+  o = vec4(col, 1.0);
+}`,
+media: `uniform vec2 uSrc;
+void main(){
+  vec2 uv = gl_FragCoord.xy/uRes;
+  float ca = uRes.x/uRes.y, sa = uSrc.x/uSrc.y;
+  uv = (uv-0.5)*(sa > ca ? vec2(1.0, sa/ca) : vec2(ca/sa, 1.0))+0.5;
+  bool outside = uv.x<0.0 || uv.x>1.0 || uv.y<0.0 || uv.y>1.0;
+  o = vec4(outside ? vec3(0.0) : texture(uTex,uv).rgb, 1.0);
+}`,
+ascii: `uniform sampler2D uAtlas; uniform float uSize; uniform float uN; uniform int uInk;
+void main(){
+  vec2 cs = vec2(uSize*0.6, uSize);
+  vec2 cell = floor(gl_FragCoord.xy/cs);
+  vec3 c = texture(uTex, (cell+0.5)*cs/uRes).rgb;
+  float l = dot(c, vec3(0.299,0.587,0.114));
+  float idx = floor(clamp(l, 0.0, 0.999)*uN);
+  vec2 f = fract(gl_FragCoord.xy/cs);
+  // explicit gradients: fract() jumps at cell edges would otherwise pick the wrong mip level
+  float g = textureGrad(uAtlas, vec2((idx+f.x)/uN, f.y), vec2(1.0/(cs.x*uN), 0.0), vec2(0.0, 1.0/cs.y)).r;
+  g = min(1.0, g*1.7);
+  vec3 ink = uInk==1 ? vec3(0.25,1.0,0.45)*(0.55+0.45*l)
+           : uInk==2 ? vec3(1.0,0.31,0.72)*(0.55+0.45*l)
+           : c/max(max(c.r,max(c.g,c.b)), 0.05);
+  o = vec4(ink*g, 1.0);
+}`,
+glitch: `uniform float uAmt;
+void main(){
+  vec2 uv = gl_FragCoord.xy/uRes;
+  float t = floor(uTime*10.0);
+  float band = floor(uv.y*mix(5.0, 36.0, h(t*1.7)));
+  float on = step(1.0-uAmt*0.7, h(band*13.1+t));
+  float shift = (h(band*5.3+t*3.7)-0.5)*0.5*uAmt*on;
+  vec2 b = floor(uv*vec2(8.0,5.0));
+  float br = h(b.x*7.0+b.y*31.0+t*1.3);
+  if(br > 1.0-uAmt*0.12) uv += (vec2(h(br*9.0), h(br*5.0))-0.5)*0.3*uAmt;
+  uv.x += shift;
+  float split = 0.012*uAmt + abs(shift)*0.25;
+  vec3 c = vec3(texture(uTex, uv+vec2(split,0.0)).r, texture(uTex, uv).g, texture(uTex, uv-vec2(split,0.0)).b);
+  c += (h(floor(uv.y*uRes.y*0.5)+t)-0.5)*0.3*uAmt*on;
+  o = vec4(c, 1.0);
+}`,
+crt: `uniform float uAmt;
+void main(){
+  vec2 c = gl_FragCoord.xy/uRes*2.0-1.0;
+  c *= 1.0 + uAmt*0.09*c.yx*c.yx;
+  vec2 uv = c*0.5+0.5;
+  if(uv.x<0.0 || uv.x>1.0 || uv.y<0.0 || uv.y>1.0){ o = vec4(0.0,0.0,0.0,1.0); return; }
+  float ab = 0.0025*uAmt;
+  vec3 col = vec3(texture(uTex, uv+vec2(ab,0.0)).r, texture(uTex, uv).g, texture(uTex, uv-vec2(ab,0.0)).b);
+  vec3 glow = texture(uTex, uv+vec2(0.004,0.0)).rgb + texture(uTex, uv-vec2(0.004,0.0)).rgb
+            + texture(uTex, uv+vec2(0.0,0.006)).rgb + texture(uTex, uv-vec2(0.0,0.006)).rgb;
+  col += glow*0.12*uAmt;
+  col *= 1.0 - uAmt*0.35*(0.5+0.5*sin(gl_FragCoord.y*1.5708));
+  col *= 1.0 - uAmt*0.25*dot(c,c);
+  o = vec4(col*(1.0+0.25*uAmt), 1.0);
+}`,
+};
+
+function compile(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+  return s;
+}
+function program(fs) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, VS));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, HEAD + fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+  const cache = {};
+  return {p, u: n => cache[n] ??= gl.getUniformLocation(p, n)};
+}
+function texture(w, h) {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  if (w) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.MIRRORED_REPEAT);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT);
+  return t;
+}
+function upload(tex, el) {
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, el);
+}
+
+const RAMP_CHARS = ' .:-=+*#%@';
+let progs, fbo, mediaTex, atlasTex;
+let src = {kind: 'flower'};   // or {kind:'video'|'image', el, w, h, url}
+
+function setupGL() {
+  progs = Object.fromEntries(Object.entries(FS).map(([k, fs]) => [k, program(fs)]));
+  fbo = [0, 1].map(() => {
+    const tex = texture(W, H), fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    return {fb, tex};
+  });
+  mediaTex = texture();
+  const gw = 32, gh = 54, a = document.createElement('canvas');
+  a.width = gw * RAMP_CHARS.length; a.height = gh;
+  const x = a.getContext('2d');
+  x.fillStyle = '#000'; x.fillRect(0, 0, a.width, gh);
+  x.fillStyle = '#fff'; x.font = 'bold 46px ui-monospace, Menlo, Consolas, monospace';
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  [...RAMP_CHARS].forEach((ch, i) => x.fillText(ch, i * gw + gw / 2, gh / 2 + 2));
+  atlasTex = texture(); upload(atlasTex, a);
+  gl.generateMipmap(gl.TEXTURE_2D);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+}
+
+function pass(prog, inTex, target, set) {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, target);
+  gl.viewport(0, 0, W, H);
+  gl.useProgram(prog.p);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, inTex);
+  gl.uniform1i(prog.u('uTex'), 0);
+  gl.uniform2f(prog.u('uRes'), W, H);
+  gl.uniform1f(prog.u('uTime'), state.t);
+  set?.(prog);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+const SET = {
+  ascii: (b, p) => {
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+    gl.uniform1i(p.u('uAtlas'), 1);
+    gl.uniform1f(p.u('uSize'), val(b, 'size'));
+    gl.uniform1f(p.u('uN'), RAMP_CHARS.length);
+    gl.uniform1i(p.u('uInk'), b.opt);
+  },
+  glitch: (b, p) => gl.uniform1f(p.u('uAmt'), val(b, 'amount') / 100),
+  crt:    (b, p) => gl.uniform1f(p.u('uAmt'), val(b, 'amount') / 100),
+};
+
+function draw() {
+  const fx = state.stack.filter(b => b.on);
+  const out = i => i === fx.length ? null : fbo[i % 2].fb;   // the last pass lands on screen
+  if (src.kind === 'video' && src.el.readyState >= 2) { upload(mediaTex, src.el); src.w = src.el.videoWidth; src.h = src.el.videoHeight; }
+  if (src.kind === 'flower' || !src.w) pass(progs.flower, null, out(0), p => gl.uniform1f(p.u('uProg'), state.t / state.loop));
+  else pass(progs.media, mediaTex, out(0), p => gl.uniform2f(p.u('uSrc'), src.w, src.h));
+  fx.forEach((b, i) => pass(progs[b.type], fbo[i % 2].tex, out(i + 1), p => SET[b.type](b, p)));
+}
+
+// ---------- clock ----------
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (state.playing) {
+    state.t += dt;
+    if (state.t >= state.loop) { state.t = 0; if (src.kind === 'video') src.el.currentTime = 0; }
+  }
+  draw();
+  $('scrub').value = state.t;
+  $('clock').textContent = state.t.toFixed(1) + 's';
+  for (const o of document.querySelectorAll('output[data-live]')) {
+    const b = byId(o.closest('.block').dataset.id);
+    if (b) o.textContent = '= ' + Math.round(val(b, o.closest('.slot').dataset.slot));
+  }
+  requestAnimationFrame(frame);
+}
+
+// ponytail: the video free-runs and is only re-synced on loop and scrub. Frame-accurate
+// seeking (WebCodecs) belongs to the real build, where export needs it anyway.
+function syncVideo() {
+  if (src.kind !== 'video') return;
+  if (state.playing) src.el.play().catch(() => {}); else src.el.pause();
+}
+$('play').onclick = () => {
+  state.playing = !state.playing;
+  $('play').textContent = state.playing ? 'Pause' : 'Play';
+  $('play').setAttribute('aria-pressed', state.playing);
+  syncVideo();
+};
+$('scrub').oninput = e => {
+  state.t = +e.target.value;
+  if (src.kind === 'video' && src.el.duration) src.el.currentTime = state.t % src.el.duration;
+};
+$('loop').oninput = e => {
+  const n = e.target.valueAsNumber;
+  if (!(n >= 1)) return;
+  state.loop = Math.min(120, n); $('scrub').max = state.loop; state.t = Math.min(state.t, state.loop);
+};
+
+// ---------- source: built-in flower, or a dropped video / image ----------
+function useFlower() {
+  say('');
+  if (src.el) src.el.onerror = src.el.onload = null;   // a stale file must not clobber the next one
+  if (src.url) URL.revokeObjectURL(src.url);
+  if (src.kind === 'video') src.el.pause();
+  src = {kind: 'flower'};
+  $('srcname').textContent = 'built-in flower'; $('useflower').hidden = true;
+}
+function load(file) {
+  if (!file) return;
+  const isVideo = file.type.startsWith('video/');
+  if (!isVideo && !file.type.startsWith('image/')) return say("That file isn't a video or an image. Try an MP4, WebM, PNG or JPG.");
+  useFlower(); say('');
+  const url = URL.createObjectURL(file);
+  const el = isVideo ? document.createElement('video') : new Image();
+  el.onerror = () => { useFlower(); say(isVideo ? "This browser can't play that video. Try an MP4 (H.264) or WebM." : "That image couldn't be opened."); };
+  if (isVideo) {
+    Object.assign(el, {src: url, loop: true, muted: true, playsInline: true});
+    src = {kind: 'video', el, url}; syncVideo();
+  } else {
+    el.onload = () => { upload(mediaTex, el); src.w = el.naturalWidth; src.h = el.naturalHeight; };
+    el.src = url; src = {kind: 'image', el, url};
+  }
+  $('srcname').textContent = file.name; $('useflower').hidden = false;
+}
+$('pick').onclick = () => $('file').click();
+$('file').onchange = e => { load(e.target.files[0]); e.target.value = ''; };
+$('useflower').onclick = useFlower;
+const hasFiles = e => [...e.dataTransfer.types].includes('Files');
+addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener('drop', e => { if (hasFiles(e)) { e.preventDefault(); load(e.dataTransfer.files[0]); } });
+
+// ---------- the stack UI ----------
+const list = $('list'), zone = $('stackzone');
+const marker = Object.assign(document.createElement('div'), {className: 'marker'});
+let drag = null;        // {kind:'new',type} | {kind:'move',id} | {kind:'pill'}
+let armed = false;      // ramp pill clicked, waiting for a slot click
+
+function slotHTML(b, [key, , lo, hi]) {
+  const s = b.slots[key], name = DEFS[b.type].name;
+  const num = (attr, v, label) =>
+    `<input class="num" type="number" ${attr} value="${v}" min="${lo}" max="${hi}" aria-label="${label}">`;
+  if (!s.ramp) return `<label class="slot" data-slot="${key}">${key} ${num('data-v', s.v, `${name} ${key}`)}</label>`;
+  return `<span class="slot ramped" data-slot="${key}"><span>${key} <output data-live></output></span>
+    <span class="pill">ramp ${num('data-r="from"', s.ramp.from, 'ramp from')} &rarr; ${num('data-r="to"', s.ramp.to, 'ramp to')}
+      in <input class="num" type="number" data-r="secs" value="${s.ramp.secs}" min="0" max="120" aria-label="ramp seconds"> s
+      <button class="tiny" data-act="unpill" aria-label="Remove ramp from ${key}">&times;</button>
+    </span></span>`;
+}
+function render() {
+  list.innerHTML = state.stack.map(b => {
+    const d = DEFS[b.type];
+    const opts = d.opts ? `<select class="num" data-opt aria-label="${d.name} ink">${
+      d.opts.map((o, i) => `<option value="${i}"${i === b.opt ? ' selected' : ''}>${o}</option>`).join('')}</select>` : '';
+    return `<div class="block${b.on ? '' : ' off'}" draggable="true" data-id="${b.id}" style="--c:${d.color}">
+      <span>${d.name}</span>${d.slots.map(s => slotHTML(b, s)).join('')}${opts}<span class="gap"></span>
+      <button class="tiny" data-act="toggle" aria-pressed="${b.on}">${b.on ? 'on' : 'off'}</button>
+      <button class="tiny" data-act="remove" aria-label="Remove ${d.name}">&times;</button></div>`;
+  }).join('') || '<p id="empty">Nothing stacked yet, so the picture shows untouched. Drag a block here.</p>';
+}
+function setArmed(on) {
+  armed = on; document.body.classList.toggle('arming', on); $('ramp').setAttribute('aria-pressed', on);
+}
+function addRamp(slotEl) {
+  const b = byId(slotEl.closest('.block').dataset.id), key = slotEl.dataset.slot;
+  const [, , lo, hi] = DEFS[b.type].slots.find(s => s[0] === key);
+  b.slots[key].ramp = {from: lo, to: hi, secs: state.loop};
+  setArmed(false); render();
+}
+
+list.addEventListener('input', e => {
+  const b = byId(e.target.closest('.block')?.dataset.id); if (!b) return;
+  if (e.target.matches('[data-opt]')) return void (b.opt = +e.target.value);
+  const s = b.slots[e.target.closest('.slot')?.dataset.slot]; if (!s) return;
+  const n = e.target.valueAsNumber;
+  if (e.target.dataset.r) s.ramp[e.target.dataset.r] = n; else s.v = n;
+});
+list.addEventListener('click', e => {
+  const blockEl = e.target.closest('.block'); if (!blockEl) return;
+  const b = byId(blockEl.dataset.id), act = e.target.dataset.act;
+  if (act === 'toggle') b.on = !b.on;
+  else if (act === 'remove') state.stack = state.stack.filter(x => x !== b);
+  else if (act === 'unpill') delete b.slots[e.target.closest('.slot').dataset.slot].ramp;
+  else if (armed && e.target.closest('.slot')) return e.preventDefault(), addRamp(e.target.closest('.slot'));
+  else return;
+  render();
+});
+list.addEventListener('dragstart', e => {
+  if (!e.target.classList?.contains('block')) return;   // not a text selection inside an input
+  drag = {kind: 'move', id: +e.target.dataset.id};
+  e.dataTransfer.setData('text/plain', 'block'); e.dataTransfer.effectAllowed = 'move';
+});
+
+$('palette').innerHTML = Object.entries(DEFS).map(([type, d]) =>
+  `<button class="block mini" draggable="true" data-new="${type}" style="--c:${d.color}">${d.name}</button>`).join('');
+$('palette').addEventListener('click', e => {
+  const type = e.target.dataset.new; if (!type) return;
+  state.stack.push(make(type)); render();
+});
+$('palette').addEventListener('dragstart', e => {
+  const type = e.target.dataset?.new; if (!type) return;
+  drag = {kind: 'new', type}; e.dataTransfer.setData('text/plain', 'block'); e.dataTransfer.effectAllowed = 'copy';
+});
+$('ramp').addEventListener('dragstart', e => {
+  drag = {kind: 'pill'}; e.dataTransfer.setData('text/plain', 'ramp'); e.dataTransfer.effectAllowed = 'copy';
+});
+$('ramp').onclick = () => setArmed(!armed);
+addEventListener('keydown', e => { if (e.key === 'Escape') setArmed(false); });
+
+function clearDrop() { marker.remove(); list.querySelector('.slot.hot')?.classList.remove('hot'); }
+function dropIndex(y) {
+  let i = 0;
+  for (const el of list.querySelectorAll('.block')) { const r = el.getBoundingClientRect(); if (y > r.top + r.height / 2) i++; }
+  return i;
+}
+zone.addEventListener('dragover', e => {
+  if (!drag) return;
+  if (drag.kind === 'pill') {
+    const slot = e.target.closest?.('.slot');
+    list.querySelector('.slot.hot')?.classList.remove('hot');
+    if (slot) { e.preventDefault(); slot.classList.add('hot'); }
+    return;
+  }
+  e.preventDefault();
+  list.insertBefore(marker, list.querySelectorAll('.block')[dropIndex(e.clientY)] || null);
+});
+zone.addEventListener('dragleave', e => { if (!zone.contains(e.relatedTarget)) clearDrop(); });
+zone.addEventListener('drop', e => {
+  if (!drag) return;
+  e.preventDefault();
+  if (drag.kind === 'pill') { const slot = e.target.closest?.('.slot'); clearDrop(); if (slot) addRamp(slot); return; }
+  marker.remove();
+  let i = dropIndex(e.clientY);
+  if (drag.kind === 'new') state.stack.splice(i, 0, make(drag.type));
+  else {
+    const from = state.stack.findIndex(b => b.id === drag.id);
+    const [b] = state.stack.splice(from, 1);
+    state.stack.splice(from < i ? i - 1 : i, 0, b);
+  }
+  render();
+});
+addEventListener('dragend', () => { drag = null; clearDrop(); });
+
+// ---------- go ----------
+render();
+if (!gl) say("This browser has WebGL2 turned off, so the preview can't draw. Try a current Chrome, Firefox or Safari.");
+else try { setupGL(); requestAnimationFrame(frame); }
+catch (err) { console.error(err); say('The preview failed to start: ' + err.message); }
+</script>
+</body>
+</html>
