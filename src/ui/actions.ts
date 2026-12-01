@@ -1,0 +1,61 @@
+import { media } from './media';
+import { clock, store } from './store';
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+export function say(message: string | null): void { store.set({ message }); }
+export function play(): void { store.set({ playing: true, message: null }); }
+export function pause(): void { store.set({ playing: false, message: null }); }
+export function seek(t: number): void {
+  clock.t = clamp(Number.isFinite(t) ? t : 0, 0, store.get().project.duration);
+  say(null);
+}
+export function setDuration(seconds: number): void {
+  if (!Number.isFinite(seconds)) return;
+  const duration = clamp(seconds, 0.1, 600);
+  clock.t = Math.min(clock.t, duration);
+  store.set({ project: { ...store.get().project, duration }, message: null });
+}
+
+function load<T extends HTMLVideoElement | HTMLImageElement>(el: T, url: string, ready: string): Promise<T> {
+  return new Promise((resolve, reject) => {
+    el.addEventListener(ready, () => resolve(el), { once: true });
+    el.addEventListener('error', () => reject(new Error('load')), { once: true });
+    el.src = url;
+  });
+}
+
+export async function loadSource(file: File): Promise<void> {
+  const isVideo = file.type.startsWith('video/');
+  if (!isVideo && !file.type.startsWith('image/')) return say("that's not a video or picture");
+  const url = URL.createObjectURL(file);
+  try {
+    let video: HTMLVideoElement | null = null, image: HTMLImageElement | null = null;
+    if (isVideo) {
+      const v = document.createElement('video');
+      v.muted = true; v.loop = true; v.playsInline = true; v.preload = 'auto';
+      video = await load(v, url, 'loadeddata');
+      if (!(v.duration > 0) || !Number.isFinite(v.duration)) throw new Error('empty');
+    } else {
+      image = await load(document.createElement('img'), url, 'load');
+    }
+    const old = media.video?.src || media.image?.src;
+    if (old) URL.revokeObjectURL(old);
+    Object.assign(media, {
+      sourceFile: file, video, image,
+      sourceWidth: video?.videoWidth ?? image!.naturalWidth,
+      sourceHeight: video?.videoHeight ?? image!.naturalHeight,
+      sourceDuration: video?.duration ?? 0,
+    });
+    const { project } = store.get();
+    const bare = Object.keys(project.nodes).every((id) => id === 'source' || id === 'out');
+    store.set({
+      project: { ...project, media: { ...project.media, source: file.name }, ...(bare ? { duration: clamp(video?.duration ?? 10, 0.1, 600) } : {}) },
+      mediaVersion: store.get().mediaVersion + 1, message: null,
+    });
+    clock.t = Math.min(clock.t, store.get().project.duration);
+  } catch {
+    URL.revokeObjectURL(url);
+    say("this browser can't play that video");
+  }
+}
