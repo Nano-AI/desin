@@ -52,9 +52,9 @@ export async function exportMp4(o: {
     const quality = new Quality('high');
     const video = new CanvasSource(canvas, { codec: 'avc', quality });
     output.addVideoTrack(video, { frameRate: fps });
+    // no AAC or Opus encoder: the video still exports, without sound
     const codec = songBuffer && await getFirstEncodableAudioCodec(['aac', 'opus'],
       { numberOfChannels: songBuffer.numberOfChannels, sampleRate: songBuffer.sampleRate, quality });
-    if (songBuffer && !codec) throw new Error('no audio encoder');
     const audio = codec ? new AudioSampleSource({ codec, quality }) : null;
     if (audio) output.addAudioTrack(audio);
     await output.start();
@@ -66,7 +66,9 @@ export async function exportMp4(o: {
       const n = channels[0].length;
       const data = new Float32Array(channels.length * n);
       channels.forEach((ch, c) => data.set(ch, c * n));
-      await audio.add(new AudioSample({ data, format: 'f32-planar', numberOfChannels: channels.length, sampleRate: songBuffer.sampleRate, timestamp: 0 }));
+      // AudioSampleSource.add does not close what it is given
+      const sample = new AudioSample({ data, format: 'f32-planar', numberOfChannels: channels.length, sampleRate: songBuffer.sampleRate, timestamp: 0 });
+      try { await audio.add(sample); } finally { sample.close(); }
       audio.close();
     }
 

@@ -1,6 +1,7 @@
 import { beforeEach, expect, test } from 'vitest';
 import {
-  applyAnalysis, insert, loadSource, plug, remove, say, seek, setBpm, setDuration, setFirstBeat, setSlider, setSongOffset, toggleRamp, usable,
+  applyAnalysis, cancelExport, exportVideo, insert, loadSource, plug, remove, say, seek, setBpm, setDuration, setFirstBeat, setSlider,
+  setSongOffset, toggleRamp, usable,
 } from './actions';
 import { media, timing } from './media';
 import { lengthText, shouldCommit } from './Timeline';
@@ -81,6 +82,25 @@ test('plug adds a signal to a slider', () => {
   plug('kick', g, 'amount');
   const [s] = store.get().project.nodes[g].params.amount.signals;
   expect(store.get().project.nodes[s].type).toBe('kick');
+});
+test('RF5: no WebCodecs gives a plain message', async () => {
+  await exportVideo({ canExport: () => false, exportMp4: async () => { throw new Error('unreachable'); }, download() {} });
+  expect(store.get().message).toBe('export needs a newer browser');
+  expect(store.get().exporting).toBeNull();
+});
+test('RF5: cancelling leaves no download and no message', async () => {
+  let downloaded = false;
+  const run = exportVideo({
+    canExport: () => true, download() { downloaded = true; },
+    exportMp4: o => new Promise((_, reject) => o.signal.addEventListener('abort', () => reject(new DOMException('', 'AbortError')))),
+  });
+  expect(store.get().exporting).not.toBeNull();
+  cancelExport(); await run;
+  expect(downloaded).toBe(false); expect(store.get().exporting).toBeNull(); expect(store.get().message).toBeNull();
+});
+test('a failed export says so and unlocks the interface', async () => {
+  await exportVideo({ canExport: () => true, download() {}, exportMp4: async () => { throw new Error('boom'); } });
+  expect(store.get().message).toBe("export didn't work"); expect(store.get().exporting).toBeNull();
 });
 test('reset forgets the song', () => {
   applyAnalysis({ bpm: 128, firstBeat: 0.1, hits: { kick: [0.1], snare: [], hat: [] } }, 180);

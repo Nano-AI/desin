@@ -22,7 +22,8 @@ export function Graph() {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target instanceof Element ? e.target : null;
       if (t?.closest('dialog')) return;   // the picker handles its own keys
-      const { selected } = store.get();
+      const { selected, exporting } = store.get();
+      if (exporting) return;   // the interface is inert while exporting
       if (e.key === 'Escape') select(null);
       else if ((e.key === 'Delete' || e.key === 'Backspace') && selected && !t?.closest('input')) remove(selected);
     };

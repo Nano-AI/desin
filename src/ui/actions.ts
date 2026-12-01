@@ -1,7 +1,9 @@
 import { analyse, type Analysis } from '../audio/analyse';
+import { canExport, exportMp4 } from '../export/exportMp4';
 import { addSignal, insertOnEdge, removeNode, setParam, setRange } from '../model/graph';
 import type { Edge, NodeId, PictureType, SignalType } from '../model/types';
-import { media } from './media';
+import { media, timing } from './media';
+import { resultPng } from './preview';
 import { clock, store, type AppState } from './store';
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -134,6 +136,40 @@ async function takeSong(file: File, buffer: AudioBuffer): Promise<void> {
   applyAnalysis(analysis, buffer.duration);
   const { project } = store.get();
   store.set({ project: { ...project, media: { ...project.media, song: file.name } } });
+}
+
+function download(blob: Blob, name: string): void {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);   // once the browser has picked the download up
+}
+
+let exportController: AbortController | null = null;
+
+export async function exportVideo(deps = { canExport, exportMp4, download }): Promise<void> {
+  if (!deps.canExport()) return say('export needs a newer browser');
+  const { project } = store.get();
+  const controller = exportController = new AbortController();
+  // 30 fps until the exporter knows the source's own rate
+  store.set({ exporting: { done: 0, total: Math.round(project.duration * 30) }, message: null });
+  try {
+    const { blob } = await deps.exportMp4({
+      project, timing: timing(), sourceFile: media.sourceFile, image: media.image, songBuffer: media.songBuffer,
+      onProgress: (done, total) => store.set({ exporting: { done, total } }), signal: controller.signal,
+    });
+    deps.download(blob, 'desin.mp4');
+  } catch {
+    if (!controller.signal.aborted) say("export didn't work");
+  } finally {
+    exportController = null;
+    store.set({ exporting: null });
+  }
+}
+export function cancelExport(): void { exportController?.abort(); }
+
+export function savePng(): void {
+  resultPng().then((blob) => { if (blob) download(blob, 'desin.png'); });
 }
 
 export async function loadSong(file: File): Promise<void> {

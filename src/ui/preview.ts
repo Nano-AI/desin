@@ -9,8 +9,15 @@ export function registerThumb(node: NodeId, canvas: HTMLCanvasElement | null): v
   if (canvas) thumbs.set(node, canvas); else thumbs.delete(node);
 }
 
+let snapshot: (() => Promise<Blob | null>) | null = null;
+// the result as a PNG; toBlob copies the canvas at once, while present()'s drawing is still there
+export function resultPng(): Promise<Blob | null> {
+  return snapshot ? snapshot() : Promise.resolve(null);
+}
+
 export function startPreview(canvas: HTMLCanvasElement): () => void {
   const engine = new Engine(canvas);
+  snapshot = () => { engine.present('out'); return new Promise((resolve) => canvas.toBlob(resolve, 'image/png')); };
   let raf = 0, last = 0, frame = 0, w = 0, h = 0;
   let lastT = 0, lastOffset = 0, wasPlaying = false, blocked = false;
   const tick = (now: number) => {
@@ -72,5 +79,5 @@ export function startPreview(canvas: HTMLCanvasElement): () => void {
     engine.present(selected ?? 'out');
   };
   raf = requestAnimationFrame(tick);
-  return () => { cancelAnimationFrame(raf); engine.dispose(); };
+  return () => { cancelAnimationFrame(raf); snapshot = null; engine.dispose(); };
 }
