@@ -204,11 +204,12 @@ export function applyAnalysis(a: Analysis, songDuration: number, name: string): 
 export function setBpm(bpm: number): void { const p = now(); commit(retime(p, bpm, p.firstBeat, p.songOffset), {}, 'bpm'); }
 export function setFirstBeat(seconds: number): void { const p = now(); commit(retime(p, p.bpm, seconds, p.songOffset), {}, 'firstBeat'); }
 export function setSongOffset(seconds: number): void { const p = now(); commit(retime(p, p.bpm, p.firstBeat, seconds), {}, 'songOffset'); }
-// The song the project names but has not loaded: the song strip asks for it, unless the result is already asking for
-// that same file as its video (its sound comes back with it).
+// The song the project names but has not loaded: the song strip asks for it, unless it is the sound of the video loaded
+// now (on its way, or unreadable: asking for the same file cannot help), or the result is already asking for that same
+// file as its video (its sound comes back with it).
 export function missingSong(): string | null {
   const p = now(), { song, source } = p.media;
-  if (song === null || media.songFile) return null;
+  if (song === null || media.songFile || song === media.sourceFile?.name) return null;
   return song === source && !media.sourceFile && needsVideo(p) ? null : song;
 }
 
@@ -270,7 +271,7 @@ export async function loadSource(file: File): Promise<void> {
       sourceHeight: video?.videoHeight ?? image!.height,
       sourceDuration: video?.duration ?? 0,
     });
-    const project = now();
+    const project = now(), was = project.media.source;
     const bare = Object.keys(project.nodes).every((id) => id === 'source' || id === 'out');
     loaded({ ...project, media: { ...project.media, source: file.name }, ...(bare ? { duration: clamp(video?.duration ?? 10, 0.1, 600) } : {}) },
       video ? { playing: true } : {});
@@ -278,9 +279,9 @@ export async function loadSource(file: File): Promise<void> {
     // Unless the user chose a song, or the project names another, the new video's own sound becomes the song; a picture
     // without sound takes the last video's away.
     // ponytail: reads the whole video file into memory to decode its sound; very large files may fail and stay silent.
-    if (replacesSong('video', media.songFrom, now().media.song, file.name)) {
+    if (replacesSong('video', media.songFrom, now().media.song, file.name, was)) {
       (video ? decode(file) : Promise.resolve(null)).then((b) => {
-        if (b) return takeSong(file, b, 'video');
+        if (b) return takeSong(file, b, 'video', was);
         if (media.songFrom === 'video' && media.sourceFile === file) dropSong();
       });
     }
@@ -296,17 +297,18 @@ async function decode(file: File): Promise<AudioBuffer | null> {
 }
 
 // A song the user chose always wins. A video's own sound replaces another video's sound; with no song loaded it becomes
-// the song only when the project (naming `named`) names no song or names this file, so a different song the project
-// names is still asked for. Asked again when a song is ready, so whichever finishes analysing first, the user's song
-// ends up playing.
-export const replacesSong = (next: SongFrom, current: SongFrom | null, named: string | null, name: string): boolean =>
-  next === 'user' || current === 'video' || (current === null && (named === null || named === name));
+// the song only when the project (naming `named`) names no song, names this file, or names the video `was` that this
+// one replaces (that video's sound), so a different song the project names is still asked for. Asked again when a song
+// is ready, so whichever finishes analysing first, the user's song ends up playing.
+export const replacesSong = (next: SongFrom, current: SongFrom | null, named: string | null, name: string, was: string | null): boolean =>
+  next === 'user' || current === 'video' || (current === null && (named === null || named === name || named === was));
 
-async function takeSong(file: File, buffer: AudioBuffer, from: SongFrom): Promise<void> {
+// was: for a video's sound, the video the project named before this one
+async function takeSong(file: File, buffer: AudioBuffer, from: SongFrom, was: string | null): Promise<void> {
   say('listening');
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));   // let it show before analyse holds the page
   // meanwhile the user may have chosen a song, or another video replaced this one
-  if (!replacesSong(from, media.songFrom, now().media.song, file.name) || (from === 'video' && media.sourceFile !== file)) return say(null);
+  if (!replacesSong(from, media.songFrom, now().media.song, file.name, was) || (from === 'video' && media.sourceFile !== file)) return say(null);
   const mono = new Float32Array(buffer.length), n = buffer.numberOfChannels;
   for (let c = 0; c < n; c++) {
     const d = buffer.getChannelData(c);
@@ -368,7 +370,7 @@ export function savePng(): void {
 
 export async function loadSong(file: File): Promise<void> {
   const buffer = await decode(file);
-  if (buffer) await takeSong(file, buffer, 'user');
+  if (buffer) await takeSong(file, buffer, 'user', null);
   else say("this browser can't play that song");
 }
 

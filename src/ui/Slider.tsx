@@ -63,8 +63,8 @@ export function Slider({ node, def, param, marks, ramp, children }: {
       <div className="head">
         <span>{def.name}</span>
         {wide && box('start', def.name)}
-        {ramp && <Tip label="change over time">
-          <button aria-label="change over time" aria-pressed={param.end !== null} onClick={() => toggleRamp(node, def.name)}>
+        {ramp && <Tip label="over time">
+          <button aria-label="over time" aria-pressed={param.end !== null} onClick={() => toggleRamp(node, def.name)}>
             <Icon name="ramp" size={16} />
           </button>
         </Tip>}

@@ -286,14 +286,14 @@ test('the clock reads position / length', () => {
   expect(clockText(4, 12.2)).toBe('0:04 / 0:12');
 });
 test('a video sound replaces no song or a video sound, never a song the user dropped', () => {
-  expect(replacesSong('video', null, null, 'v.mp4')).toBe(true);
-  expect(replacesSong('video', 'video', 'old.mp4', 'v.mp4')).toBe(true);    // the next video's sound replaces the last video's
-  expect(replacesSong('video', 'user', 's.mp3', 'v.mp4')).toBe(false);      // a dropped song is kept
+  expect(replacesSong('video', null, null, 'v.mp4', null)).toBe(true);
+  expect(replacesSong('video', 'video', 'old.mp4', 'v.mp4', 'old.mp4')).toBe(true);    // the next video's sound replaces the last video's
+  expect(replacesSong('video', 'user', 's.mp3', 'v.mp4', null)).toBe(false);           // a dropped song is kept
 });
 test('a song the user chose wins over a video sound, whichever finishes first', () => {
-  expect(replacesSong('user', 'video', 'v.mp4', 's.mp3')).toBe(true);     // the video's sound came first: the song replaces it
-  expect(replacesSong('video', 'user', 's.mp3', 'v.mp4')).toBe(false);    // the song came first: the video's sound, finishing later, is dropped
-  expect(replacesSong('user', 'user', 's.mp3', 't.mp3')).toBe(true);
+  expect(replacesSong('user', 'video', 'v.mp4', 's.mp3', 'v.mp4')).toBe(true);   // the video's sound came first: the song replaces it
+  expect(replacesSong('video', 'user', 's.mp3', 'v.mp4', null)).toBe(false);     // the song came first: the video's sound, finishing later, is dropped
+  expect(replacesSong('user', 'user', 's.mp3', 't.mp3', null)).toBe(true);
 });
 test('effect tiles start from the loose wire\'s picture, else the selected picture, else the video', () => {
   expect(pictureFrom()).toBe('source');
@@ -470,20 +470,23 @@ test('R1: a loose end hanging from a node the project no longer has fits nothing
 test('R2: a video\'s own sound does not take the place of a different song the project names', () => {
   restore(serialise({ ...createProject(), bpm: 174, firstBeat: 0.1, media: { source: null, song: 'beat.wav' } }));   // a reload
   const named = store.get().project.media.song;
-  expect(replacesSong('video', media.songFrom, named, 'rose.webm')).toBe(false);   // rose.webm, with sound, is dropped
+  expect(replacesSong('video', media.songFrom, named, 'rose.webm', null)).toBe(false);   // rose.webm, with sound, is dropped
   expect(media.songFile).toBeNull();
   expect(store.get().project).toMatchObject({ bpm: 174, firstBeat: 0.1 });
   expect(missingSong()).toBe('beat.wav');
-  expect(replacesSong('video', null, 'rose.webm', 'rose.webm')).toBe(true);        // the song was this video's own sound
-  expect(replacesSong('video', null, null, 'rose.webm')).toBe(true);               // the project names no song
+  expect(replacesSong('video', null, 'beat.wav', 'rose.webm', 'v.mp4')).toBe(false);   // likewise after another video
+  expect(replacesSong('video', null, 'rose.webm', 'rose.webm', null)).toBe(true);       // the song was this video's own sound
+  expect(replacesSong('video', null, null, 'rose.webm', null)).toBe(true);              // the project names no song
+  // the song was the sound of the video this one replaces (a.mp4 / a.mp4, reloaded, then b.mp4 dropped): b's sound takes over
+  expect(replacesSong('video', null, 'a.mp4', 'b.mp4', 'a.mp4')).toBe(true);
 });
 test('R3: a song that was the video\'s own sound is asked for unless the video\'s prompt already asks for it', () => {
   restore(serialise({ ...createProject(), media: { source: 'v.mp4', song: 'v.mp4' } }));
   expect(missingSong()).toBeNull();                       // the result shows the video, and asks for v.mp4
   addFrom('fill', 0, 0, { at: { to: 'out', index: 0 } });   // fill -> out: the video is not needed, nothing asks for it
   expect(missingSong()).toBe('v.mp4');
-  undo(); media.sourceFile = new File([], 'v.mp4');       // the video is back, but not its sound
-  expect(missingSong()).toBe('v.mp4');
+  media.sourceFile = new File([], 'v.mp4');               // dropped: its sound is on its way, or could not be read
+  expect(missingSong()).toBeNull();                       // asking for the same file again cannot help
 });
 test('R4: undo keys are left to the fields you type in', () => {
   expect(hasOwnUndo('textarea', 'textarea')).toBe(true);

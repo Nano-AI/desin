@@ -25,7 +25,6 @@ export function Knobs() {
       {node.inputs.map((from, i) => (
         <div key={i} className="slider input">
           <div className="head">
-            <i className="glyph picture" />
             {wireList({ to: node.id, index: i }, `input ${i + 1}`, from)}
           </div>
         </div>
