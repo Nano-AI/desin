@@ -1,9 +1,16 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { compile } from './expr';
 import { addNode, connectParam, createProject, setCode, setParam } from './graph';
-import { beatPosition, drivesOf, keysAt, numberValue, samples } from './params';
+import { beatPosition, drivesOf, keysAt, numberValue, samples, valuesAt } from './params';
 import { onWire } from './fixtures';
 import { NUMBERS } from './registry';
 import type { NodeId, NumberType, Project, Timing } from './types';
+
+// compile is called once each time a code node is worked out: counting its calls counts code node evaluations
+vi.mock('./expr', async (original) => {
+  const m = await original<typeof import('./expr')>();
+  return { ...m, compile: vi.fn(m.compile) };
+});
 
 const T: Timing = { bpm: 120, firstBeat: 0, songOffset: 0, hits: { kick: [1], snare: [], hat: [] } };
 const g = onWire(createProject(), { to: 'out', index: 0 }, 'glitch');   // duration 10
@@ -97,6 +104,38 @@ test('samples are a number\'s values over the whole clip, with the lowest and hi
   expect([bar.lo, bar.hi]).toEqual([0, 5]);
   expect(samples(setCode(n.project, n.id, 'length'), n.id, T, 4)).toEqual({ values: [10, 10, 10, 10, 10], lo: 10, hi: 10 });
   expect(samples({ ...setCode(n.project, n.id, 'length'), duration: 30 }, n.id, T, 1).values).toEqual([30, 30]);
+});
+// a chain of n code nodes, each `a + 1` with its a wired from the one before
+function chain(n: number): { project: Project; ids: NodeId[] } {
+  let project = createProject();
+  const ids: NodeId[] = [];
+  for (let i = 0; i < n; i++) {
+    const c = addNode(project, 'code', 0, 0);
+    project = setCode(c.project, c.id, 'a + 1');
+    if (ids.length) project = connectParam(project, ids[ids.length - 1], { node: c.id, param: 'a' });
+    ids.push(c.id);
+  }
+  return { project, ids };
+}
+test('valuesAt gives each node the value numberValue gives it', () => {
+  const { project, ids } = chain(5);
+  const k = wire(project, 'kick', ids[0], 'b');
+  const p = setCode(k.project, ids[0], 'a + 1 + b');
+  const m = addNode(p, 'multiply', 0, 0); const tm = wire(m.project, 'time', m.id, 'a');
+  const q = connectParam(tm.project, ids[4], { node: m.id, param: 'b' });
+  const all = [...ids, k.id, m.id, tm.id, ids[2]];
+  for (const t of [0, 1, 1.3, 4.75]) expect(valuesAt(q, all, t, T), `${t} s`).toEqual(all.map((id) => numberValue(q, id, t, T)));
+  expect(valuesAt(q, [], 1, T)).toEqual([]);
+});
+test('valuesAt works out each node of a 200-node chain once', () => {
+  const { project, ids } = chain(200);
+  vi.mocked(compile).mockClear();
+  const vs = valuesAt(project, ids, 2, T);
+  expect(vi.mocked(compile)).toHaveBeenCalledTimes(200);
+  expect(vs[199]).toBe(200);
+  vi.mocked(compile).mockClear();
+  ids.forEach((id) => numberValue(project, id, 2, T));
+  expect(vi.mocked(compile)).toHaveBeenCalledTimes((200 * 201) / 2);   // one at a time, each walks its whole chain
 });
 test('RF2: loops and bad numbers give 0, never NaN or a crash', () => {
   const add = addNode(createProject(), 'add', 0, 0);

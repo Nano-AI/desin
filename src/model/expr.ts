@@ -18,8 +18,9 @@ export function randomAt(n: number, seed: number): number {
 
 const VARS = new Set(['a', 'b', 'c', 'd', 't', 'beat', 'bar', 'progress', 'length', 'bpm', 'kick', 'snare', 'hat']);
 const CONSTS = new Map([['pi', Math.PI], ['tau', 2 * Math.PI]]);
-// the word operators, read as the signs they stand for; they, and `if`, are never names
-const WORD_OPS = new Map([['and', '&&'], ['or', '||'], ['not', '!']]);
+// `and` and `or`, read as the signs they stand for. They, `not` and `if` are never names: none is in the tables above
+// or FUNCS, and the parser takes `not` and `if` where they belong.
+const WORD_OPS = new Map([['and', '&&'], ['or', '||']]);
 const fract = (x: number) => x - Math.floor(x);
 const clamp01 = (x: number) => Math.min(Math.max(x, 0), 1);
 const FUNCS = new Map<string, (...x: number[]) => number>(Object.entries({
@@ -81,7 +82,7 @@ const FUNCS = new Map<string, (...x: number[]) => number>(Object.entries({
 const arity = (name: string) => (name === 'if' ? 3 : FUNCS.get(name)?.length ?? 0);
 
 // every name a formula may use
-export const NAMES: readonly string[] = [...VARS, ...CONSTS.keys(), ...FUNCS.keys(), 'if', ...WORD_OPS.keys()];
+export const NAMES: readonly string[] = [...VARS, ...CONSTS.keys(), ...FUNCS.keys(), 'if', 'not', ...WORD_OPS.keys()];
 // The word list under the formula box: every name, and the comparison signs, with the text a press puts in (a call's
 // brackets and commas, for its arguments).
 const GROUPS = {
@@ -102,8 +103,9 @@ const BINARY: Record<string, (x: number, y: number) => number> = {
   '<': (x, y) => (x < y ? 1 : 0), '>': (x, y) => (x > y ? 1 : 0), '<=': (x, y) => (x <= y ? 1 : 0), '>=': (x, y) => (x >= y ? 1 : 0),
   '+': (x, y) => x + y, '-': (x, y) => x - y, '*': (x, y) => x * y, '/': (x, y) => x / y, '%': (x, y) => x % y,
 };
-// loosest first
+// loosest first; the word `not` binds between `&&` and the comparisons (the sign `!` binds tightly, with unary minus)
 const LEVELS = [['||'], ['&&'], ['==', '!='], ['<', '>', '<=', '>='], ['+', '-'], ['*', '/', '%']];
+const NOT_LEVEL = 2;
 const TOKEN = /\s*(?:(\d+\.?\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?)|([a-z_]\w*)|(<=|>=|==|!=|&&|\|\||[-+*/%!<>?:(),]))/iy;
 
 const MISSING = { ')': 'missing bracket', ':': 'missing colon', ',': 'missing comma' };
@@ -139,6 +141,7 @@ function parse(code: string, uses: Set<string>): Fn {
   };
   const binary = (level: number): Fn => {
     if (level === LEVELS.length) return unary();
+    if (level === NOT_LEVEL && toks[i] === 'not') { i++; const f = binary(level); return (v) => (f(v) ? 0 : 1); }
     let left = binary(level + 1);
     while (LEVELS[level].includes(toks[i])) {
       const op = BINARY[toks[i++]];

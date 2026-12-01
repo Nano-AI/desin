@@ -130,7 +130,7 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .keys circle { fill: #000; stroke: #fff; stroke-width: 1.5px; cursor: grab; }
 .keys circle.on { fill: #fff; }
 /* a number's value over the clip; the playhead is the white line */
-.plot { display: block; outline: 1px solid #2a2a2a; outline-offset: -1px; }
+.plot { display: block; flex: none; outline: 1px solid #2a2a2a; outline-offset: -1px; }
 .plot svg { overflow: visible; }
 .plot polyline { fill: none; stroke: #ff3ea5; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
 .plot.broken polyline { stroke: #8a8a8a; }

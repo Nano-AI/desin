@@ -49,15 +49,33 @@ test('a deep formula is refused or run, never a crash', () => {
 });
 
 test('if picks a branch and runs only that one', () => {
-  expect(run('if(1, 2, 3)')).toBe(2); expect(run('if(0, 2, 3)')).toBe(3); expect(run('if(0, 1/0, 5)')).toBe(5);
+  expect(run('if(1, 2, 3)')).toBe(2); expect(run('if(0, 2, 3)')).toBe(3);
   expect(run('if(t > 1, a, b)', { t: 2, a: 7, b: 8 })).toBe(7);
   for (const bad of ['if(1, 2)', 'if(1, 2, 3, 4)', 'if()']) expect(compile(bad), bad).toMatchObject({ ok: false, error: 'wrong count' });
+  // the inputs count their reads: the branch not taken is never read
+  for (const [cond, want] of [[0, { a: 0, b: 1 }], [1, { a: 1, b: 0 }]] as const) {
+    const reads = { a: 0, b: 0 };
+    const vars = { get a() { reads.a++; return 7; }, get b() { reads.b++; return 8; } };
+    const c = compile(`if(${cond}, a, b)`);
+    expect(c.ok && c.run(vars)).toBe(cond ? 7 : 8);
+    expect(reads, `if(${cond}, a, b)`).toEqual(want);
+  }
 });
 test('and, or and not are the signs in words, never names', () => {
   expect(run('1 and 0')).toBe(0); expect(run('1 or 0')).toBe(1); expect(run('not 0')).toBe(1);
   expect(run('1 and 1')).toBe(1); expect(run('not 1 or 0')).toBe(run('!1 || 0'));
-  for (const bad of ['and', 'or', 'not', 'and + 1', 'and(1)', 'not(1, 2)', '1 and', 'if'])
+  for (const bad of ['and', 'or', 'not', 'and + 1', 'and(1)', 'not(1, 2)', '1 and', 'if', 'if(1, not, 2)', 'not + 1', 'a not b'])
     expect(compile(bad), bad).toMatchObject({ ok: false, error: expect.any(String) });
+});
+test('the word not binds looser than a comparison and tighter than and; the sign ! stays tight', () => {
+  expect(run('not kick > 0.5', { kick: 0.3 })).toBe(1);   // not (kick > 0.5)
+  expect(run('!kick > 0.5', { kick: 0.3 })).toBe(0);      // (!kick) > 0.5
+  expect(run('not a and b', { a: 0, b: 0 })).toBe(0);     // (not a) and b
+  expect(run('not a or b', { a: 1, b: 1 })).toBe(1);      // (not a) or b
+  expect(run('not a == b', { a: 1, b: 2 })).toBe(1);      // not (a == b)
+  expect(run('not not 0')).toBe(0); expect(run('not not 3')).toBe(1);
+  const c = compile('not a and not b');
+  expect(c.ok && [...c.uses].sort()).toEqual(['a', 'b']);
 });
 test('maths, waves and noise', () => {
   expect(run('remap(5, 0, 10, 0, 1)')).toBe(0.5); expect(run('remap(5, 2, 2, 7, 9)')).toBe(7); expect(run('remap(20, 0, 10, 0, 1)')).toBe(2);

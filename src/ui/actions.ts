@@ -54,9 +54,10 @@ function step(back: boolean): void {
 }
 export const undo = () => step(true);
 export const redo = () => step(false);
-// a field that keeps the browser's own undo: a textarea, or an input typed into (a slider has no undo of its own)
-export const hasOwnUndo = (tag: string, type: string): boolean =>
-  tag === 'textarea' || (tag === 'input' && !['range', 'checkbox', 'button'].includes(type));
+// A field that keeps the browser's own undo: a textarea, or an input typed into (a slider has no undo of its own). Not
+// the formula box: the word list puts text in it that the browser never saw typed, so there undo is the app's.
+export const hasOwnUndo = (tag: string, type: string, label: string | null = null): boolean =>
+  (tag === 'textarea' && label !== 'formula') || (tag === 'input' && !['range', 'checkbox', 'button'].includes(type));
 
 // a node's name on screen: its label, numbered from the second node of the same type on ("kick", "kick 2")
 const names = new WeakMap<Project['nodes'], Record<NodeId, string>>();
@@ -177,12 +178,14 @@ export function place(node: NodeId, x: number, y: number): void { commit(setPosi
 export function setCodeText(node: NodeId, code: string): void { commit(setCode(now(), node, code), {}, `code:${node}`); }
 // A word from the word list put into a formula at the caret, in place of the selection, with the caret after it (and
 // its space) or inside its first brackets; the formula as it was when the word would make it too long. A space keeps
-// it from running into a word next to it, and a comparison sign gets one each side unless one is there already.
+// it from running into a word next to it, and a comparison sign gets one each side unless one is there already (and
+// none before it at the start of the text or right after a bracket).
 const wordy = (ch: string | undefined) => ch !== undefined && /[\w.]/.test(ch);
 export function insertWord(code: string, selectionStart: number, selectionEnd: number, insert: string): { code: string; caret: number } {
   const sign = !/[\w.]/.test(insert);
-  const space = (neighbour: string | undefined, end: string) => ((sign ? !/\s/.test(neighbour ?? '') : wordy(neighbour) && wordy(end)) ? ' ' : '');
-  const lead = space(code[selectionStart - 1], insert[0]), trail = space(code[selectionEnd], insert[insert.length - 1]);
+  const before = code[selectionStart - 1], after = code[selectionEnd];
+  const lead = (sign ? before !== undefined && !/[\s(]/.test(before) : wordy(before) && wordy(insert[0])) ? ' ' : '';
+  const trail = (sign ? !/\s/.test(after ?? '') : wordy(after) && wordy(insert[insert.length - 1])) ? ' ' : '';
   const next = code.slice(0, selectionStart) + lead + insert + trail + code.slice(selectionEnd);
   if (next.length > MAX_CODE) return { code, caret: selectionStart };
   const bracket = insert.indexOf('(');

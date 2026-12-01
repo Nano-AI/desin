@@ -12,6 +12,7 @@ import { REGISTRY } from '../model/registry';
 import type { NodeId, NodeType, PictureType } from '../model/types';
 import { media, timing } from './media';
 import { GROUPS, rings, type Point } from './Picker';
+import { curve } from './Plot';
 import { format, snap } from './Slider';
 import { clockText, lengthText, shouldCommit } from './Timeline';
 import { clock, store } from './store';
@@ -255,10 +256,30 @@ test('a word is kept apart from a word it would run into', () => {
   expect(insertWord('sin()', 4, 4, 't')).toEqual({ code: 'sin(t)', caret: 5 });    // no space after a bracket
   expect(insertWord('0.5', 3, 3, 'sin()')).toEqual({ code: '0.5 sin()', caret: 8 }); // still inside the brackets
 });
+test('a pressed word is a step of the app\'s undo, and redo puts it back', () => {
+  const c = add('code', 0, 0);   // 'a'
+  const code = () => store.get().project.nodes[c].code;
+  setCodeText(c, insertWord('a', 1, 1, 'and').code);
+  expect(code()).toBe('a and');
+  undo(); expect(code()).toBe('a');
+  redo(); expect(code()).toBe('a and');
+});
+test('the plot keeps a curve and readable labels for any values', () => {
+  expect(curve({ values: [0, 2, 1], lo: 0, hi: 2 })).toEqual({ points: '0,1 1,0 2,0.5', hi: '2.00', lo: '0.00' });
+  expect(curve({ values: [3, 3], lo: 3, hi: 3 }).points).toBe('0,0.5 1,0.5');   // flat: the middle
+  // a range too wide to subtract is drawn flat, not lost
+  expect(curve({ values: [-1e308, 1e308], lo: -1e308, hi: 1e308 })).toEqual({ points: '0,0.5 1,0.5', hi: '1.0e+308', lo: '-1.0e+308' });
+  expect(curve({ values: [0, 2500000], lo: 0, hi: 2500000 }).hi).toBe('2.5e+6');
+  expect(curve({ values: [0, 1e6], lo: 0, hi: 1e6 }).hi).toBe('1000000.00');
+});
 test('a comparison sign stands apart, unless a space is already there', () => {
   expect(insertWord('kick', 4, 4, '>')).toEqual({ code: 'kick > ', caret: 7 });
   expect(insertWord('kick ', 5, 5, '>=')).toEqual({ code: 'kick >= ', caret: 8 });
   expect(insertWord('a  b', 2, 2, '==')).toEqual({ code: 'a == b', caret: 4 });
+  // nothing before it at the start of the text, or right after a bracket
+  expect(insertWord('', 0, 0, '>')).toEqual({ code: '> ', caret: 2 });
+  expect(insertWord('kick', 0, 0, '<=')).toEqual({ code: '<= kick', caret: 3 });
+  expect(insertWord('if()', 3, 3, '>')).toEqual({ code: 'if(> )', caret: 5 });
 });
 test('a word replaces the selection', () => {
   expect(insertWord('a + b * 2', 4, 9, 'hat')).toEqual({ code: 'a + hat', caret: 7 });
@@ -290,7 +311,7 @@ test('the menu\'s groups hold every type offered exactly once, and none more tha
   expect(groups.map((g) => g.length)).toEqual(GROUP_SIZES);
   for (const g of groups) expect(g.length).toBeLessThanOrEqual(10);
   expect(groups.slice(0, 4)).toEqual([
-    ['ascii', 'crt', 'pixelate', 'halftone', 'dither', 'vhs', 'glitch'], ['colour', 'palette', 'glow', 'rgbsplit', 'edge', 'blur'],
+    ['ascii', 'crt', 'pixelate', 'halftone', 'dither', 'vhs', 'glitch'], ['edge', 'glow', 'rgbsplit', 'colour', 'palette', 'blur'],
     ['mirror', 'move', 'wave', 'displace'], ['mix', 'switch'],
   ]);
 });
@@ -550,6 +571,10 @@ test('R3: a song that was the video\'s own sound is asked for unless the video\'
 });
 test('R4: undo keys are left to the fields you type in', () => {
   expect(hasOwnUndo('textarea', 'textarea')).toBe(true);
+  expect(hasOwnUndo('textarea', 'textarea', 'notes')).toBe(true);
+  // the formula box takes words the browser never saw typed: its undo is the app's
+  expect(hasOwnUndo('textarea', 'textarea', 'formula')).toBe(false);
+  expect(hasOwnUndo('input', 'text', 'formula')).toBe(true);
   expect(hasOwnUndo('input', 'number')).toBe(true);
   expect(hasOwnUndo('input', 'text')).toBe(true);
   for (const type of ['range', 'checkbox', 'button']) expect(hasOwnUndo('input', type), type).toBe(false);

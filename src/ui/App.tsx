@@ -28,12 +28,12 @@ export function App() {
   const depth = useRef(0);
   const [over, setOver] = useState(false);
   useEffect(() => startPreview(canvas.current!), []);
-  // Fields you type in keep the browser's own undo. Nothing is undone under an open menu or list: the add menu, or a
+  // Fields you type in keep the browser's own undo, except the formula box (see hasOwnUndo). Nothing is undone under an open menu or list: the add menu, or a
   // list or right-click menu drawn over the page, may name a node the undo would take away.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target instanceof Element ? e.target : null;
-      if (!(e.metaKey || e.ctrlKey) || (t && hasOwnUndo(t.localName, (t as HTMLInputElement).type))
+      if (!(e.metaKey || e.ctrlKey) || (t && hasOwnUndo(t.localName, (t as HTMLInputElement).type, t.getAttribute('aria-label')))
         || t?.closest('[data-radix-popper-content-wrapper]') || document.querySelector('.radial')) return;
       const k = e.key.toLowerCase();
       if (k === 'z') { e.preventDefault(); (e.shiftKey ? redo : undo)(); }

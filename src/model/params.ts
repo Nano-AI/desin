@@ -98,6 +98,13 @@ export function numberValue(p: Project, id: NodeId, t: number, timing: Timing): 
   return value(p, id, t, timing, new Map());
 }
 
+// Several number nodes' values at one time, sharing one memo, so each node is worked out once however many of them read
+// it. The same as numberValue for each id, as a project holds no loops.
+export function valuesAt(p: Project, ids: NodeId[], t: number, timing: Timing): number[] {
+  const seen: Seen = new Map();
+  return ids.map((id) => value(p, id, t, timing, seen));
+}
+
 // a number node's value at n + 1 evenly spaced times from the start of the clip to its end, and the lowest and highest
 export function samples(p: Project, id: NodeId, timing: Timing, n: number): { values: number[]; lo: number; hi: number } {
   const values = Array.from({ length: n + 1 }, (_, i) => numberValue(p, id, (p.duration * i) / n, timing));
