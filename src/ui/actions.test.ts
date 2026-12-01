@@ -1,8 +1,9 @@
 import { beforeEach, expect, test } from 'vitest';
 import {
   applyAnalysis, cancelExport, exportVideo, insert, loadSource, plug, remove, say, seek, setBpm, setDuration, setFirstBeat, setSlider,
-  setSongOffset, toggleRamp, usable,
+  setSongOffset, toggleRamp, usable, openProject, restore,
 } from './actions';
+import { serialise } from '../model/file';
 import { media, timing } from './media';
 import { lengthText, shouldCommit } from './Timeline';
 import { clock, store } from './store';
@@ -106,4 +107,23 @@ test('reset forgets the song', () => {
   applyAnalysis({ bpm: 128, firstBeat: 0.1, hits: { kick: [0.1], snare: [], hat: [] } }, 180);
   store.reset();
   expect(media.songDuration).toBe(0); expect(timing().hits.kick).toEqual([]);
+});
+
+test('a bad project file leaves the current project alone', async () => {
+  insert({ to: 'out', index: 0 }, 'crt'); const before = store.get().project;
+  await openProject(new File(['{nope'], 'x.json', { type: 'application/json' }));
+  expect(store.get().project).toBe(before);
+  expect(store.get().message).toBe("that file isn't a desin project");
+});
+test('restore ignores unreadable autosaves', () => {
+  const before = store.get().project;
+  restore('{nope'); restore(null);
+  expect(store.get().project).toBe(before);
+});
+test('opening a project replaces the graph and resets selection and playhead', async () => {
+  insert({ to: 'out', index: 0 }, 'crt'); const saved = store.get().project;
+  store.reset(); insert({ to: 'out', index: 0 }, 'glitch'); clock.t = 3;
+  await openProject(new File([serialise(saved)], 'a.json'));
+  expect(store.get().project).toEqual(saved);
+  expect(store.get().selected).toBeNull(); expect(clock.t).toBe(0);
 });

@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { cancelExport, exportVideo, loadSong, loadSource, savePng } from './actions';
+import { cancelExport, exportVideo, loadSong, loadSource, openProject, saveProject, savePng } from './actions';
 import { Graph } from './Graph';
 import { Knobs } from './Knobs';
 import { media } from './media';
@@ -9,9 +9,10 @@ import { store, useApp } from './store';
 import './app.css';
 
 export function App() {
-  const canvas = useRef<HTMLCanvasElement>(null), picker = useRef<HTMLInputElement>(null), songPicker = useRef<HTMLInputElement>(null);
+  const canvas = useRef<HTMLCanvasElement>(null), picker = useRef<HTMLInputElement>(null), projectPicker = useRef<HTMLInputElement>(null), songPicker = useRef<HTMLInputElement>(null);
   const message = useApp((s) => s.message);
   const hasSource = useApp(() => media.sourceFile !== null);
+  const wanted = useApp((s) => s.project.media.source);
   const exporting = useApp((s) => s.exporting), busy = exporting !== null;
   useEffect(() => startPreview(canvas.current!), []);
   return (
@@ -20,8 +21,16 @@ export function App() {
       onDrop={(e) => {
         e.preventDefault();
         const f = e.dataTransfer.files[0];
-        if (f && !store.get().exporting) (f.type.startsWith('audio/') ? loadSong : loadSource)(f);
+        if (!f || store.get().exporting) return;
+        const isProject = f.name.endsWith('.json') || f.type === 'application/json';
+        (isProject ? openProject : f.type.startsWith('audio/') ? loadSong : loadSource)(f);
       }}>
+      <div className="top left">
+        <button aria-label="open" inert={busy} onClick={() => projectPicker.current?.click()}>⌂</button>
+        <input ref={projectPicker} type="file" accept=".json,application/json" hidden
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) openProject(f); e.target.value = ''; }} />
+        <button aria-label="save" inert={busy} onClick={saveProject}>⇩</button>
+      </div>
       <div className="top">
         <button aria-label="song" inert={busy} onClick={() => songPicker.current?.click()}>♪</button>
         <input ref={songPicker} type="file" accept="audio/*" hidden
@@ -37,7 +46,7 @@ export function App() {
         <div className="stage">
           <div className="result">
             <canvas ref={canvas} />
-            {!hasSource && <button className="drop" onClick={() => picker.current?.click()}>drop a video</button>}
+            {!hasSource && <button className="drop" onClick={() => picker.current?.click()}>{wanted ? `drop ${wanted} again` : 'drop a video'}</button>}
             <input ref={picker} type="file" accept="video/*,image/*" hidden
               onChange={(e) => { const f = e.target.files?.[0]; if (f) loadSource(f); e.target.value = ''; }} />
           </div>

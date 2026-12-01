@@ -1,5 +1,6 @@
 import { analyse, type Analysis } from '../audio/analyse';
 import { canExport, exportMp4 } from '../export/exportMp4';
+import { parseProject, serialise } from '../model/file';
 import { addSignal, insertOnEdge, removeNode, setParam, setRange } from '../model/graph';
 import type { Edge, NodeId, PictureType, SignalType } from '../model/types';
 import { media, timing } from './media';
@@ -176,4 +177,25 @@ export async function loadSong(file: File): Promise<void> {
   const buffer = await decode(file);
   if (buffer) await takeSong(file, buffer);
   else say("this browser can't play that song");
+}
+
+export function saveProject(): void {
+  download(new Blob([serialise(store.get().project)], { type: 'application/json' }), 'desin.json');
+}
+
+// a parsed project replaces the current one; anything unreadable throws before anything changes
+function adopt(text: string): void {
+  const project = parseProject(text);
+  clock.t = 0;
+  store.set({ project, selected: null, playing: false, message: null });
+}
+
+export async function openProject(file: File): Promise<void> {
+  try { adopt(await file.text()); } catch { say("that file isn't a desin project"); }
+}
+
+// the autosaved text at startup; a missing or unreadable one is dropped silently
+export function restore(text: string | null): void {
+  if (text === null) return;
+  try { adopt(text); } catch { /* discarded */ }
 }
