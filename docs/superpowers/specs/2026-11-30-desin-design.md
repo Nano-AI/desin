@@ -129,3 +129,24 @@ Each phase gets its own plan. This document is detailed enough to plan phase 1 o
 - The library for reading and writing MP4, within the licence constraint.
 - How the store is structured, and file layout.
 - Tests: at minimum, automated checks for evaluating a parameter at time `t`, graph ordering, and the beat grid, plus one check that a short export contains the expected number of frames.
+
+## Revision 2: a free-form graph with logic (30 November 2026)
+
+After trying the first working build (a self-arranging strip of preview nodes), the owner said: "I meant like a graph with codeable logic not this kind of linear graph", and "maybe even add keyframes if needed". This revision overrides everything above that conflicts with it. Approach 3 (free-form node graph) replaces approach 4, and "dragging wires around a blank canvas" is no longer an anti-goal. The black, minimal look, the goals, and everything about rendering, music analysis and export stand.
+
+Marked **(owner)** or **(call)** as before.
+
+- **(owner)** The editor is a canvas of nodes that the user places and wires by hand, in the manner of Unreal's Blueprints or TouchDesigner.
+- **(owner)** Logic is expressed in the graph: "for every beat in this interval, swap the frames" must be buildable from nodes.
+- **(owner)** Keyframes are available.
+- **(call)** Two kinds of wire. Picture wires carry the image from node to node. Number wires carry one number that changes over time, and plug into any slider on any node.
+- **(call)** It is a dataflow graph, not an execution graph. There are no "do this, then that" wires as in Blueprints: every frame is recomputed from the current time, so a loop such as "on every second beat" is a node that outputs 1 on those beats and 0 otherwise. This keeps the picture a pure function of time, which is what makes scrubbing and export exact.
+- **(call)** Number nodes: the music ones (beat, kick, snare, hat, wobble), time, progress through the clip, beat count, a random value per beat, keyframes, simple maths and logic (add, multiply, invert, greater, pick one of two, every nth beat, between two times), and a code node where the user types a formula over its inputs, the time and the beat.
+- **(call)** How a number drives a slider. On an effect, a slider has two marks; a wired number moves the slider between them (0 gives the first mark, 1 the second). With nothing wired, two marks mean "start of the clip" and "end of the clip", as before. On a maths or logic node, a wired number is used as it is.
+- **(call)** Keyframes are a number node: a curve over the length of the clip, edited by adding and dragging points, wired into whatever it should drive.
+- **(call)** The code node takes a formula, not a program: arithmetic, comparisons, `? :`, and a fixed list of functions. It is parsed and evaluated by desin itself, never by the browser's own code evaluator, so opening someone else's project cannot run their code.
+- **(call)** Nodes may sit on the canvas unconnected. A picture input with nothing wired is black. Deleting a node that sits in the middle of a chain reconnects the chain around it.
+- **(call)** Ease of use on top of the free canvas: a new project starts as `video -> out` already wired; dropping a node on a wire inserts it; dragging a wire to empty space offers the nodes that fit; a `tidy` button arranges everything; and every wire can also be set from a list in the selected node's panel, so nothing requires dragging.
+- **(call)** The canvas uses the `@xyflow/react` library (MIT) for panning, zooming, dragging and wires, replacing the earlier decision that no graph library was needed.
+- **(call)** `switch` no longer alternates by itself: it has a `pick` slider, and logic nodes drive it.
+- **(call)** Still one video or image source per project.
