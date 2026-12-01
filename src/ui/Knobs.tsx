@@ -1,7 +1,8 @@
+import { useRef } from 'react';
 import { REGISTRY } from '../model/registry';
 import type { Edge, NodeId, Port } from '../model/types';
 import { nameOf, shownParams, unwire, wire, wireOptions } from './actions';
-import { CodeEditor } from './CodeEditor';
+import { CodeEditor, WordList } from './CodeEditor';
 import { KeysEditor } from './KeysEditor';
 import { Plot } from './Plot';
 import { Slider } from './Slider';
@@ -16,6 +17,7 @@ const wireList = (at: Edge | Port, label: string, value: NodeId | null) => (
 export function Knobs() {
   const project = useApp((s) => s.project);
   const selected = useApp((s) => s.selected);
+  const formula = useRef<HTMLTextAreaElement>(null);   // a code node's formula box, which its word list types into
   const node = selected ? project.nodes[selected] : null;
   if (!node) return null;
   const def = REGISTRY[node.type];
@@ -32,7 +34,7 @@ export function Knobs() {
         </div>
       ))}
       {node.type === 'keys' && <KeysEditor key={node.id} node={node} />}
-      {node.type === 'code' && <CodeEditor node={node} />}
+      {node.type === 'code' && <CodeEditor ref={formula} node={node} />}
       {shownParams(node).map((d) => {
         const prm = node.params[d.name];
         const from = prm.from === null ? null : REGISTRY[project.nodes[prm.from].type].family;
@@ -49,6 +51,8 @@ export function Knobs() {
           </Slider>
         );
       })}
+      {/* the word list is reference: last, after the inputs a formula reads */}
+      {node.type === 'code' && <WordList node={node} formula={formula} />}
     </div>
   );
 }

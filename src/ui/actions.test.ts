@@ -246,7 +246,18 @@ test('bar, length and the words of the language never show as inputs', () => {
 });
 test('a word goes in at the caret', () => {
   expect(insertWord('a + ', 4, 4, 'kick')).toEqual({ code: 'a + kick', caret: 8 });
-  expect(insertWord('a + b', 0, 0, 'kick')).toEqual({ code: 'kicka + b', caret: 4 });
+  expect(insertWord('a + b', 0, 0, 'kick')).toEqual({ code: 'kick a + b', caret: 5 });
+});
+test('a word is kept apart from a word it would run into', () => {
+  expect(insertWord('kick', 4, 4, 'and')).toEqual({ code: 'kick and', caret: 8 });
+  expect(insertWord('kick', 0, 0, 'not')).toEqual({ code: 'not kick', caret: 4 });
+  expect(insertWord('sin()', 4, 4, 't')).toEqual({ code: 'sin(t)', caret: 5 });    // no space after a bracket
+  expect(insertWord('0.5', 3, 3, 'sin()')).toEqual({ code: '0.5 sin()', caret: 8 }); // still inside the brackets
+});
+test('a comparison sign stands apart, unless a space is already there', () => {
+  expect(insertWord('kick', 4, 4, '>')).toEqual({ code: 'kick > ', caret: 7 });
+  expect(insertWord('kick ', 5, 5, '>=')).toEqual({ code: 'kick >= ', caret: 8 });
+  expect(insertWord('a  b', 2, 2, '==')).toEqual({ code: 'a == b', caret: 4 });
 });
 test('a word replaces the selection', () => {
   expect(insertWord('a + b * 2', 4, 9, 'hat')).toEqual({ code: 'a + hat', caret: 7 });
@@ -256,9 +267,10 @@ test('a word with brackets leaves the caret inside the first pair', () => {
   expect(insertWord('t', 0, 1, 'sin()')).toEqual({ code: 'sin()', caret: 4 });
 });
 test('a word that would make the formula too long is refused, and the text stays as it was', () => {
-  const full = 'a'.repeat(MAX_CODE - 2);
+  const full = 'a'.repeat(MAX_CODE - 3);
   expect(insertWord(full, 3, 3, 'sin()')).toEqual({ code: full, caret: 3 });
-  expect(insertWord(full, 3, 3, 'pi').code).toHaveLength(MAX_CODE);   // exactly full still fits
+  expect(insertWord(full, 3, 3, 'pi')).toEqual({ code: full, caret: 3 });      // 'pi' fits, but not with a space each side
+  expect(insertWord(full, full.length, full.length, 'pi').code).toHaveLength(MAX_CODE);   // exactly full still fits
 });
 test('an opened project does not inherit the last formulas of the one before', async () => {
   const c = add('code', 0, 0); setCodeText(c, 'b');

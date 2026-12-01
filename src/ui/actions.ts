@@ -175,13 +175,18 @@ export function dropOnWire(node: NodeId, edge: Edge): void {
 }
 export function place(node: NodeId, x: number, y: number): void { commit(setPosition(now(), node, x, y), {}, `place:${node}`); }
 export function setCodeText(node: NodeId, code: string): void { commit(setCode(now(), node, code), {}, `code:${node}`); }
-// A word from the word list put into a formula at the caret, in place of the selection, with the caret after it or
-// inside its first brackets; the formula as it was when the word would make it too long.
+// A word from the word list put into a formula at the caret, in place of the selection, with the caret after it (and
+// its space) or inside its first brackets; the formula as it was when the word would make it too long. A space keeps
+// it from running into a word next to it, and a comparison sign gets one each side unless one is there already.
+const wordy = (ch: string | undefined) => ch !== undefined && /[\w.]/.test(ch);
 export function insertWord(code: string, selectionStart: number, selectionEnd: number, insert: string): { code: string; caret: number } {
-  const next = code.slice(0, selectionStart) + insert + code.slice(selectionEnd);
+  const sign = !/[\w.]/.test(insert);
+  const space = (neighbour: string | undefined, end: string) => ((sign ? !/\s/.test(neighbour ?? '') : wordy(neighbour) && wordy(end)) ? ' ' : '');
+  const lead = space(code[selectionStart - 1], insert[0]), trail = space(code[selectionEnd], insert[insert.length - 1]);
+  const next = code.slice(0, selectionStart) + lead + insert + trail + code.slice(selectionEnd);
   if (next.length > MAX_CODE) return { code, caret: selectionStart };
   const bracket = insert.indexOf('(');
-  return { code: next, caret: selectionStart + (bracket < 0 ? insert.length : bracket + 1) };
+  return { code: next, caret: selectionStart + lead.length + (bracket < 0 ? insert.length + trail.length : bracket + 1) };
 }
 // false when the model refuses (too many keys)
 export function setKeyList(node: NodeId, keys: Key[]): boolean { return commit(setKeys(now(), node, keys), {}, `keys:${node}`); }
