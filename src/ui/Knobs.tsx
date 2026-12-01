@@ -1,7 +1,6 @@
-import { connectParam, connectPicture } from '../model/graph';
 import { REGISTRY } from '../model/registry';
 import type { Edge, Port } from '../model/types';
-import { unwire, wireParam, wirePicture } from './actions';
+import { canWire, unwire, wire } from './actions';
 import { CodeEditor } from './CodeEditor';
 import { KeysEditor } from './KeysEditor';
 import { nameOf } from './NodeCard';
@@ -13,15 +12,9 @@ function WireSelect({ at, label }: { at: Edge | Port; label: string }) {
   const p = useApp((s) => s.project);
   const cur = 'to' in at ? p.nodes[at.to].inputs[at.index] : p.nodes[at.node].params[at.param].from;
   // ponytail: asks the graph about every node for every list, O(nodes^2) per panel render; cache per project if 500-node graphs lag
-  const ok = (id: string) => id === cur || ('to' in at ? connectPicture(p, id, at) : connectParam(p, id, at)) !== p;
+  const ok = (id: string) => id === cur || canWire(id, at);
   return (
-    <select aria-label={label} value={cur ?? ''}
-      onChange={(e) => {
-        const id = e.target.value;
-        if (!id) unwire(at);
-        else if ('to' in at) wirePicture(id, at);
-        else wireParam(id, at);
-      }}>
+    <select aria-label={label} value={cur ?? ''} onChange={(e) => (e.target.value ? wire(e.target.value, at) : unwire(at))}>
       <option value="">none</option>
       {Object.keys(p.nodes).filter(ok).map((id) => <option key={id} value={id}>{nameOf(p, id)}</option>)}
     </select>

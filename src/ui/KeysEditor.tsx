@@ -55,18 +55,17 @@ export function KeysEditor({ node }: { node: GraphNode }) {
       onPointerMove={(e) => { if (dragging.current && sel !== null) put(sel, ...at(e)); }}
       onLostPointerCapture={() => { dragging.current = false; }}
       onKeyDown={(e) => {
-        const d = NUDGE[e.key];
-        if (sel === null || !keys[sel]) {
-          if (d && keys.length) { e.preventDefault(); setSel(0); }
+        if (e.key === 'Delete' || e.key === 'Backspace') {
+          e.preventDefault(); e.stopPropagation();   // here these keys remove a point, never the node
+          if (sel !== null && keys[sel]) { setKeyList(node.id, keys.filter((_, j) => j !== sel)); setSel(null); }
           return;
         }
+        const d = NUDGE[e.key];
+        if (!d || !keys.length) return;
+        e.preventDefault();
+        if (sel === null || !keys[sel]) return setSel(0);
         const k = keys[sel], f = e.shiftKey ? 10 : 1;
-        if (d) { e.preventDefault(); put(sel, k.t + d[0] * f, k.v + d[1] * f); }
-        else if (e.key === 'Delete' || e.key === 'Backspace') {
-          e.preventDefault(); e.stopPropagation();   // removes the point, not the node
-          setKeyList(node.id, keys.filter((_, j) => j !== sel));
-          setSel(null);
-        }
+        put(sel, k.t + d[0] * f, k.v + d[1] * f);
       }}>
       <polyline points={line.map((k) => `${px(k.t)},${py(k.v)}`).join(' ')} />
       <line ref={head} className="head" y1={0} y2={H} />

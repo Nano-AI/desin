@@ -1,6 +1,6 @@
 import { beforeEach, expect, test } from 'vitest';
 import {
-  add, applyAnalysis, cancelExport, dropOnWire, exportVideo, insert, loadSource, place, remove, say, seek, setBpm, setCodeText, setDuration,
+  add, addFrom, applyAnalysis, canWire, cancelExport, dropOnWire, offerFor, wire, exportVideo, insert, loadSource, place, remove, say, seek, setBpm, setCodeText, setDuration,
   setFirstBeat, setKeyList, setSlider, setSongOffset, tidyUp, toggleRamp, unwire, usable, openProject, restore, wireParam, wirePicture,
 } from './actions';
 import { MAX_NODES } from '../model/graph';
@@ -152,9 +152,57 @@ test('place, setCodeText, setKeyList and tidyUp go through the model', () => {
   tidyUp(); expect(store.get().project.nodes.source.x).toBeLessThan(store.get().project.nodes.out.x);
 });
 test('an action the model refuses leaves the store alone', () => {
+  const id = add('time', 0, 0);
   while (Object.keys(store.get().project.nodes).length < MAX_NODES) add('time', 0, 0);
-  const id = add('time', 0, 0); const before = store.get();
+  const before = store.get();
   expect(add('kick', 0, 0)).toBe(''); insert({ to: 'out', index: 0 }, 'crt');
   remove('out'); place(id, NaN, 0); dropOnWire('out', { to: 'out', index: 0 });
   expect(store.get()).toBe(before);
+});
+
+// what a wire let go over empty canvas offers, and what picking from that offer builds
+test('a picture output let go offers effects, and the new one takes it as its input', () => {
+  const offer = offerFor({ from: 'source' });
+  expect(offer).toContain('glitch'); expect(offer).toContain('mix');
+  for (const t of ['fill', 'noise', 'kick', 'time', 'add'] as const) expect(offer, t).not.toContain(t);
+  const id = addFrom('glitch', 10, 20, { from: 'source' });
+  expect(store.get().selected).toBe(id);
+  expect(store.get().project.nodes[id]).toMatchObject({ type: 'glitch', x: 10, y: 20, inputs: ['source'] });
+  const before = store.get();
+  expect(addFrom('kick', 0, 0, { from: 'source' })).toBe('');   // cannot take it: nothing is added
+  expect(store.get()).toBe(before);
+});
+test('a number output let go offers whatever has a slider, and wires into its first one', () => {
+  const k = add('kick', 0, 0);
+  const offer = offerFor({ from: k });
+  for (const t of ['glitch', 'ascii', 'fill', 'add', 'every'] as const) expect(offer, t).toContain(t);
+  for (const t of ['time', 'progress', 'keys'] as const) expect(offer, t).not.toContain(t);
+  const a = addFrom('ascii', 0, 0, { from: k });
+  expect(store.get().project.nodes[a].params.size.from).toBe(k);
+  const n = addFrom('add', 0, 0, { from: k });
+  expect(store.get().project.nodes[n].params.a.from).toBe(k);
+});
+test('an input let go offers what can feed it, and the new node feeds it', () => {
+  const offer = offerFor({ at: { to: 'out', index: 0 } });
+  expect(offer).toContain('ascii'); expect(offer).toContain('noise');
+  expect(offer).not.toContain('kick');
+  const n = addFrom('noise', 0, 0, { at: { to: 'out', index: 0 } });
+  expect(store.get().project.nodes.out.inputs).toEqual([n]);
+  insert({ to: 'out', index: 0 }, 'glitch'); const g = store.get().selected!;
+  const slider = offerFor({ at: { node: g, param: 'amount' } });
+  expect(slider).toContain('kick'); expect(slider).toContain('noise');
+  const k = addFrom('kick', 0, 0, { at: { node: g, param: 'amount' } });
+  expect(store.get().project.nodes[g].params.amount.from).toBe(k);
+  const c = add('code', 0, 0);
+  expect(offerFor({ at: { node: c, param: 'a' } })).not.toContain('noise');   // a picture cannot drive a number node
+  expect(offerFor()).toContain('fill');   // no wire: everything
+});
+test('canWire asks the model, wire makes either kind', () => {
+  insert({ to: 'out', index: 0 }, 'glitch'); const g = store.get().selected!; const k = add('kick', 0, 0);
+  expect(canWire(k, { node: g, param: 'amount' })).toBe(true);
+  expect(canWire(k, { to: g, index: 0 })).toBe(false);
+  expect(canWire(g, { node: g, param: 'amount' })).toBe(false);
+  wire(k, { node: g, param: 'amount' }); wire('source', { to: 'out', index: 0 });
+  expect(store.get().project.nodes[g].params.amount.from).toBe(k);
+  expect(store.get().project.nodes.out.inputs).toEqual(['source']);
 });

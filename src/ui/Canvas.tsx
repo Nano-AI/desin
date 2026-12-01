@@ -4,19 +4,17 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import { addNode, canMove, connectParam, connectPicture, moveNode } from '../model/graph';
+import { canMove, moveNode } from '../model/graph';
 import { REGISTRY } from '../model/registry';
 import type { Edge, NodeId, NodeType, Port, Project } from '../model/types';
-import { add, dropOnWire, place, remove, select, tidyUp, unwire, wireParam, wirePicture } from './actions';
+import { add, addFrom, canWire, dropOnWire, offerFor, place, remove, select, tidyUp, unwire, wire, type End } from './actions';
 import { NodeCard, nameOf } from './NodeCard';
-import { OFFER, Picker } from './Picker';
+import { Picker } from './Picker';
 import { store, useApp } from './store';
 
 type At = Edge | Port;
-// the port a dragged wire was let go from: source true for an output
-type Loose = { node: NodeId; handle: string; source: boolean };
-// where the picker puts the new node, and the wire it should join, if any
-type Spot = { x: number; y: number; end?: Loose };
+// where the picker puts the new node, and the loose wire it should join, if any
+type Spot = { x: number; y: number; end?: End };
 
 const nodeTypes = { card: NodeCard };
 const FIT = { padding: '10%' as const, maxZoom: 1 };
@@ -25,29 +23,7 @@ const CARD_W = 148;
 // handle ids: in0, in1 for picture inputs, p:<name> for params, out for the output
 const atOf = (node: NodeId, handle: string): At =>
   handle.startsWith('p:') ? { node, param: handle.slice(2) } : { to: node, index: Number(handle.slice(2)) };
-const connect = (p: Project, from: NodeId, at: At) => ('to' in at ? connectPicture(p, from, at) : connectParam(p, from, at));
-const wire = (from: NodeId, at: At) => ('to' in at ? wirePicture(from, at) : wireParam(from, at));
 const pointer = (e: MouseEvent | TouchEvent) => ('changedTouches' in e ? e.changedTouches[0] : e);
-
-// The wire a new node `id` would make with a loose end: it feeds a dragged input, or takes a dragged output,
-// a picture into its first input and a number into its first slider.
-function join(p: Project, end: Loose, id: NodeId): { from: NodeId; at: At } | null {
-  if (!end.source) return { from: id, at: atOf(end.node, end.handle) };
-  const n = p.nodes[id];
-  if (REGISTRY[p.nodes[end.node].type].family === 'picture') return n.inputs.length ? { from: end.node, at: { to: id, index: 0 } } : null;
-  const d = REGISTRY[n.type].params.find((x) => !x.map);
-  return d ? { from: end.node, at: { node: id, param: d.name } } : null;
-}
-
-// what the picker offers: everything, or only the types that can take the loose wire (asked of the graph functions)
-function offer(p: Project, end?: Loose): NodeType[] {
-  if (!end) return OFFER;
-  return OFFER.filter((type) => {
-    const { project: q, id } = addNode(p, type, 0, 0);
-    const j = q !== p && join(q, end, id);
-    return !!j && connect(q, j.from, j.at) !== q;
-  });
-}
 
 function wiresOf(p: Project, chosen: string | null): Wire<{ at: At }>[] {
   const out: Wire<{ at: At }>[] = [];
@@ -101,8 +77,8 @@ function Flow() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target instanceof Element ? e.target : null;
-      // fields, lists and the picker handle their own keys; the interface is inert while exporting
-      if (e.defaultPrevented || t?.closest('input, textarea, select, dialog') || store.get().exporting) return;
+      // fields, lists, the panel and the picker handle their own keys; the interface is inert while exporting
+      if (e.defaultPrevented || t?.closest('input, textarea, select, dialog, .knobs') || store.get().exporting) return;
       const wired = chosen === null ? undefined : edges.find((w) => w.id === chosen);
       if (e.key === 'Escape') { setChosen(null); select(null); }
       else if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -129,16 +105,13 @@ function Flow() {
   const onEdgesChange = (changes: EdgeChangeset<Wire<{ at: At }>>) => {
     for (const c of changes) if (c.type === 'select') setChosen((w) => (c.selected ? c.id : w === c.id ? null : w));
   };
-  const isValidConnection = (c: Wire | Connection) => {
-    const p = store.get().project;
-    return !!c.targetHandle && connect(p, c.source, atOf(c.target, c.targetHandle)) !== p;
-  };
+  const isValidConnection = (c: Wire | Connection) => !!c.targetHandle && canWire(c.source, atOf(c.target, c.targetHandle));
   // a wire let go over empty canvas opens the picker with what can take it
   const onConnectEnd = (e: MouseEvent | TouchEvent, s: FinalConnectionState) => {
     if (s.isValid || s.toHandle || !s.fromNode || !s.fromHandle) return;
     const { clientX, clientY } = pointer(e);
     if (document.elementFromPoint(clientX, clientY)?.closest('.react-flow__node')) return;
-    const end = { node: s.fromNode.id, handle: s.fromHandle.id ?? '', source: s.fromHandle.type === 'source' };
+    const end: End = s.fromHandle.type === 'source' ? { from: s.fromNode.id } : { at: atOf(s.fromNode.id, s.fromHandle.id ?? '') };
     setSpot({ ...flow.screenToFlowPosition({ x: clientX, y: clientY }), end });
   };
   // a picture node with one input, let go over a picture wire, goes into that wire
@@ -159,9 +132,8 @@ function Flow() {
   };
   const pick = (type: NodeType) => {
     if (!spot) return;
-    const id = add(type, spot.x - CARD_W / 2, spot.y - 20);
-    const j = id && spot.end ? join(store.get().project, spot.end, id) : null;
-    if (j) wire(j.from, j.at);
+    const x = spot.x - CARD_W / 2, y = spot.y - 20;
+    if (spot.end) addFrom(type, x, y, spot.end); else add(type, x, y);
   };
 
   return (
@@ -180,7 +152,7 @@ function Flow() {
           <button aria-label="tidy" onClick={() => { tidyUp(); requestAnimationFrame(() => void flow.fitView(FIT)); }}>⊞</button>
         </Panel>
       </ReactFlow>
-      {spot && <Picker types={offer(project, spot.end)} onPick={pick} onClose={() => setSpot(null)} />}
+      {spot && <Picker types={offerFor(spot.end)} onPick={pick} onClose={() => setSpot(null)} />}
     </div>
   );
 }

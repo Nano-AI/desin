@@ -5,6 +5,7 @@ import {
   addNode, connectParam, connectPicture, disconnect, insertOnEdge, moveNode, removeNode, setCode, setKeys, setParam, setPosition,
 } from '../model/graph';
 import { tidy } from '../model/layout';
+import { EFFECTS, MAKERS, NUMBERS, REGISTRY } from '../model/registry';
 import type { Edge, Key, NodeId, NodeType, PictureType, Port, Project } from '../model/types';
 import { media, timing } from './media';
 import { resultPng } from './preview';
@@ -36,6 +37,40 @@ export function insert(edge: Edge, type: PictureType): void {
 }
 export function wirePicture(from: NodeId, edge: Edge): void { commit(connectPicture(now(), from, edge)); }
 export function wireParam(from: NodeId, port: Port): void { commit(connectParam(now(), from, port)); }
+
+// One copy of the wiring rules: the graph functions decide, for a wire into a picture input or into a param.
+const connect = (p: Project, from: NodeId, at: Edge | Port) => ('to' in at ? connectPicture(p, from, at) : connectParam(p, from, at));
+export function canWire(from: NodeId, at: Edge | Port): boolean { return connect(now(), from, at) !== now(); }
+export function wire(from: NodeId, at: Edge | Port): void { commit(connect(now(), from, at)); }
+
+// everything a person may add; video and out are never offered
+export const OFFER: NodeType[] = [...EFFECTS, ...MAKERS, ...NUMBERS];
+// the loose end of a wire let go over empty canvas: dragged out of a node's output, or out of an input or param port
+export type End = { from: NodeId } | { at: Edge | Port };
+
+// A new node of `type` joined to a loose end: it feeds a dragged input, or takes a dragged output, a picture into
+// its first input and a number into its first slider. Returns p and '' when the model refuses either step.
+function addJoined(p: Project, type: NodeType, x: number, y: number, end: End): { project: Project; id: NodeId } {
+  const { project: q, id } = addNode(p, type, x, y);
+  if (q === p) return { project: p, id: '' };
+  let r = q;
+  if ('at' in end) r = connect(q, id, end.at);
+  else if (REGISTRY[p.nodes[end.from].type].family === 'picture') r = q.nodes[id].inputs.length ? connectPicture(q, end.from, { to: id, index: 0 }) : q;
+  else {
+    const d = REGISTRY[type].params.find((x) => !x.map);
+    r = d ? connectParam(q, end.from, { node: id, param: d.name }) : q;
+  }
+  return r === q ? { project: p, id: '' } : { project: r, id };
+}
+// one store update; '' when refused
+export function addFrom(type: NodeType, x: number, y: number, end: End): NodeId {
+  const { project, id } = addJoined(now(), type, x, y, end);
+  return commit(project, { selected: id }) ? id : '';
+}
+// what the picker offers: everything, or only the types that can take the loose end
+export function offerFor(end?: End): NodeType[] {
+  return end ? OFFER.filter((type) => addJoined(now(), type, 0, 0, end).project !== now()) : OFFER;
+}
 export function unwire(at: Edge | Port): void { commit(disconnect(now(), at)); }
 export function remove(node: NodeId): void {
   const project = removeNode(now(), node);
