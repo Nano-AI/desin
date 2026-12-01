@@ -31,10 +31,11 @@ export const REGISTRY: Record<NodeType, NodeDef> = {
   edge: pic('tone', 'edge', 1, [p('amount', 0, 1, 0.01, 1), p('size', 1, 8, 1, 1), p('colour', 0, 1, 0.01, 1)]),
   blur: pic('tone', 'blur', 1, [p('size', 0, 80, 1, 12)]),
   mirror: pic('warp', 'mirror', 1, [p('segments', 1, 12, 1, 2)]),
-  move: pic('warp', 'move', 1, [p('zoom', 0.1, 8, 0.01, 1), p('turn', 0, 360, 1, 0), p('x', -1, 1, 0.01, 0), p('y', -1, 1, 0.01, 0),
-    p('tile', 0, 1, 1, 0)]),
+  // a new move shows the picture tiled two by two
+  move: pic('warp', 'move', 1, [p('zoom', 0.1, 8, 0.01, 0.5), p('turn', 0, 360, 1, 0), p('x', -1, 1, 0.01, 0), p('y', -1, 1, 0.01, 0),
+    p('tile', 0, 1, 1, 1)]),
   wave: pic('warp', 'wave', 1, [p('amount', 0, 100, 1, 16), p('size', 8, 400, 1, 80), p('speed', 0, 4, 0.01, 1), p('angle', 0, 360, 1, 0)]),
-  displace: pic('warp', 'displace', 1, [p('amount', 0, 200, 1, 40), p('angle', 0, 360, 1, 0), map('by')]),
+  displace: pic('warp', 'displace', 1, [p('amount', 0, 200, 1, 80), p('angle', 0, 360, 1, 0), map('by')]),
   mix: pic('blend', 'mix', 2, [p('amount', 0, 1, 0.01, 0.5), p('mode', 0, 3, 1, 0)]),
   switch: pic('blend', 'switch', 2, [p('pick', 0, 1, 0.01, 0)]),
   fill: make('fill', [p('hue', 0, 360, 1, 320), p('saturation', 0, 1, 0.01, 1), p('brightness', 0, 1, 0.01, 1)]),
@@ -65,7 +66,7 @@ export const REGISTRY: Record<NodeType, NodeDef> = {
 
 // in the add menu's order, group by group
 export const EFFECTS: PictureType[] = ['ascii', 'crt', 'pixelate', 'halftone', 'dither', 'vhs', 'glitch',
-  'colour', 'palette', 'glow', 'rgbsplit', 'edge', 'blur', 'mirror', 'move', 'wave', 'displace', 'mix', 'switch'];
+  'edge', 'glow', 'rgbsplit', 'colour', 'palette', 'blur', 'mirror', 'move', 'wave', 'displace', 'mix', 'switch'];
 export const MAKERS: PictureType[] = ['fill', 'gradient', 'shape', 'noise'];
 export const NUMBERS: NumberType[] = ['beat', 'kick', 'snare', 'hat', 'wobble', 'time', 'progress', 'beatcount', 'random', 'keys',
   'add', 'multiply', 'invert', 'greater', 'pick', 'every', 'between', 'code'];

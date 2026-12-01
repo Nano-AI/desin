@@ -204,12 +204,12 @@ void main() {
   outColor = opaque(P_pick >= 0.5 ? b : a);
 }`,
 
-  // the map's brightness moves each pixel along the angle: by the amount times (brightness - 0.5), so mid-grey moves nothing
+  // the map's brightness moves each pixel along the angle: white the whole amount one way, black the other, mid-grey not at all
   displace: `void main() {
   float amount = P_amount * uScale;
   float a = radians(P_angle);
   vec2 uv = gl_FragCoord.xy / uRes;
-  float push = (dot(texture(m_by, uv).rgb, LUMA) - 0.5) * k_by;
+  float push = (dot(texture(m_by, uv).rgb, LUMA) - 0.5) * 2.0 * k_by;
   outColor = opaque(texture(uTex, uv + push * amount * vec2(cos(a), sin(a)) / uRes).rgb);
 }`,
 
@@ -309,34 +309,39 @@ void main() {
 }`,
 
   // a tape played back: colour smeared sideways, a band of tracking noise rolling up, rows jittering, grain. All of it
-  // is a hash of position and time, and grows with amount.
+  // is a hash of position and time, and grows with amount. Sizes below are in pixels of a picture 720 high, at amount 0.6.
   vhs: `const int TAPS = 8;
 void main() {
   float amount = P_amount;
   float frame = floor(uTime * 30.0);
   vec2 cell = floor(gl_FragCoord.xy / uScale);   // the pixel of a picture 720 high this one falls in
   vec2 uv = gl_FragCoord.xy / uRes;
-  // the tracking band, a tenth of the height, rolls up the picture and comes round again every four seconds
-  float band = amount * (1.0 - smoothstep(0.0, 0.05, abs(uv.y - (fract(uTime * 0.25) * 1.2 - 0.1))));
-  // every row a little off sideways, the band's rows far off (in pixels of a picture 720 high)
-  uv.x += (lattice(vec3(-1.0, cell.y, frame)) - 0.5) * (4.0 * amount + 80.0 * band) * uScale / uRes.x;
-  // brightness from this pixel, colour from a run of pixels to its left
+  // the tracking band, 8% of the height (whole across 6%, gone by 10%), rolling up the picture every four seconds;
+  // a quarter of the way up at time 0, so a still picture shows it
+  float band = 1.0 - smoothstep(0.03, 0.05, abs(uv.y - (fract(uTime * 0.25 + 0.3) * 1.2 - 0.1)));
+  // every row off sideways by up to 3, the band's rows torn by up to 30
+  float tear = (lattice(vec3(-1.0, cell.y, frame)) - 0.5) * 2.0;
+  uv.x += tear * amount * mix(5.0, 50.0, band) * uScale / uRes.x;
+  // brightness from this pixel, colour from the run of 14 pixels to its left
   vec3 c = texture(uTex, uv).rgb;
   vec3 smear = vec3(0.0);
-  for (int i = 0; i < TAPS; i++) smear += texture(uTex, uv - vec2((float(i) + 1.0) * 2.0 * amount * uScale / uRes.x, 0.0)).rgb;
+  for (int i = 0; i < TAPS; i++) smear += texture(uTex, uv - vec2((float(i) + 1.0) / float(TAPS) * 24.0 * amount * uScale / uRes.x, 0.0)).rgb;
   smear /= float(TAPS);
   c = smear + dot(c - smear, LUMA);
-  // grain everywhere; in the band, dashes of white
-  c += (lattice(vec3(cell, frame)) - 0.5) * 0.16 * amount;
-  c = mix(c, vec3(step(0.7, lattice(vec3(floor(cell.x / 8.0), cell.y, frame + 0.5)))), 0.8 * band);
+  // grain of up to 8% of full brightness; in the band, streaks of white over the torn rows
+  c += (lattice(vec3(cell, frame)) - 0.5) * 0.267 * amount;
+  float streak = smoothstep(0.45, 0.85, lattice(vec3(floor(cell.x / 6.0), cell.y, frame + 0.5)));
+  c = mix(c, vec3(1.0), streak * min(1.0, 1.4 * amount * band));
   outColor = opaque(c);
 }`,
 
-  // brightness picks a colour along the middle row of the colours map, dark at its left edge, bright at its right
+  // brightness l picks the colours map's colour at (l, l), on its diagonal from the bottom-left corner (dark) to the
+  // top-right (bright), so a ramp left to right and one bottom to top (a new gradient, angle 90) both work
   palette: `void main() {
   float amount = P_amount * k_colours;
   vec3 c = texture(uTex, gl_FragCoord.xy / uRes).rgb;
-  vec3 pick = texture(m_colours, vec2(clamp(dot(c, LUMA), 0.0, 1.0), 0.5)).rgb;
+  float l = clamp(dot(c, LUMA), 0.0, 1.0);
+  vec3 pick = texture(m_colours, vec2(l)).rgb;
   outColor = opaque(mix(c, pick, amount));
 }`,
 

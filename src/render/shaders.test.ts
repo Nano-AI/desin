@@ -73,6 +73,21 @@ test('no shader calls a random function: noise is a hash of position and time', 
 test('an effect with a map does nothing until one is wired', () => {
   expect(SHADERS.displace).toMatch(/\* k_by\b/); expect(SHADERS.palette).toMatch(/\* k_colours\b/);
 });
+test('a new move tiles the picture two by two; displace moves the whole amount; palette reads its map\'s diagonal', () => {
+  expect(Object.fromEntries(REGISTRY.move.params.map((d) => [d.name, d.default]))).toEqual({ zoom: 0.5, turn: 0, x: 0, y: 0, tile: 1 });
+  expect(REGISTRY.displace.params[0]).toMatchObject({ name: 'amount', min: 0, max: 200, default: 80 });
+  expect(SHADERS.displace).toContain('(dot(texture(m_by, uv).rgb, LUMA) - 0.5) * 2.0 * k_by');
+  // dark at the bottom-left corner, bright at the top-right: a new gradient (angle 90, dark at the bottom) maps dark to dark
+  expect(SHADERS.palette).toContain('texture(m_colours, vec2(l))');
+  expect(SHADERS.gradient).toContain('vec2 d = vec2(cos(a), sin(a));'); expect(REGISTRY.gradient.params[0]).toMatchObject({ name: 'angle', default: 90 });
+});
+test('vhs at 0.6: rows jitter by 3 and tear by 30 in the band, colour smears over 14, grain of 8%', () => {
+  expect(REGISTRY.vhs.params[0]).toMatchObject({ name: 'amount', default: 0.6 });
+  expect(SHADERS.vhs).toContain('tear * amount * mix(5.0, 50.0, band) * uScale');   // 0.6 * 5 = 3, 0.6 * 50 = 30
+  expect(SHADERS.vhs).toContain('/ float(TAPS) * 24.0 * amount * uScale');           // the last tap 0.6 * 24 = 14.4 back
+  expect(SHADERS.vhs).toContain('- 0.5) * 0.267 * amount');                           // 0.5 * 0.267 * 0.6 = 0.08
+  expect(SHADERS.vhs).toContain('smoothstep(0.03, 0.05,');                            // the band: 6% whole, 10% at most
+});
 test('move makes its own black outside and its own repeats, whatever the wrap mode', () => {
   expect(SHADERS.move).toContain('fract(uv)'); expect(SHADERS.move).toMatch(/inside \? c : vec3\(0\.0\)/);
 });
