@@ -162,3 +162,45 @@ The owner, on hearing Revision 2: "I literally think we'll have to copy a shader
 - **(call)** New picture nodes that make a picture from nothing, to use as maps or as pictures in their own right: `fill` (one colour), `gradient`, `shape`, `noise`. Their sliders take number wires like any other, so a gradient can turn with the beat.
 - **(call)** Sliders on number nodes do not accept pictures: a number node produces one number per frame.
 - **(call)** The one-video-or-image-per-project rule still holds for media files. Any number of the new picture-making nodes is allowed.
+
+## Revision 4: a learnable editor (2 December 2026)
+
+The owner used the MVP and found it hard: "This is pretty hard for me to even do", "the UI just needs to be a lot more intuitive". What they said, and what it showed:
+
+- "I see warp, but I don't know what this could entail." One-word group names and tiny tiles do not say what a node does.
+- "maybe a cleanup button would also be nice." The tidy button exists. An icon with no word was not found.
+- "What if I could connect the kick to the code and put it in as a variable? ... I can click Add Variable, and I can plug it in." A code node's inputs a to d were already wireable; nothing showed it, and letters are not names.
+- "If you can preload a video every time, like on the time lapse, that way I can mess around with it."
+- "I really want this to be like the epic Unreal Engine UI editor. If you can grid lock these things ... Are there also for loops ... like a coding editor, but more intuitive."
+- "I want the radial menu to actually be like a radial menu, in the sense that I want it to slide and open out."
+- "port this to Tauri if you want, then add an option to create projects, run importer/exporter, and include libraries".
+
+Revision 4 changes how the editor teaches itself. The model of the work (a hand-wired graph of pictures and numbers, a frame as a pure function of time) does not change.
+
+### What changes for the person using it
+
+1. **There is always something to play with.** The first visit opens a starter project on a bundled rose time-lapse with a bundled beat. `New` offers a small library of starting points (templates). Without a video of your own, the demo clip stands in.
+2. **Buttons say what they do.** Every button has a word beside its icon (`Add`, `Tidy up`, `Export`). Only undo, redo, remove, play and the beat nudges stay icon-only, with tooltips.
+3. **Every node says what it does** in one short sentence: in the add menu, in the panel, and in a hint line under the canvas that follows the pointer.
+4. **Nodes read like Blueprint nodes.** A header in the node group's colour with its icon and name; pins coloured by what they carry (white square: picture; pink round: number); each input row shows its current value on the card, and the value can be dragged. Cards snap to a 16 px grid drawn as dots.
+5. **The add menu opens out from the pointer.** Tiles fan out from the centre and fold back the way they came. Groups have plain names (Style, Colour, Bend, Combine, Create, Music, Time, Maths) and icons. A tile shows the effect on your own video; the centre says what the pointed-at thing does. Typing filters by name.
+6. **A code node has named variables with pins.** `Add variable` makes one; a number wire dropped on the node's `+ variable` pin makes one named after what was plugged in (`kick`). Variables can be renamed and removed.
+7. **Code is a small script.** Several lines, `name = value`, `for i in 1..8 { ... }`, `//` comments; the last value is the result. The box colours what it understands and says which line is wrong.
+8. **A desktop app (Tauri)** wraps the same interface: projects are files on disk that remember where their video and song are, opened and saved with the system's dialogs, with a list of recent projects.
+
+### The look
+
+Still black and calm; Y2K stays in the output. Additions: rounded surfaces (cards, panels, tiles), a second and third surface tone so floating things separate from the canvas, translucent floating bars, eight muted group colours used on headers and menu tiles, and motion (the menu, pressed buttons). The earlier rules "words are one or two lowercase words" and "no rounded-card decoration" are withdrawn.
+
+### Calls (the coordinator's, not the owner's)
+
+- The demo clip is the rose time-lapse by Alex Tr (CC BY 3.0), scaled to 720p; the credit is shown in the starting-points dialog and in `public/demo/CREDITS.md`. The beat is the generated 128 bpm test beat.
+- Motion is CSS transitions on transform and opacity with a no-overshoot curve, not a spring library: a menu that opens has no momentum to carry, transitions retarget from where they are when interrupted, and it adds no dependency.
+- "for loops" are loops in the code node's script. A node that repeats a picture effect is not in this revision.
+- A code variable may have the same name as a built-in (`kick`); the plugged-in one wins.
+- The desktop app comes last, after the web interface is redone, because it wraps that interface.
+
+### Anti-goals added
+
+- Help that has to be read before starting (a tour, a manual page). Help is where the pointer is.
+- Motion that makes anyone wait: nothing blocks input while it moves.
