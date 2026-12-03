@@ -34,7 +34,7 @@ const SNAP: [number, number] = [GRID, GRID];
 // a wire dragged from a round port (a number's output, a slider) is a number's colour; from a square one, a picture's
 const NUMBER_WIRE = { stroke: 'var(--number)' };
 
-// handle ids: in0, in1 for picture inputs, p:<name> for params, out for the output
+// handle ids: in0, in1 for picture inputs, p:<name> for params (p:+ a code node's + variable pin), out for the output
 const atOf = (node: NodeId, handle: string): At =>
   handle.startsWith('p:') ? { node, param: handle.slice(2) } : { to: node, index: Number(handle.slice(2)) };
 const pointer = (e: MouseEvent | TouchEvent) => ('changedTouches' in e ? e.changedTouches[0] : e);

@@ -7,6 +7,7 @@ import { KeysEditor } from './KeysEditor';
 import { Plot } from './Plot';
 import { Slider } from './Slider';
 import { useApp } from './store';
+import { Variables } from './Variables';
 import { WireList } from './WireList';
 import { HINT } from './words';
 
@@ -42,8 +43,10 @@ export function Knobs() {
         return <div key={i} className="slider"><div className="head"><span>{label}</span>{wireList({ to: node.id, index: i }, label, from)}</div></div>;
       })}
       {node.type === 'keys' && <KeysEditor key={node.id} node={node} />}
+      {/* a code node's params are its variables, with their names, above the formula that reads them */}
+      {node.type === 'code' && <Variables key={node.id} node={node} />}
       {node.type === 'code' && <CodeEditor ref={formula} node={node} />}
-      {shownParams(node).map((d) => {
+      {node.type !== 'code' && shownParams(node).map((d) => {
         const prm = node.params[d.name];
         const from = prm.from === null ? null : REGISTRY[project.nodes[prm.from].type].family;
         const select = wireList({ node: node.id, param: d.name }, `${d.name} wire`, prm.from);

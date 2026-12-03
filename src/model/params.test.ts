@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { compile } from './expr';
-import { addNode, connectParam, createProject, setCode, setParam } from './graph';
+import { addNode, addVar, connectParam, createProject, plugVar, setCode, setParam } from './graph';
 import { beatPosition, drivesOf, keysAt, numberValue, samples, valuesAt } from './params';
 import { onWire } from './fixtures';
 import { NUMBERS } from './registry';
@@ -84,16 +84,30 @@ test('keys follow their curve', () => {
   const k = addNode(createProject(), 'keys', 0, 0);
   expect(numberValue(k.project, k.id, 2.5, T)).toBeCloseTo(0.25);   // progress 0.25 on the default rising line
 });
-test('a code node runs its formula over its inputs, time and beat', () => {
+test('a code node runs its formula over its variables, time and beat', () => {
   const n = addNode(createProject(), 'code', 0, 0); const c = n.id;
-  const p = setParam(setCode(n.project, c, 'a * 2 + 1'), c, 'a', { start: 3 });
+  const ab = addVar(addVar(n.project, c, 'a'), c, 'b');
+  const p = setParam(setCode(ab, c, 'a * 2 + 1'), c, 'a', { start: 3 });
   expect(numberValue(p, c, 0, T)).toBeCloseTo(7);
-  const p2 = setParam(setParam(setCode(n.project, c, 'beat % 2 < 1 ? a : b'), c, 'a', { start: 1 }), c, 'b', { start: 0 });
+  const p2 = setParam(setParam(setCode(ab, c, 'beat % 2 < 1 ? a : b'), c, 'a', { start: 1 }), c, 'b', { start: 0 });
   expect(numberValue(p2, c, 0.6, T)).toBe(0); expect(numberValue(p2, c, 1.1, T)).toBe(1);
   const p3 = setCode(n.project, c, 'window');
   expect(numberValue(p3, c, 0, T)).toBe(0);
   const p4 = setCode(n.project, c, 'kick + progress * 10 + bpm');
   expect(numberValue(p4, c, 1, T)).toBeCloseTo(1 + 1 + 120);
+  expect(numberValue(setCode(n.project, c, 'a'), c, 0, T)).toBe(0);   // a name the node does not have: refused, 0
+});
+test('a variable wins over the built-in of the same name, and a plugged-in number is read by its name', () => {
+  const n = addNode(createProject(), 'code', 0, 0);
+  const p = setCode(n.project, n.id, 'kick * 2');
+  expect(numberValue(p, n.id, 1, T)).toBeCloseTo(2);                         // the song's kick, which hits at 1 s
+  const own = setParam(addVar(p, n.id, 'kick'), n.id, 'kick', { start: 0.25 });
+  expect(numberValue(own, n.id, 1, T)).toBe(0.5);
+  const tm = addNode(p, 'time', 0, 0);
+  const plugged = plugVar(tm.project, tm.id, n.id);                          // named time
+  expect(numberValue(setCode(plugged.project, n.id, `${plugged.name} * 2`), n.id, 3, T)).toBe(6);
+  const odd = addVar(addVar(p, n.id, 'constructor'), n.id, 'valueof');
+  expect(numberValue(setCode(odd, n.id, 'constructor + valueof + 1'), n.id, 0, T)).toBe(1);
 });
 test('samples are a number\'s values over the whole clip, with the lowest and highest', () => {
   const tm = addNode(createProject(), 'time', 0, 0);   // duration 10
@@ -111,7 +125,7 @@ function chain(n: number): { project: Project; ids: NodeId[] } {
   const ids: NodeId[] = [];
   for (let i = 0; i < n; i++) {
     const c = addNode(project, 'code', 0, 0);
-    project = setCode(c.project, c.id, 'a + 1');
+    project = setCode(addVar(c.project, c.id, 'a'), c.id, 'a + 1');
     if (ids.length) project = connectParam(project, ids[ids.length - 1], { node: c.id, param: 'a' });
     ids.push(c.id);
   }
@@ -119,7 +133,7 @@ function chain(n: number): { project: Project; ids: NodeId[] } {
 }
 test('valuesAt gives each node the value numberValue gives it', () => {
   const { project, ids } = chain(5);
-  const k = wire(project, 'kick', ids[0], 'b');
+  const k = wire(addVar(project, ids[0], 'b'), 'kick', ids[0], 'b');
   const p = setCode(k.project, ids[0], 'a + 1 + b');
   const m = addNode(p, 'multiply', 0, 0); const tm = wire(m.project, 'time', m.id, 'a');
   const q = connectParam(tm.project, ids[4], { node: m.id, param: 'b' });
@@ -184,11 +198,12 @@ test('time, progress, beat number and the small logic nodes', () => {
   expect(at('greater', 0, { a: 1 })).toBe(1); expect(at('greater', 0, { a: 0.5 })).toBe(0);
   expect(at('pick', 0, { when: 0.5 })).toBe(1); expect(at('pick', 0, { when: 0.4 })).toBe(0);
 });
-test('drivesOf gives exactly the registry params', () => {
+test('drivesOf gives exactly the node\'s params: a code node\'s variables', () => {
   const s = onWire(createProject(), { to: 'out', index: 0 }, 'switch');
   expect(drivesOf(s.project, s.id, 0, T)).toEqual({ pick: { value: 0, span: 0, map: null } });
   const c = addNode(createProject(), 'code', 0, 0);
-  expect(Object.keys(drivesOf(c.project, c.id, 0, T))).toEqual(['a', 'b', 'c', 'd']);
+  expect(Object.keys(drivesOf(c.project, c.id, 0, T))).toEqual([]);
+  expect(Object.keys(drivesOf(addVar(addVar(c.project, c.id, 'x'), c.id, 'kick'), c.id, 0, T))).toEqual(['x', 'kick']);
 });
 // source -> ascii -> out; p3 leaves ascii as it comes, p has size 8..40 driven by noise and colour by gradient,
 // p2 has size 8..40 driven by a kick

@@ -1,5 +1,5 @@
 import { compile, randomAt } from './expr';
-import { REGISTRY } from './registry';
+import { paramDefs, REGISTRY } from './registry';
 import type { GraphNode, Key, NodeId, Project, Timing } from './types';
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -42,7 +42,7 @@ type Seen = Map<NodeId, number>;
 
 function param(p: Project, n: GraphNode, name: string, t: number, timing: Timing, seen: Seen): number {
   const prm = n.params[name];
-  const d = REGISTRY[n.type].params.find((x) => x.name === name)!;
+  const d = paramDefs(n).find((x) => x.name === name)!;
   const v = prm.from === null ? progress(p, t) : value(p, prm.from, t, timing, seen);
   let out: number;
   if (REGISTRY[n.type].family === 'number') out = prm.from === null ? prm.start : v;
@@ -83,12 +83,16 @@ function compute(p: Project, n: GraphNode, t: number, timing: Timing, seen: Seen
     case 'every': return B >= 0 && Math.floor(B) % Math.round(arg('n')) === 0 ? 1 : 0;
     case 'between': return arg('from') <= t && t < arg('to') ? 1 : 0;
     case 'code': {
-      const c = compile(n.code ?? '');
+      const vars = n.vars ?? [];
+      const c = compile(n.code ?? '', vars);
       if (!c.ok) return 0;
-      return c.run({
-        a: arg('a'), b: arg('b'), c: arg('c'), d: arg('d'), t, beat: B, bar: B / 4, progress: progress(p, t), length: p.duration, bpm: timing.bpm,
+      // the built-ins, then the node's variables, which win; with no prototype, so a name reaches nothing inherited
+      const v: Record<string, number> = Object.assign(Object.create(null), {
+        t, beat: B, bar: B / 4, progress: progress(p, t), length: p.duration, bpm: timing.bpm,
         kick: envelope(timing.hits.kick, s, 0.25), snare: envelope(timing.hits.snare, s, 0.25), hat: envelope(timing.hits.hat, s, 0.25),
       });
+      for (const name of vars) v[name] = arg(name);
+      return c.run(v);
     }
     default: return 0;
   }
@@ -119,12 +123,12 @@ function drive(p: Project, n: GraphNode, name: string, t: number, timing: Timing
   const prm = n.params[name];
   const map = prm.from !== null && p.nodes[prm.from] && REGISTRY[p.nodes[prm.from].type].family === 'picture' ? prm.from : null;
   if (map === null) return { value: param(p, n, name, t, timing, seen), span: 0, map };
-  const d = REGISTRY[n.type].params.find((x) => x.name === name)!;
+  const d = paramDefs(n).find((x) => x.name === name)!;
   return { value: prm.start, span: (prm.end ?? d.max) - prm.start, map };
 }
 
 export function drivesOf(p: Project, node: NodeId, t: number, timing: Timing): Record<string, Drive> {
   const n = p.nodes[node];
   const seen: Seen = new Map();
-  return Object.fromEntries(REGISTRY[n.type].params.map((d) => [d.name, drive(p, n, d.name, t, timing, seen)]));
+  return Object.fromEntries(paramDefs(n).map((d) => [d.name, drive(p, n, d.name, t, timing, seen)]));
 }

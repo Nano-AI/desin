@@ -1,12 +1,14 @@
 // The code node's formula language: a tokenizer and a recursive-descent parser that build a tree of closures.
 // A formula comes from any project file, so this never hands text to eval or new Function, and every name is
-// looked up in the fixed tables below (Sets and Maps, so nothing inherited from Object can be reached).
+// looked up in the fixed tables below (Sets and Maps, so nothing inherited from Object can be reached) or among the
+// node's own variables, which validVar has passed; a value is read only if it is the run's own.
 
 // uses: the variables the formula reads
 export type Compiled = { ok: true; run(vars: Record<string, number>): number; uses: ReadonlySet<string> } | { ok: false; error: string };
 type Fn = (vars: Record<string, number>) => number;
 
 export const MAX_CODE = 2000;
+export const MAX_VARS = 8;
 
 // the random node's hash: a value in 0..1 for each whole n and seed
 export function randomAt(n: number, seed: number): number {
@@ -16,7 +18,7 @@ export function randomAt(n: number, seed: number): number {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-const VARS = new Set(['a', 'b', 'c', 'd', 't', 'beat', 'bar', 'progress', 'length', 'bpm', 'kick', 'snare', 'hat']);
+const VARS = new Set(['t', 'beat', 'bar', 'progress', 'length', 'bpm', 'kick', 'snare', 'hat']);
 const CONSTS = new Map([['pi', Math.PI], ['tau', 2 * Math.PI]]);
 // `and` and `or`, read as the signs they stand for. They, `not` and `if` are never names: none is in the tables above
 // or FUNCS, and the parser takes `not` and `if` where they belong.
@@ -80,13 +82,20 @@ const FUNCS = new Map<string, (...x: number[]) => number>(Object.entries({
 }));
 // how many arguments a call takes; `if` is not in FUNCS, as it runs only the branch it picks
 const arity = (name: string) => (name === 'if' ? 3 : FUNCS.get(name)?.length ?? 0);
+// words the language keeps for itself (for and in: the script's loops)
+const KEYWORDS = new Set(['if', 'and', 'or', 'not', 'for', 'in']);
+
+// A name a code node's variable may have: a lowercase word of up to 12 letters, digits and _, not a function's, a
+// constant's or a keyword. A built-in variable's name is allowed; the node's variable wins.
+export const validVar = (name: string): boolean =>
+  /^[a-z][a-z0-9_]{0,11}$/.test(name) && !FUNCS.has(name) && !CONSTS.has(name) && !KEYWORDS.has(name);
 
 // every name a formula may use
 export const NAMES: readonly string[] = [...VARS, ...CONSTS.keys(), ...FUNCS.keys(), 'if', 'not', ...WORD_OPS.keys()];
 // The word list under the formula box: every name, and the comparison signs, with the text a press puts in (a call's
 // brackets and commas, for its arguments).
 const GROUPS = {
-  inputs: 'a b c d t progress length',
+  inputs: 't progress length',
   music: 'beat bar bpm kick snare hat',
   logic: 'if and or not > < >= <= == !=',
   waves: 'sin cos tan saw tri square pulse noise random',
@@ -97,6 +106,10 @@ export const WORDS = (Object.entries(GROUPS) as [keyof typeof GROUPS, string][])
   const n = arity(word);
   return { group, word, insert: n ? `${word}(${', '.repeat(n - 1)})` : word };
 }));
+// The word list for a node with these variables: they come first among the inputs, and a built-in word one of them
+// stands in for is left out.
+export const wordsFor = (vars: readonly string[]) =>
+  [...vars.map((word) => ({ group: 'inputs' as const, word, insert: word })), ...WORDS.filter((w) => !vars.includes(w.word))];
 const BINARY: Record<string, (x: number, y: number) => number> = {
   '||': (x, y) => (x || y ? 1 : 0), '&&': (x, y) => (x && y ? 1 : 0),
   '==': (x, y) => (x === y ? 1 : 0), '!=': (x, y) => (x !== y ? 1 : 0),
@@ -124,7 +137,20 @@ function tokenize(code: string): string[] {
   return out;
 }
 
-function parse(code: string, uses: Set<string>): Fn {
+// The code with every whole name `from` in it made `to`, the names found as the tokenizer finds them; a symbol it
+// cannot read is stepped over, so a formula still being typed is renamed too.
+export function renameIn(code: string, from: string, to: string): string {
+  let out = '', at = 0;
+  TOKEN.lastIndex = 0;
+  while (TOKEN.lastIndex < code.length) {
+    const i = TOKEN.lastIndex, m = TOKEN.exec(code);   // a match is at least one character: the loop moves on
+    if (!m) TOKEN.lastIndex = i + 1;
+    else if (m[2] === from) { out += code.slice(at, TOKEN.lastIndex - from.length) + to; at = TOKEN.lastIndex; }
+  }
+  return out + code.slice(at);
+}
+
+function parse(code: string, own: ReadonlySet<string>, uses: Set<string>): Fn {
   const toks = tokenize(code);
   if (!toks.length) refuse('empty');
   let i = 0;
@@ -178,9 +204,9 @@ function parse(code: string, uses: Set<string>): Fn {
     }
     const k = CONSTS.get(tok);
     if (k !== undefined) return () => k;
-    if (!VARS.has(tok)) refuse('unknown name');
+    if (!VARS.has(tok) && !own.has(tok)) refuse('unknown name');
     uses.add(tok);
-    return (v) => v[tok] ?? 0;
+    return (v) => (Object.hasOwn(v, tok) ? v[tok] : 0);
   };
 
   const f = ternary();
@@ -191,19 +217,23 @@ function parse(code: string, uses: Set<string>): Fn {
 // ponytail: the cache forgets everything past 500 formulas (typing makes one per keystroke); an LRU if that ever shows
 const cache = new Map<string, Compiled>();
 
-export function compile(code: string): Compiled {
-  let c = cache.get(code);
+// vars: the node's variables, names the formula may read besides the built-in ones. run is handed one record of the
+// values, the node's variables' put in after the built-ins', so a variable wins over a built-in of the same name.
+export function compile(code: string, vars: readonly string[] = []): Compiled {
+  const own = vars.filter(validVar);
+  const key = `${own.join(' ')}\n${code}`;   // no valid name holds a space or a line break
+  let c = cache.get(key);
   if (c) return c;
   try {
     if (code.length > MAX_CODE) refuse('too long');
     const uses = new Set<string>();
-    c = { ok: true, run: parse(code, uses), uses };
+    c = { ok: true, run: parse(code, new Set(own), uses), uses };
   } catch (e) {
     // a stack overflow from a very deeply nested formula is refused like any other
     if (!(e instanceof Refused || e instanceof RangeError)) throw e;
     c = { ok: false, error: e instanceof Refused ? e.message : 'too deep' };
   }
   if (cache.size >= 500) cache.clear();
-  cache.set(code, c);
+  cache.set(key, c);
   return c;
 }

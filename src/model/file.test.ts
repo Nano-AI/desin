@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { addNode, connectParam, createProject, disconnect, setCode, setKeys } from './graph';
+import { addNode, addVar, connectParam, createProject, disconnect, setCode, setKeys } from './graph';
+import { numberValue } from './params';
 import { parseProject, serialise } from './file';
 import { onWire } from './fixtures';
 import type { GraphNode, Project } from './types';
@@ -15,6 +16,14 @@ const add = (id: string, from: string | null) => ({ id, type: 'add', inputs: [],
 const ascii = (colour: string | null) => ({
   id: 'n3', type: 'ascii', inputs: ['source'], params: { colour: { start: 0, end: null, from: colour } }, x: 0, y: 0,
 });
+const code = (over: Record<string, unknown> = {}) => ({ id: 'n7', type: 'code', inputs: [], params: {}, x: 0, y: 0, code: 'x', ...over });
+// a code node saved before it had variables, with inputs a to d: a wired from the kick n2, b at 0, c at 0.5, d at 0
+const oldCode = (formula: string, over: Record<string, { start: number; end: null; from: string | null }> = {}) => code({
+  code: formula, params: {
+    a: { start: 0, end: null, from: 'n2' }, b: { start: 0, end: null, from: null }, c: { start: 0.5, end: null, from: null },
+    d: { start: 0, end: null, from: null }, ...over,
+  },
+});
 // count add nodes, each wired from the next, so that following the wires from n1 goes count deep
 const chain = (count: number) => withNodes(Object.fromEntries(Array.from({ length: count }, (_, i) => [`n${i + 1}`, add(`n${i + 1}`, i < count - 1 ? `n${i + 2}` : null)])));
 
@@ -23,8 +32,10 @@ test('a project survives a round trip', () => {
   const g = onWire(createProject(), { to: 'out', index: 0 }, 'glitch');
   const k = addNode(g.project, 'kick', 10, 20);
   const c = addNode(connectParam(k.project, k.id, { node: g.id, param: 'amount' }), 'code', 30, 40);
-  const ks = addNode(setCode(c.project, c.id, 'sin(t) * a'), 'keys', 50, 60);
-  const p = connectParam(setKeys(ks.project, ks.id, [{ t: 0.25, v: 0.5 }]), ks.id, { node: c.id, param: 'a' });
+  const named = addVar(addVar(c.project, c.id, 'speed'), c.id, 'constructor');
+  const ks = addNode(setCode(named, c.id, 'sin(t) * speed + constructor'), 'keys', 50, 60);
+  const p = connectParam(setKeys(ks.project, ks.id, [{ t: 0.25, v: 0.5 }]), ks.id, { node: c.id, param: 'speed' });
+  expect(p.nodes[c.id]).toMatchObject({ vars: ['speed', 'constructor'], params: { speed: { from: ks.id } } });
   expect(parseProject(serialise(p))).toEqual(p);
 });
 test('a project with pictures wired into a slider and into a map survives a round trip', () => {
@@ -84,6 +95,14 @@ test.each([
   ['a number wired into itself', withNodes({ n4: add('n4', 'n4') })],
   ['code on a non-code node', withNodes({ n1: glitch({ code: 'a' }) })],
   ['code too long', withNodes({ n7: { id: 'n7', type: 'code', inputs: [], params: {}, x: 0, y: 0, code: 'a'.repeat(2001) } })],
+  ['vars naming __proto__', withNodes({ n7: code({ vars: ['__proto__'] }) })],
+  ['vars naming a function', withNodes({ n7: code({ vars: ['sin'] }) })],
+  ['vars with a name twice', withNodes({ n7: code({ vars: ['x', 'x'] }) })],
+  ['nine vars', withNodes({ n7: code({ vars: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'] }) })],
+  ['vars that is not a list', withNodes({ n7: code({ vars: 'a' }) })],
+  ['a var that is not a string', withNodes({ n7: code({ vars: [['a']] }) })],
+  ['vars on a node that is not code', withNodes({ n1: glitch({ vars: [] }) })],
+  ['a code node with vars and a wire into nothing it has', withNodes({ n7: code({ vars: ['x'], params: { x: { start: 0, end: null, from: 'ghost' } } }) })],
   ['code that is not a string', withNodes({ n7: { id: 'n7', type: 'code', inputs: [], params: {}, x: 0, y: 0, code: 5 } })],
   ['keys on a non-keys node', withNodes({ n2: kick({ keys: [] }) })],
   ['keys that are not finite', withNodes({ n8: { id: 'n8', type: 'keys', inputs: [], params: {}, x: 0, y: 0, keys: [{ t: 0, v: null }] } })],
@@ -155,4 +174,24 @@ test('a keys node holds at most 256 keys', () => {
   const keys = (n: number) => ({ id: 'n8', type: 'keys', inputs: [], params: {}, x: 0, y: 0, keys: Array.from({ length: n }, (_, i) => ({ t: i / n, v: 0 })) });
   expect(parseProject(withNodes({ n8: keys(256) })).nodes.n8.keys).toHaveLength(256);
   expect(() => parseProject(withNodes({ n8: keys(257) }))).toThrow(BAD);
+});
+
+test('a code node saved with inputs a to d keeps those its formula reads, those wired and those set, and gives the same values', () => {
+  const p = parseProject(withNodes({ n2: kick(), n7: oldCode('a * 2 + c') }));
+  expect(p.nodes.n7.vars).toEqual(['a', 'c']);
+  expect(p.nodes.n7.params).toEqual({ a: { start: 0, end: null, from: 'n2' }, c: { start: 0.5, end: null, from: null } });
+  const T = { bpm: 120, firstBeat: 0, songOffset: 0, hits: { kick: [1, 2.5], snare: [], hat: [] } };
+  // what the formula gave before: twice the kick, plus 0.5
+  for (const t of [0.5, 1.2, 2.6]) expect(numberValue(p, 'n7', t, T), `${t} s`).toBeCloseTo(2 * numberValue(p, 'n2', t, T) + 0.5);
+  expect(numberValue(p, 'n7', 1.2, T)).toBeCloseTo(2 * Math.exp(-0.2 / 0.25) + 0.5);
+  // in the order a to d, whichever rule keeps each; a formula that does not compile reads nothing
+  expect(parseProject(withNodes({ n2: kick(), n7: oldCode('d', { a: { start: 0, end: null, from: null }, b: { start: 0, end: null, from: 'n2' } }) }))
+    .nodes.n7.vars).toEqual(['b', 'c', 'd']);
+  expect(parseProject(withNodes({ n2: kick(), n7: oldCode('b +') })).nodes.n7.vars).toEqual(['a', 'c']);
+  expect(parseProject(withNodes({ n7: code({ code: 'sin(t)' }) })).nodes.n7).toMatchObject({ vars: [], params: {} });
+});
+test('a code node keeps the params its vars name, filling those missing and dropping the rest', () => {
+  const p = parseProject(withNodes({ n7: code({ vars: ['x', 'y'], params: { x: { start: 5000 }, z: { start: 1, end: null, from: null } } }) }));
+  expect(p.nodes.n7.vars).toEqual(['x', 'y']);
+  expect(p.nodes.n7.params).toEqual({ x: { start: 1000, end: null, from: null }, y: { start: 0, end: null, from: null } });
 });

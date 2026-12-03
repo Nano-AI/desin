@@ -10,6 +10,7 @@ export interface Key { t: number; v: number }                                   
 export interface GraphNode {
   id: NodeId; type: NodeType; inputs: (NodeId | null)[]; params: Record<string, Param>;
   x: number; y: number; code?: string; keys?: Key[];
+  vars?: string[];   // a code node's variables, in the order shown: always there on code nodes, never on others
 }
 export interface Project {
   version: 2; nodes: Record<NodeId, GraphNode>;

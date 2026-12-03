@@ -1,5 +1,5 @@
-import { MAX_CODE } from './expr';
-import { REGISTRY, type ParamDef } from './registry';
+import { MAX_CODE, MAX_VARS, renameIn, validVar } from './expr';
+import { paramDefs, REGISTRY, type ParamDef } from './registry';
 import type { Edge, GraphNode, Key, NodeId, NodeType, Param, Port, Project } from './types';
 
 // the most nodes a project holds; evaluation and the file's loop check recurse once per node, so this bounds their depth
@@ -18,7 +18,7 @@ function makeNode(id: NodeId, type: NodeType, inputs: (NodeId | null)[], x: numb
   for (const d of REGISTRY[type].params) params[d.name] = { start: d.default, end: null, from: null };
   return {
     id, type, inputs, params, x, y,
-    ...(type === 'code' ? { code: 'a' } : {}),
+    ...(type === 'code' ? { code: 'sin(t)', vars: [] } : {}),
     ...(type === 'keys' ? { keys: [{ t: 0, v: 0 }, { t: 1, v: 1 }] } : {}),
   };
 }
@@ -83,7 +83,7 @@ export function connectParam(p: Project, from: NodeId, port: Port): Project {
   const source = p.nodes[from];
   const target = p.nodes[port.node];
   if (!source || !target || !Object.hasOwn(target.params, port.param)) return p;
-  const d = REGISTRY[target.type].params.find((x) => x.name === port.param)!;
+  const d = paramDefs(target).find((x) => x.name === port.param)!;
   const ok = isPicture(source) ? source.type !== 'out' && isPicture(target) : !d.map;
   if (!ok || reaches(p, from, port.node)) return p;
   const cur = target.params[port.param];
@@ -147,7 +147,7 @@ export function moveNode(p: Project, id: NodeId, edge: Edge): Project {
 export function setParam(p: Project, node: NodeId, name: string, patch: Partial<Pick<Param, 'start' | 'end'>>): Project {
   const n = p.nodes[node];
   if (!n || !Object.hasOwn(n.params, name)) return p;
-  const d = REGISTRY[n.type].params.find((x) => x.name === name)!;
+  const d = paramDefs(n).find((x) => x.name === name)!;
   if (d.map) return p;   // a map has no slider
   const cur = n.params[name];
   // a value that is not a number is ignored, so nothing unsaveable gets in
@@ -171,6 +171,52 @@ export function setCode(p: Project, node: NodeId, code: string): Project {
   const next = code.slice(0, MAX_CODE);
   if (n?.type !== 'code' || n.code === next) return p;
   return withNode(p, { ...n, code: next });
+}
+
+// A code node's variables. Each is a param of the node, so it holds a value and may be wired like any other.
+
+// with no name, the first letter from a to z not taken
+export function addVar(p: Project, node: NodeId, name?: string): Project {
+  const n = p.nodes[node];
+  const vars = n?.vars ?? [];
+  const v = name ?? [...'abcdefghijklmnopqrstuvwxyz'].find((l) => !vars.includes(l)) ?? '';
+  if (n?.type !== 'code' || vars.length >= MAX_VARS || !validVar(v) || vars.includes(v)) return p;
+  return withNode(p, { ...n, vars: [...vars, v], params: { ...n.params, [v]: { start: 0, end: null, from: null } } });
+}
+
+// keeps its place, value and wire, and the formula reads it by its new name
+export function renameVar(p: Project, node: NodeId, from: string, to: string): Project {
+  const n = p.nodes[node];
+  const vars = n?.vars ?? [];
+  if (n?.type !== 'code' || !vars.includes(from) || !validVar(to) || vars.includes(to)) return p;
+  const params = Object.fromEntries(Object.entries(n.params).map(([k, v]) => [k === from ? to : k, v]));
+  return withNode(p, { ...n, vars: vars.map((v) => (v === from ? to : v)), params, code: renameIn(n.code ?? '', from, to) });
+}
+
+// the formula is left as written: where it still reads the name, it says so
+export function removeVar(p: Project, node: NodeId, name: string): Project {
+  const n = p.nodes[node];
+  if (n?.type !== 'code' || !n.vars?.includes(name)) return p;
+  const params = { ...n.params };
+  delete params[name];
+  return withNode(p, { ...n, vars: n.vars.filter((v) => v !== name), params });
+}
+
+// A new variable on `node`, wired from the number `from` and named after it: its label in lowercase letters, digits
+// and _, cut to 12, numbered from 2 while that is taken (or is no valid name: random is a function). The project, and
+// '', when refused.
+export function plugVar(p: Project, from: NodeId, node: NodeId): { project: Project; name: string } {
+  const source = p.nodes[from], vars = p.nodes[node]?.vars ?? [];
+  const base = source ? REGISTRY[source.type].label.toLowerCase().replace(/[^a-z0-9_]/g, '') : '';
+  for (let k = 1; k <= MAX_VARS + 1; k++) {
+    const suffix = k > 1 ? String(k) : '', name = base.slice(0, 12 - suffix.length) + suffix;
+    if (!validVar(name) || vars.includes(name)) continue;
+    // addVar refuses a node that is not code, connectParam a picture or a loop
+    const q = addVar(p, node, name);
+    const r = q === p ? p : connectParam(q, from, { node, param: name });
+    return r === q ? { project: p, name: '' } : { project: r, name };
+  }
+  return { project: p, name: '' };
 }
 
 export function setKeys(p: Project, node: NodeId, keys: Key[]): Project {

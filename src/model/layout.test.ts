@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { addNode, connectParam, connectPicture, createProject, disconnect, moveNode, setCode, setPosition } from './graph';
-import { CARD_W, cardHeight, freeSpot, GRID, makeRoom, tidy } from './layout';
+import { addNode, addVar, connectParam, connectPicture, createProject, disconnect, moveNode, setCode, setPosition } from './graph';
+import { CARD_W, cardHeight, freeSpot, GRID, makeRoom, shownParams, tidy } from './layout';
 import { onWire } from './fixtures';
 import { TEMPLATES } from './templates';
 import type { PictureType, Project } from './types';
@@ -112,11 +112,11 @@ test('after tidy no two cards overlap, however tall they are', () => {
   expect(t.nodes[g.id].y).toBeLessThan(t.nodes[k.id].y);
   expect(overlaps(t)).toEqual([]);
   expect(overlaps(tidy(busy().p))).toEqual([]);
-  // a column of code nodes, each with its trace and the four inputs its formula reads, taller than a video
+  // a column of code nodes, each with its trace, four variables and its + variable row, taller than a video
   let p = createProject();
   for (let i = 0; i < 4; i++) {
     const c = addNode(p, 'code', 0, 0);
-    p = setCode(c.project, c.id, 'a + b + c + d');
+    p = ['a', 'b', 'c', 'd'].reduce((q, name) => addVar(q, c.id, name), c.project);
   }
   expect(overlaps(tidy(p))).toEqual([]);
 });
@@ -138,9 +138,13 @@ test('a card is its header, its picture or trace, and a row per param it shows',
   const time = addNode(createProject(), 'time', 0, 0);   // none
   expect(cardHeight(glow.project.nodes[glow.id])).toBe(28 + 99 + 66 + 6);
   expect(cardHeight(time.project.nodes[time.id])).toBe(28 + 32 + 6);
-  // a code node shows the inputs its formula reads
+  // a code node shows every variable, whatever its formula reads, and a last row to plug a new one into
   const code = addNode(createProject(), 'code', 0, 0);
-  expect(cardHeight(setCode(code.project, code.id, 'b + d').nodes[code.id])).toBe(28 + 32 + 44 + 6);
+  expect(cardHeight(code.project.nodes[code.id])).toBe(28 + 32 + 22 + 6);
+  const two = setCode(addVar(addVar(code.project, code.id, 'x'), code.id, 'kick'), code.id, 'kick');
+  expect(cardHeight(two.nodes[code.id])).toBe(28 + 32 + 66 + 6);
+  expect(shownParams(two.nodes[code.id]).map((d) => d.name)).toEqual(['x', 'kick']);
+  expect(shownParams(two.nodes[code.id])[0]).toEqual({ name: 'x', min: -1000, max: 1000, step: 0.01, default: 0 });
 });
 test('cards no taller than a video keep rows 192 apart', () => {
   const k = addNode(createProject(), 'kick', 0, 0); const r = addNode(k.project, 'keys', 0, 0);

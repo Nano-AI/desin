@@ -225,6 +225,12 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .plot.broken polyline { stroke: var(--text-2); }
 .plot text { fill: var(--text-2); font-size: 10px; text-anchor: end; font-variant-numeric: tabular-nums; }
 .plot .head { stroke: var(--text); stroke-width: 1px; }
+/* a code node's variables: a row each, like a slider's, its name a field to rename it; under them, Add variable */
+.vars { display: flex; flex-direction: column; gap: 8px; }
+.vars h3 { margin: 0; font-size: 13px; font-weight: normal; }
+.vars p { margin: 0; font-size: 13px; color: var(--text-2); }
+.vars .name { flex: 1; min-width: 0; padding: 2px 4px; background: var(--bg); border: 1px solid var(--line); }
+.vars .add { align-self: flex-start; height: 32px; gap: 6px; padding: 0 10px 0 6px; }
 .code textarea { display: block; width: 100%; box-sizing: border-box; padding: 6px; font: 13px ui-monospace, Menlo, Consolas, monospace; resize: vertical; }
 .code .error { display: block; margin-top: 4px; font-size: 12px; color: var(--text-2); }
 /* the words a formula may use, a row of buttons per group under its name; last in a code node's panel */

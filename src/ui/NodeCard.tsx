@@ -15,6 +15,7 @@ const OUT = hinted("Drag to another node's dot to connect.");
 const PICTURE_IN = hinted('Takes a picture.');
 const NUMBER_IN = hinted('Takes a number, so it changes over time.');
 const MAP_IN = hinted('Takes a picture, used as a map.');
+const PLUG = hinted('Drop a number here to use it in the code by name.');
 
 // A value dragged sideways. It changes once the pointer has moved 3 px, so a click still selects the card; pressing or
 // letting go of Shift carries on from the value reached, at the new speed.
@@ -37,7 +38,8 @@ function startScrub(e: PointerEvent<HTMLElement>, node: NodeId, name: string, st
 }
 
 // A node, top to bottom: a header with its group's mark, its name and, for a number, its value now; its picture or
-// its trace; then a row per param it shows, with the param's pin, name and value.
+// its trace; then a row per param it shows, with the param's pin, name and value; a code node's last row is an empty
+// pin that takes a number as a new variable.
 export function NodeCard({ id }: NodeProps) {
   const project = useApp((s) => s.project);
   const selected = useApp((s) => s.selected === id);
@@ -81,6 +83,10 @@ export function NodeCard({ id }: NodeProps) {
           </div>
         );
       })}
+      {node.type === 'code' && <div className="row" {...PLUG}>
+        <Handle id="p:+" type="target" position={Position.Left} className="port param" />
+        <span>+ variable</span>
+      </div>}
       {selected && id !== 'source' && id !== 'out' && <Tip label="remove">
         <button className="remove nodrag nopan" aria-label="remove" onClick={(e) => { e.stopPropagation(); remove(id); }}>
           <Icon name="close" size={14} />

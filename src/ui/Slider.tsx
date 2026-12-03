@@ -29,8 +29,9 @@ function ValueBox({ value, def, label, onCommit }: { value: number; def: Range; 
 
 // marks: the names of the two handles (start/end, low/high, dark/bright), or null for one handle.
 // ramp: whether the change-over-time toggle is offered.
-export function Slider({ node, def, param, marks, ramp, children }: {
-  node: NodeId; def: ParamDef; param: Param; marks: [string, string] | null; ramp: boolean; children?: ReactNode;
+// label: shown in place of its name (a code node's variable: a field to rename it).
+export function Slider({ node, def, param, marks, ramp, label, children }: {
+  node: NodeId; def: ParamDef; param: Param; marks: [string, string] | null; ramp: boolean; label?: ReactNode; children?: ReactNode;
 }) {
   // too many steps to set by dragging: the value box alone, beside the name (only number nodes have these, with one mark)
   const wide = (def.max - def.min) / def.step > 1000;
@@ -54,7 +55,7 @@ export function Slider({ node, def, param, marks, ramp, children }: {
   return (
     <div className="slider" role="group" aria-label={def.name}>
       <div className="head">
-        <span>{def.name}</span>
+        {label ?? <span>{def.name}</span>}
         {wide && box('start', def.name)}
         {ramp && <Tip label="over time">
           <button aria-label="over time" aria-pressed={param.end !== null} onClick={() => toggleRamp(node, def.name)}>

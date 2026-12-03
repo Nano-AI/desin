@@ -1,8 +1,10 @@
 import { expect, test } from 'vitest';
-import { compile, NAMES, WORDS } from './expr';
+import { compile, MAX_VARS, NAMES, validVar, WORDS, wordsFor } from './expr';
 
+// a node holding the variables a to d
+const ABCD = ['a', 'b', 'c', 'd'];
 const run = (code: string, vars = {}) => {
-  const c = compile(code);
+  const c = compile(code, ABCD);
   if (!c.ok) throw new Error(c.error);
   return c.run({ a: 0, b: 0, c: 0, d: 0, t: 0, beat: 0, bar: 0, progress: 0, length: 10, bpm: 120, kick: 0, snare: 0, hat: 0, ...vars });
 };
@@ -28,14 +30,14 @@ test('the rest of the language', () => {
 test('everything else is refused, with a message', () => {
   for (const bad of ['', '1 +', '(1', 'window', 'constructor', 'a.b', 'alert(1)', 'sin(', 'x', '1 2', 'a = 1', '`x`', 'a'.repeat(2001)])
     expect(compile(bad), bad).toMatchObject({ ok: false, error: expect.any(String) });
-  expect(compile('a + 1')).toBe(compile('a + 1'));   // cached
+  expect(compile('a + 1', ABCD)).toBe(compile('a + 1', ABCD));   // cached
 });
 test('names from the language underneath are refused, with one or two lowercase words', () => {
   for (const bad of ['__proto__', 'toString', 'toString()', 'constructor(1)', 'hasOwnProperty(1)', 'valueOf', 'this', 'Math', 'sin.constructor', 'sin(1, 2)', 'min(1)', '   ', '1 ? 2', 'a[0]', '"a"', 'a;b'])
     expect(compile(bad), bad).toMatchObject({ ok: false, error: expect.stringMatching(/^[a-z]+( [a-z]+)?$/) });
 });
 test('a formula knows which names it reads', () => {
-  const c = compile('a * 2 + sin(t)');
+  const c = compile('a * 2 + sin(t)', ABCD);
   expect(c.ok && [...c.uses].sort()).toEqual(['a', 't']);
   const none = compile('sin(3) * pi');
   expect(none.ok && none.uses.size).toBe(0);
@@ -56,7 +58,7 @@ test('if picks a branch and runs only that one', () => {
   for (const [cond, want] of [[0, { a: 0, b: 1 }], [1, { a: 1, b: 0 }]] as const) {
     const reads = { a: 0, b: 0 };
     const vars = { get a() { reads.a++; return 7; }, get b() { reads.b++; return 8; } };
-    const c = compile(`if(${cond}, a, b)`);
+    const c = compile(`if(${cond}, a, b)`, ABCD);
     expect(c.ok && c.run(vars)).toBe(cond ? 7 : 8);
     expect(reads, `if(${cond}, a, b)`).toEqual(want);
   }
@@ -74,16 +76,16 @@ test('the word not binds looser than a comparison and tighter than and; the sign
   expect(run('not a or b', { a: 1, b: 1 })).toBe(1);      // (not a) or b
   expect(run('not a == b', { a: 1, b: 2 })).toBe(1);      // not (a == b)
   expect(run('not not 0')).toBe(0); expect(run('not not 3')).toBe(1);
-  const c = compile('not a and not b');
+  const c = compile('not a and not b', ABCD);
   expect(c.ok && [...c.uses].sort()).toEqual(['a', 'b']);
 });
 test('a not after a sign says to put it in brackets', () => {
   for (const bad of ['a + not b', '-not a', 'a == not b', '!not 1', 'a * not(1)'])
-    expect(compile(bad), bad).toMatchObject({ ok: false, error: 'put not in brackets' });
+    expect(compile(bad, ABCD), bad).toMatchObject({ ok: false, error: 'put not in brackets' });
   expect(run('a + (not b)', { a: 2, b: 0 })).toBe(3);
   for (const name of ['not1', 'NOT', 'nothing']) expect(compile(name), name).toMatchObject({ ok: false, error: 'unknown name' });
   // a not out of place anywhere else keeps its own message
-  expect([compile('not'), compile('not)'), compile('a not b'), compile('not(1, 2)')].map((c) => !c.ok && c.error))
+  expect([compile('not'), compile('not)'), compile('a not b', ABCD), compile('not(1, 2)')].map((c) => !c.ok && c.error))
     .toEqual(['unfinished', 'unexpected symbol', 'unexpected symbol', 'missing bracket']);
 });
 test('maths, waves and noise', () => {
@@ -115,7 +117,7 @@ test('five arguments are counted like any other', () => {
 });
 test('bar and length are read like t, and no word of the language is taken for an input', () => {
   expect(run('bar * 4 + length', { bar: 2, length: 30 })).toBe(38);
-  const c = compile('a and not b or if(c, bar, length) + tau');
+  const c = compile('a and not b or if(c, bar, length) + tau', ABCD);
   expect(c.ok && [...c.uses].sort()).toEqual(['a', 'b', 'bar', 'c', 'length']);
 });
 test('the word list holds every name the language knows, and each word works', () => {
@@ -124,7 +126,7 @@ test('the word list holds every name the language knows, and each word works', (
   expect(new Set(words).size).toBe(words.length);
   for (const s of ['>', '<', '>=', '<=', '==', '!=']) expect(WORDS.find((w) => w.word === s)?.group, s).toBe('logic');
   const at = (group: string) => WORDS.filter((w) => w.group === group).map((w) => w.word);
-  expect(at('inputs')).toEqual(['a', 'b', 'c', 'd', 't', 'progress', 'length']);
+  expect(at('inputs')).toEqual(['t', 'progress', 'length']);
   expect(at('music')).toEqual(['beat', 'bar', 'bpm', 'kick', 'snare', 'hat']);
   expect(at('logic').slice(0, 4)).toEqual(['if', 'and', 'or', 'not']);
   expect(at('waves')).toEqual(['sin', 'cos', 'tan', 'saw', 'tri', 'square', 'pulse', 'noise', 'random']);
@@ -140,4 +142,41 @@ test('the word list holds every name the language knows, and each word works', (
 test('hostile input is still refused', () => {
   for (const bad of ['constructor', '__proto__', 'a.b', 'a[0]', 'if', 'if(', 'if.constructor', 'tau(1)', 'pi.x', 'length.x', 'noise.call'])
     expect(compile(bad), bad).toMatchObject({ ok: false, error: expect.stringMatching(/^[a-z]+( [a-z]+)?$/) });
+  // a name handed in as a variable is one only if it is a valid one
+  for (const [bad, vars] of [['__proto__', ['__proto__']], ['sin', ['sin']], ['Kick', ['Kick']], ['x.y', ['x']], ['toString', ['toString']]] as [string, string[]][])
+    expect(compile(bad, vars), bad).toMatchObject({ ok: false, error: expect.stringMatching(/^[a-z]+( [a-z]+)?$/) });
+});
+
+test('a variable is a lowercase word of up to 12 letters, digits and _, and no word of the language', () => {
+  expect(MAX_VARS).toBe(8);
+  for (const name of ['kick', 'x1', 'my_var', 'constructor', 'tostring', 'valueof', 't', 'a', 'abcdefghijkl']) expect(validVar(name), name).toBe(true);
+  for (const name of ['Kick', '1x', '_x', 'sin', 'pi', 'tau', 'if', 'and', 'or', 'not', 'for', 'in', '__proto__', 'constructor1234', 'abcdefghijklm', '', 'a b', 'a-b'])
+    expect(validVar(name), name).toBe(false);
+});
+test('a node\'s variables are names its formula may read, a to d among them only when they are its variables', () => {
+  expect(compile('q', [])).toMatchObject({ ok: false, error: 'unknown name' });
+  expect(compile('q')).toMatchObject({ ok: false, error: 'unknown name' });
+  const q = compile('q', ['q']);   // after the one without, so a cache that forgot the variables would hand that back
+  expect(q.ok && q.run({ q: 3 })).toBe(3);
+  expect(q.ok && [...q.uses]).toEqual(['q']);
+  expect(compile('q', ['q'])).toBe(q);
+  const kick = compile('kick * 2', ['kick']);
+  expect(kick.ok && kick.run({ kick: 0.25 })).toBe(0.5);
+  for (const letter of ABCD) expect(compile(`${letter} + 1`), letter).toMatchObject({ ok: false, error: 'unknown name' });
+});
+test('constructor, tostring and valueof are plain variables, read only from the values handed in', () => {
+  for (const name of ['constructor', 'tostring', 'valueof']) {
+    expect(compile(name), name).toMatchObject({ ok: false, error: 'unknown name' });
+    const c = compile(`${name} + 1`, [name]);
+    expect(c.ok && c.run(Object.assign(Object.create(null), { [name]: 2 })), name).toBe(3);
+    expect(c.ok && c.run({}), name).toBe(1);   // one not handed in is 0, never something inherited from Object
+  }
+});
+test('the word list lists a node\'s variables first among the inputs, and drops the built-in words they stand in for', () => {
+  const at = (vars: string[], group: string) => wordsFor(vars).filter((w) => w.group === group).map((w) => w.word);
+  expect(at([], 'inputs')).toEqual(['t', 'progress', 'length']);
+  expect(at(['kick', 'speed', 't'], 'inputs')).toEqual(['kick', 'speed', 't', 'progress', 'length']);
+  expect(at(['kick'], 'music')).toEqual(['beat', 'bar', 'bpm', 'snare', 'hat']);
+  expect(wordsFor(['speed']).find((w) => w.word === 'speed')).toEqual({ group: 'inputs', word: 'speed', insert: 'speed' });
+  expect(wordsFor([]).map((w) => w.word)).toEqual(WORDS.map((w) => w.word));
 });

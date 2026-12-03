@@ -1,6 +1,6 @@
-import { MAX_CODE } from './expr';
+import { compile, MAX_CODE, MAX_VARS, validVar } from './expr';
 import { cleanKeys, MAX_KEYS, MAX_NODES, MAX_XY, secondMark, validId, wiredInto } from './graph';
-import { REGISTRY } from './registry';
+import { paramDefs, REGISTRY } from './registry';
 import type { GraphNode, NodeId, NodeType, Param, Project } from './types';
 
 const BAD = "that file isn't a desin project";
@@ -18,6 +18,19 @@ export function serialise(p: Project): string {
 // whatever goes wrong while reading a file, the reader sees the one message
 export function parseProject(text: string): Project {
   try { return parse(text); } catch { return fail(); }
+}
+
+// a code node's variables: at most MAX_VARS valid names, none twice
+const varList = (v: unknown): string[] =>
+  Array.isArray(v) && v.length <= MAX_VARS && v.every((x) => typeof x === 'string' && validVar(x)) && new Set(v).size === v.length
+    ? [...v] : fail();
+// A code node saved before it had variables had the inputs a to d. It keeps, in the order a to d, those its formula
+// reads, those wired and those set to anything but 0; the others held nothing it used.
+const LETTERS = ['a', 'b', 'c', 'd'];
+function oldVars(code: string, rawParams: Record<string, unknown>): string[] {
+  const c = compile(code, LETTERS);
+  const raw = (l: string) => { const r = Object.hasOwn(rawParams, l) ? rawParams[l] : undefined; return isObj(r) ? r : {}; };
+  return LETTERS.filter((l) => (c.ok && c.uses.has(l)) || (raw(l).from ?? null) !== null || (raw(l).start ?? 0) !== 0);
 }
 
 function parse(text: string): Project {
@@ -41,8 +54,20 @@ function parse(text: string): Project {
     if (!Array.isArray(n.inputs) || n.inputs.length !== def.inputs) return fail();
     const inputs = n.inputs.map((i) => link(i, true, false));
     const rawParams = isObj(n.params) ? n.params : {};
+    // code and vars on code nodes only, keys on keys nodes only
+    if ((type === 'code') !== (n.code !== undefined) || (type === 'keys') !== (n.keys !== undefined)
+      || (type !== 'code' && n.vars !== undefined)) return fail();
     const params: Record<string, Param> = {};
-    for (const d of def.params) {
+    const node: GraphNode = { id, type, inputs, params, x: clamp(num(n.x), -MAX_XY, MAX_XY), y: clamp(num(n.y), -MAX_XY, MAX_XY) };
+    if (type === 'code') {
+      node.code = typeof n.code === 'string' && n.code.length <= MAX_CODE ? n.code : fail();
+      node.vars = n.vars === undefined ? oldVars(node.code, rawParams) : varList(n.vars);
+    }
+    if (type === 'keys') {
+      if (!Array.isArray(n.keys) || n.keys.length > MAX_KEYS) return fail();
+      node.keys = cleanKeys(n.keys.map((k) => (isObj(k) ? { t: num(k.t), v: num(k.v) } : fail())));
+    }
+    for (const d of paramDefs(node)) {
       const r = Object.hasOwn(rawParams, d.name) ? rawParams[d.name] : undefined;
       if (r === undefined) { params[d.name] = { start: d.default, end: null, from: null }; continue; }
       if (!isObj(r)) return fail();
@@ -53,14 +78,6 @@ function parse(text: string): Project {
       const end = d.map ? null : r.end !== undefined && r.end !== null ? clamp(num(r.end), d.min, d.max)
         : from !== null && def.family === 'picture' ? secondMark(d, start) : null;
       params[d.name] = { start, end, from };
-    }
-    // code on code nodes only, keys on keys nodes only
-    if ((type === 'code') !== (n.code !== undefined) || (type === 'keys') !== (n.keys !== undefined)) return fail();
-    const node: GraphNode = { id, type, inputs, params, x: clamp(num(n.x), -MAX_XY, MAX_XY), y: clamp(num(n.y), -MAX_XY, MAX_XY) };
-    if (type === 'code') node.code = typeof n.code === 'string' && n.code.length <= MAX_CODE ? n.code : fail();
-    if (type === 'keys') {
-      if (!Array.isArray(n.keys) || n.keys.length > MAX_KEYS) return fail();
-      node.keys = cleanKeys(n.keys.map((k) => (isObj(k) ? { t: num(k.t), v: num(k.v) } : fail())));
     }
     nodes[id] = node;
   }

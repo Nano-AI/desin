@@ -23,7 +23,7 @@ export function Plot({ node }: { node: GraphNode }) {
   const project = useApp((s) => s.project);
   const song = useApp((s) => s.mediaVersion);   // the song's hits, which timing() reads
   const now = useMemo(() => samples(project, node.id, timing(), N), [project, song, node.id]);
-  const broken = node.type === 'code' && !compile(node.code ?? '').ok;
+  const broken = node.type === 'code' && !compile(node.code ?? '', node.vars).ok;
   const good = useRef(now);
   if (!broken) good.current = now;
   const shown = curve(good.current);

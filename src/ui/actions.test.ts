@@ -1,7 +1,8 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import {
-  add, addFrom, applyAnalysis, canWire, cancelExport, dropOnWire, offerFor, wire, exportVideo, loadSource, pictureFrom, place, remove,
-  replacesSong, say, seek, select, setBpm, setCodeText, setDuration, setFirstBeat, setKeyList, setSlider, setSongOffset, shownParams, tidyUp,
+  add, addFrom, addVariable, applyAnalysis, canWire, cancelExport, dropOnWire, offerFor, wire, exportVideo, loadSource, pictureFrom, place,
+  remove, removeVariable, renameVariable, replacesSong, say, seek, select, setBpm, setCodeText, setDuration, setFirstBeat, setKeyList,
+  setSlider, setSongOffset, shownParams, tidyUp,
   toggleRamp, unwire, usable, openProject, restore, undo, redo, newProject, sortDrop, missingSong, stillSize,
   wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad, hint, spacePlays, scrub, snap, searchNodes,
 } from './actions';
@@ -223,7 +224,8 @@ test('an input let go offers what can feed it, and the new node feeds it', () =>
   const k = addFrom('kick', 0, 0, { at: { node: g, param: 'amount' } });
   expect(store.get().project.nodes[g].params.amount.from).toBe(k);
   const c = add('code', 0, 0);
-  expect(offerFor({ at: { node: c, param: 'a' } })).not.toContain('noise');   // a picture cannot drive a number node
+  const plus = offerFor({ at: { node: c, param: '+' } });                      // a code node's + pin
+  expect(plus).toContain('kick'); expect(plus).not.toContain('noise');        // a picture cannot drive a number node
   expect(offerFor()).toContain('fill');   // no wire: everything
 });
 test('a slider shows whole steps as integers and finer steps with two decimals', () => {
@@ -237,21 +239,63 @@ test('a typed value is kept in its range and on its steps', () => {
   expect(snap(0.12, wide)).toBe(0.12); expect(snap(-5000, wide)).toBe(-1000);
   expect(snap(0.4, { min: 0.25, max: 16, step: 0.25 })).toBe(0.5);
 });
-test('a code node shows the inputs its formula reads and the wired ones; a broken formula keeps the last shown', () => {
-  const c = add('code', 0, 0);   // 'a'
+test('a code node shows every variable, in order, whatever its formula reads', () => {
+  const c = add('code', 0, 0);
   const shown = () => shownParams(store.get().project.nodes[c]).map((d) => d.name);
-  expect(shown()).toEqual(['a']);
-  setCodeText(c, 'sin(t * 3) * 0.5 + 0.5'); expect(shown()).toEqual([]);
-  setCodeText(c, 'b + d'); expect(shown()).toEqual(['b', 'd']);
-  setCodeText(c, 'b + d +'); expect(shown()).toEqual(['b', 'd']);   // while typing
-  const k = add('kick', 0, 0); wire(k, { node: c, param: 'c' });
-  expect(shown()).toEqual(['b', 'c', 'd']);                           // a wire never goes out of sight
+  expect(shown()).toEqual([]);
+  addVariable(c); addVariable(c); expect(shown()).toEqual(['a', 'b']);
+  setCodeText(c, 'b + 1'); expect(shown()).toEqual(['a', 'b']);
+  setCodeText(c, 'b +'); expect(shown()).toEqual(['a', 'b']);
+  const k = add('kick', 0, 0);
   expect(shownParams(store.get().project.nodes[k]).map((d) => d.name)).toEqual(['decay']);
 });
-test('bar, length and the words of the language never show as inputs', () => {
+test('adding, renaming and removing a variable are each one undo step', () => {
   const c = add('code', 0, 0);
-  setCodeText(c, 'if(bar > 1 and not kick, length, tau) or c');
-  expect(shownParams(store.get().project.nodes[c]).map((d) => d.name)).toEqual(['c']);
+  const node = () => store.get().project.nodes[c];
+  addVariable(c); expect(node().vars).toEqual(['a']);
+  setCodeText(c, 'a * 2');
+  expect(renameVariable(c, 'a', 'speed')).toBe(true);
+  expect(node()).toMatchObject({ vars: ['speed'], code: 'speed * 2' });
+  removeVariable(c, 'speed');
+  expect(node()).toMatchObject({ vars: [], code: 'speed * 2' });   // the formula as written: it says unknown name
+  undo(); expect(node()).toMatchObject({ vars: ['speed'], code: 'speed * 2' });
+  undo(); expect(node()).toMatchObject({ vars: ['a'], code: 'a * 2' });
+  undo(); expect(node()).toMatchObject({ vars: ['a'], code: 'sin(t)' });
+  undo(); expect(node().vars).toEqual([]);
+  redo(); redo(); redo(); expect(node()).toMatchObject({ vars: ['speed'], code: 'speed * 2' });
+});
+test('a name that is taken or not a valid name is refused with a message, and nothing changes', () => {
+  const c = add('code', 0, 0); addVariable(c); addVariable(c);   // a, b
+  const before = store.get().project, steps = history.undo.length;
+  for (const to of ['b', 'sin', '', 'Kick', 'two words']) {
+    say(null);
+    expect(renameVariable(c, 'a', to), to).toBe(false);
+    expect(store.get().message).toBe("That name can't be used");
+    expect(store.get().project).toBe(before);
+  }
+  expect(history.undo).toHaveLength(steps);
+});
+test('a number wire dropped on a code node\'s + pin makes a variable named after it, in one undo step', () => {
+  const c = add('code', 0, 0); const k = add('kick', 0, 0); const g = onOut('glitch');
+  const plus = { node: c, param: '+' };
+  expect(canWire(k, plus)).toBe(true);
+  expect(canWire(g, plus)).toBe(false);          // a picture
+  expect(canWire('source', plus)).toBe(false);
+  expect(canWire(k, { node: k, param: '+' })).toBe(false);   // only a code node has one
+  wire(k, plus);
+  expect(store.get().project.nodes[c]).toMatchObject({ vars: ['kick'], params: { kick: { start: 0, end: null, from: k } } });
+  undo();
+  expect(store.get().project.nodes[c]).toMatchObject({ vars: [], params: {} });
+  for (let i = 0; i < 8; i++) addVariable(c);
+  expect(store.get().project.nodes[c].vars).toHaveLength(8);
+  expect(canWire(k, plus)).toBe(false);          // eight is the most
+  expect(wireOptions({ node: c, param: 'a' }).map((o) => o.id)).toEqual([k]);
+});
+test('a number let go over the canvas, then code picked: the new code node takes it as a variable', () => {
+  const k = add('kick', 0, 0);
+  expect(offerFor({ from: k })).toContain('code');
+  const c = addFrom('code', 0, 0, { from: k });
+  expect(store.get().project.nodes[c]).toMatchObject({ vars: ['kick'], params: { kick: { from: k } } });
 });
 test('a word goes in at the caret', () => {
   expect(insertWord('a + ', 4, 4, 'kick')).toEqual({ code: 'a + kick', caret: 8 });
@@ -264,12 +308,12 @@ test('a word is kept apart from a word it would run into', () => {
   expect(insertWord('0.5', 3, 3, 'sin()')).toEqual({ code: '0.5 sin()', caret: 8 }); // still inside the brackets
 });
 test('a pressed word is a step of the app\'s undo, and redo puts it back', () => {
-  const c = add('code', 0, 0);   // 'a'
+  const c = add('code', 0, 0);   // 'sin(t)'
   const code = () => store.get().project.nodes[c].code;
-  setCodeText(c, insertWord('a', 1, 1, 'and').code);
-  expect(code()).toBe('a and');
-  undo(); expect(code()).toBe('a');
-  redo(); expect(code()).toBe('a and');
+  setCodeText(c, insertWord('sin(t)', 6, 6, ' * 2').code);
+  expect(code()).toBe('sin(t) * 2');
+  undo(); expect(code()).toBe('sin(t)');
+  redo(); expect(code()).toBe('sin(t) * 2');
 });
 test('the plot keeps a curve and readable labels for any values', () => {
   expect(curve({ values: [0, 2, 1], lo: 0, hi: 2 })).toEqual({ points: '0,1 1,0 2,0.5', hi: '2.00', lo: '0.00' });
@@ -300,13 +344,6 @@ test('a word that would make the formula too long is refused, and the text stays
   expect(insertWord(full, 3, 3, 'sin()')).toEqual({ code: full, caret: 3 });
   expect(insertWord(full, 3, 3, 'pi')).toEqual({ code: full, caret: 3 });      // 'pi' fits, but not with a space each side
   expect(insertWord(full, full.length, full.length, 'pi').code).toHaveLength(MAX_CODE);   // exactly full still fits
-});
-test('an opened project does not inherit the last formulas of the one before', async () => {
-  const c = add('code', 0, 0); setCodeText(c, 'b');
-  expect(shownParams(store.get().project.nodes[c]).map((d) => d.name)).toEqual(['b']);
-  const p = store.get().project;
-  await openProject(new File([serialise({ ...p, nodes: { ...p.nodes, [c]: { ...p.nodes[c], code: 'b +' } } })], 'x.json'));
-  expect(shownParams(store.get().project.nodes[c]).map((d) => d.name)).toEqual([]);
 });
 // the picker's groups as the menu sees them: look 7, tone 6, warp 4, blend 2, make 4, music 5, time 5, logic 8
 const GROUP_SIZES = [7, 6, 4, 2, 4, 5, 5, 8];
@@ -497,6 +534,8 @@ test('a card value dragged moves a step a pixel, a tenth of one when fine, and s
   scrub(g, 'amount', 0.5, -1000, false); expect(amount()).toBe(0);
   const s = add('shape', 0, 0);   // sides: 0 to 12 in whole steps
   scrub(s, 'sides', 0, 7, false); expect(store.get().project.nodes[s].params.sides.start).toBe(7);
+  const c = add('code', 0, 0); addVariable(c);   // a variable: -1000 to 1000 in steps of 0.01
+  scrub(c, 'a', 0, -25, false); expect(store.get().project.nodes[c].params.a.start).toBe(-0.25);
 });
 test('ten value drags in a row are one undo step', () => {
   const now = vi.spyOn(Date, 'now').mockReturnValue(5000);

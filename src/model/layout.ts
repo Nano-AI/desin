@@ -1,6 +1,5 @@
-import { compile } from './expr';
 import { addNode, allPictures, pictureOrder, setPosition, wiredInto } from './graph';
-import { REGISTRY, type ParamDef } from './registry';
+import { paramDefs, REGISTRY } from './registry';
 import type { GraphNode, NodeId, NodeType, Project } from './types';
 
 // The canvas's grid (its dots): cards placed by the app stand on it, and a dragged card snaps to it.
@@ -9,28 +8,17 @@ export const onGrid = (v: number) => Math.round(v / GRID) * GRID;
 // tidy's column pitch and the least gap between its rows
 const W = 240, GAP = 48;
 
-// The params a node shows, on its card and in the panel: all of them, except that a code node shows only the inputs its
-// formula reads and those wired (so a wire never goes out of sight). While its formula does not compile, a code node
-// keeps the inputs of the last one that did, so rows do not come and go while typing; forgetUses drops that memory
-// when node ids may name other nodes (an undo, another project).
-const lastUses = new Map<NodeId, ReadonlySet<string>>();
-export const forgetUses = (): void => lastUses.clear();
-export function shownParams(node: GraphNode): ParamDef[] {
-  const defs = REGISTRY[node.type].params;
-  if (node.type !== 'code') return defs;
-  const c = compile(node.code ?? '');
-  if (c.ok) lastUses.set(node.id, c.uses);
-  const uses = lastUses.get(node.id);
-  return defs.filter((d) => node.params[d.name].from !== null || !!uses?.has(d.name));
-}
+// The params a node shows, on its card and in the panel: all of them (a code node's: every variable, used or not).
+export const shownParams = paramDefs;
 
 // A card's size on the canvas (src/ui/NodeCard.tsx and its rules in app.css): 176 wide; a 28 px header, a picture's
-// 99 px thumbnail or a number's 32 px trace, a 22 px row per param it shows, and 6 px below.
+// 99 px thumbnail or a number's 32 px trace, a 22 px row per param it shows and a code node's + variable row, and 6 px
+// below.
 export const CARD_W = 176, HEAD = 28, THUMB = 99;
 const TRACE = 32, ROW = 22, FOOT = 6;
 const VIDEO = HEAD + THUMB + FOOT;   // a picture card with no rows
 export const cardHeight = (n: GraphNode) =>
-  HEAD + (REGISTRY[n.type].family === 'picture' ? THUMB : TRACE) + ROW * shownParams(n).length + FOOT;
+  HEAD + (REGISTRY[n.type].family === 'picture' ? THUMB : TRACE) + ROW * (shownParams(n).length + (n.type === 'code' ? 1 : 0)) + FOOT;
 
 type Box = { x: number; y: number; h: number };
 const box = (n: GraphNode): Box => ({ x: n.x, y: n.y, h: cardHeight(n) });

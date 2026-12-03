@@ -1,4 +1,4 @@
-import type { NodeType, NumberType, PictureType } from './types';
+import type { GraphNode, NodeType, NumberType, PictureType } from './types';
 
 export interface ParamDef { name: string; min: number; max: number; step: number; default: number; map?: true }   // map: no slider, takes only a picture
 type EffectGroup = 'look' | 'tone' | 'warp' | 'blend';   // the add menu's groups of effects
@@ -61,8 +61,13 @@ export const REGISTRY: Record<NodeType, NodeDef> = {
   pick: num('logic', 'pick', [p('when', 0, 1, 0.01, 0), wide('a', 1), wide('b', 0)]),
   every: num('logic', 'every', [p('n', 1, 32, 1, 2)]),
   between: num('logic', 'between', [p('from', 0, 600, 0.1, 0), p('to', 0, 600, 0.1, 4)]),
-  code: num('logic', 'code', [wide('a', 0), wide('b', 0), wide('c', 0), wide('d', 0)]),
+  code: num('logic', 'code'),   // its params are its variables: see paramDefs
 };
+
+// A node's params: a code node's are its variables, any other's its type's.
+export function paramDefs(node: GraphNode): ParamDef[] {
+  return node.type === 'code' ? (node.vars ?? []).map((name) => wide(name, 0)) : REGISTRY[node.type].params;
+}
 
 // in the add menu's order, group by group
 export const EFFECTS: PictureType[] = ['ascii', 'crt', 'pixelate', 'halftone', 'dither', 'vhs', 'glitch',

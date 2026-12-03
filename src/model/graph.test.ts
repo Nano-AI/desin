@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import {
-  addNode, allPictures, canMove, connectParam, connectPicture, createProject, disconnect, MAX_NODES, moveNode,
-  needsVideo, pictureOrder, removeNode, setCode, setKeys, setParam, setPosition, validId,
+  addNode, addVar, allPictures, canMove, connectParam, connectPicture, createProject, disconnect, MAX_NODES, moveNode,
+  needsVideo, pictureOrder, plugVar, removeNode, removeVar, renameVar, setCode, setKeys, setParam, setPosition, validId,
 } from './graph';
 import { onWire } from './fixtures';
 import { parseProject, serialise } from './file';
@@ -54,9 +54,10 @@ test('addNode leaves a node unconnected', () => {
   expect(pictureOrder(m.project)).toEqual(['source', 'out']);
   expect(allPictures(m.project)).toEqual(['source', 'out', m.id]);
 });
-test('a new code node holds "a", a new keys node a rising line', () => {
+test('a new code node holds sin(t) and no variables, a new keys node a rising line', () => {
   const c = addNode(createProject(), 'code', 0, 0); const k = addNode(c.project, 'keys', 0, 0);
-  expect(k.project.nodes[c.id].code).toBe('a');
+  expect(k.project.nodes[c.id]).toMatchObject({ code: 'sin(t)', vars: [], params: {} });
+  expect(k.project.nodes[k.id]).not.toHaveProperty('vars');
   expect(k.project.nodes[k.id].keys).toEqual([{ t: 0, v: 0 }, { t: 1, v: 1 }]);
   expect(k.project.nodes[k.id].inputs).toEqual([]);
   expect(k.project.nodes[k.id]).not.toHaveProperty('code');
@@ -294,4 +295,93 @@ test('R6: addNode refuses an id the file could not read back', () => {
   expect(addNode(p, 'kick', 0, 0)).toEqual({ project: p, id: '' });   // n1000000000 would make the autosave unreadable
   expect(addNode(p, 'kick', 0, 0).project).toBe(p);
   expect(validId('n999999999')).toBe(true); expect(validId('n1000000000')).toBe(false);
+});
+
+test('addVar names a, then b, then the first letter free; refuses a ninth, a taken name, a word of the language, a node not code', () => {
+  const c = addNode(createProject(), 'code', 0, 0);
+  let p = addVar(c.project, c.id);
+  expect(p.nodes[c.id]).toMatchObject({ vars: ['a'], params: { a: { start: 0, end: null, from: null } } });
+  p = addVar(p, c.id);
+  expect(p.nodes[c.id].vars).toEqual(['a', 'b']);
+  for (const name of ['a', 'sin', 'pi', 'if', 'Kick', '']) expect(addVar(p, c.id, name), name).toBe(p);
+  expect(addVar(removeVar(addVar(p, c.id, 'c'), c.id, 'b'), c.id).nodes[c.id].vars).toEqual(['a', 'c', 'b']);
+  const k = addNode(p, 'kick', 0, 0);
+  expect(addVar(k.project, k.id, 'x')).toBe(k.project);
+  expect(addVar(p, 'ghost', 'x')).toBe(p);
+  for (const name of ['kick', 'constructor', 'x', 'y', 'z', 'w']) p = addVar(p, c.id, name);
+  expect(p.nodes[c.id].vars).toEqual(['a', 'b', 'kick', 'constructor', 'x', 'y', 'z', 'w']);
+  expect(Object.keys(p.nodes[c.id].params)).toEqual(p.nodes[c.id].vars);
+  expect(addVar(p, c.id)).toBe(p);
+  expect(addVar(p, c.id, 'nine')).toBe(p);
+});
+test('renameVar keeps the value and the wire, and renames the whole name wherever the formula reads it', () => {
+  const c = addNode(createProject(), 'code', 0, 0); const k = addNode(c.project, 'kick', 0, 0);
+  const p = connectParam(setParam(setCode(addVar(k.project, c.id), c.id, 'a + sin(a * t) + abs(1)'), c.id, 'a', { start: 0.5 }), k.id, { node: c.id, param: 'a' });
+  const r = renameVar(p, c.id, 'a', 'speed');
+  expect(r.nodes[c.id]).toMatchObject({ vars: ['speed'], code: 'speed + sin(speed * t) + abs(1)', params: { speed: { start: 0.5, end: null, from: k.id } } });
+  expect(Object.keys(r.nodes[c.id].params)).toEqual(['speed']);
+  // whole names only, and in a formula still being typed
+  expect(renameVar(setCode(p, c.id, 'a+a1+ba+A+a'), c.id, 'a', 'x').nodes[c.id].code).toBe('x+a1+ba+A+x');
+  expect(renameVar(setCode(p, c.id, 'a # (a +'), c.id, 'a', 'x').nodes[c.id].code).toBe('x # (x +');
+  // its place among the others is kept; a name taken, invalid or empty is refused, as is one the node does not have
+  const two = addVar(p, c.id, 'b');
+  expect(renameVar(two, c.id, 'a', 'z').nodes[c.id].vars).toEqual(['z', 'b']);
+  for (const to of ['b', 'a', 'sin', 'not', '', 'Speed', '1x', 'thirteenchars']) expect(renameVar(two, c.id, 'a', to), to).toBe(two);
+  expect(renameVar(two, c.id, 'nope', 'x')).toBe(two);
+  expect(renameVar(two, k.id, 'decay', 'x')).toBe(two);
+});
+test('removeVar drops the variable, its value and its wire, and leaves the formula as written', () => {
+  const c = addNode(createProject(), 'code', 0, 0); const k = addNode(c.project, 'kick', 0, 0);
+  const p = connectParam(setCode(addVar(addVar(k.project, c.id), c.id), c.id, 'a * b'), k.id, { node: c.id, param: 'a' });
+  const r = removeVar(p, c.id, 'a');
+  expect(r.nodes[c.id]).toMatchObject({ vars: ['b'], params: { b: { start: 0, end: null, from: null } }, code: 'a * b' });
+  expect(r.nodes[c.id].params).not.toHaveProperty('a');
+  expect(r.nodes[k.id]).toBeDefined();
+  expect(removeVar(r, c.id, 'a')).toBe(r);
+  expect(removeVar(r, k.id, 'decay')).toBe(r);
+});
+test('plugVar adds a variable named after the number plugged in, wired from it', () => {
+  const c = addNode(createProject(), 'code', 0, 0);
+  const k1 = addNode(c.project, 'kick', 0, 0); const k2 = addNode(k1.project, 'kick', 0, 0); const b = addNode(k2.project, 'beatcount', 0, 0);
+  const r1 = plugVar(b.project, k1.id, c.id);
+  expect(r1.name).toBe('kick');
+  expect(r1.project.nodes[c.id].params.kick).toEqual({ start: 0, end: null, from: k1.id });
+  const r2 = plugVar(r1.project, k2.id, c.id);
+  expect(r2.name).toBe('kick2');
+  const r3 = plugVar(r2.project, b.id, c.id);
+  expect(r3.name).toBe('beatno');
+  expect(r3.project.nodes[c.id].vars).toEqual(['kick', 'kick2', 'beatno']);
+  const rnd = addNode(r3.project, 'random', 0, 0);   // random is a function's name
+  expect(plugVar(rnd.project, rnd.id, c.id).name).toBe('random2');
+});
+test('plugVar refuses a picture, a loop, a ninth variable and a node that is not code', () => {
+  const c = addNode(createProject(), 'code', 0, 0); const k = addNode(c.project, 'kick', 0, 0); const g = addNode(k.project, 'glitch', 0, 0);
+  const p = g.project;
+  const refused = { project: p, name: '' };
+  expect(plugVar(p, g.id, c.id)).toEqual(refused);
+  expect(plugVar(p, 'source', c.id)).toEqual(refused);
+  expect(plugVar(p, 'out', c.id)).toEqual(refused);
+  expect(plugVar(p, 'ghost', c.id)).toEqual(refused);
+  expect(plugVar(p, c.id, c.id)).toEqual(refused);                     // itself
+  const c2 = addNode(p, 'code', 0, 0);
+  const fed = plugVar(c2.project, c.id, c2.id);                         // c2 reads c
+  expect(fed.name).toBe('code');
+  expect(plugVar(fed.project, c2.id, c.id)).toEqual({ project: fed.project, name: '' });   // a loop
+  let full = p;
+  for (const name of ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']) full = addVar(full, c.id, name);
+  expect(plugVar(full, k.id, c.id)).toEqual({ project: full, name: '' });
+  expect(plugVar(p, k.id, g.id)).toEqual(refused);
+  // a random node has a param named every: an every node plugged into it is still refused
+  const r = addNode(p, 'random', 0, 0); const e = addNode(r.project, 'every', 0, 0);
+  expect(plugVar(e.project, e.id, r.id)).toEqual({ project: e.project, name: '' });
+});
+test('a variable is a param like any other: set within -1000 to 1000, wired, unwired, and cleared when its number goes', () => {
+  const c = addNode(createProject(), 'code', 0, 0); const k = addNode(c.project, 'kick', 0, 0);
+  const p = addVar(k.project, c.id, 'x');
+  expect(setParam(p, c.id, 'x', { start: 5000 }).nodes[c.id].params.x.start).toBe(1000);
+  expect(setParam(p, c.id, 'x', { start: -2.5 }).nodes[c.id].params.x.start).toBe(-2.5);
+  const wired = connectParam(p, k.id, { node: c.id, param: 'x' });
+  expect(wired.nodes[c.id].params.x).toEqual({ start: 0, end: null, from: k.id });
+  expect(disconnect(wired, { node: c.id, param: 'x' }).nodes[c.id].params.x.from).toBeNull();
+  expect(removeNode(wired, k.id).nodes[c.id].params.x.from).toBeNull();
 });

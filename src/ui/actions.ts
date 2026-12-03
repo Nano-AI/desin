@@ -3,11 +3,11 @@ import type * as Exporter from '../export/exportMp4';
 import { MAX_CODE } from '../model/expr';
 import { parseProject, serialise } from '../model/file';
 import {
-  addNode, connectParam, connectPicture, disconnect, MAX_NODES, moveNode, needsVideo, removeNode, setCode, setKeys, setParam,
-  setPosition,
+  addNode, addVar, connectParam, connectPicture, disconnect, MAX_NODES, moveNode, needsVideo, plugVar, removeNode, removeVar, renameVar,
+  setCode, setKeys, setParam, setPosition,
 } from '../model/graph';
-import { forgetUses, makeRoom, shownParams, tidy } from '../model/layout';
-import { EFFECTS, MAKERS, NUMBERS, REGISTRY, type NodeDef, type ParamDef } from '../model/registry';
+import { makeRoom, shownParams, tidy } from '../model/layout';
+import { EFFECTS, MAKERS, NUMBERS, paramDefs, REGISTRY, type NodeDef, type ParamDef } from '../model/registry';
 import { TEMPLATES } from '../model/templates';
 import type { Edge, Key, NodeId, NodeType, Port, Project } from '../model/types';
 import { media, noSong, timing, type SongFrom } from './media';
@@ -55,7 +55,6 @@ function step(back: boolean): void {
   history.undo = back ? history.undo.slice(0, -1) : [...history.undo, cur];
   history.redo = back ? [...history.redo, cur] : history.redo.slice(0, -1);
   history.key = '';
-  forgetUses();   // its node ids may name other nodes now
   clock.t = Math.min(clock.t, project.duration);
   const { selected } = store.get();
   store.set({ project, selected: selected && project.nodes[selected] ? selected : null, message: null });
@@ -101,8 +100,10 @@ export function add(type: NodeType, x: number, y: number): NodeId {
   return commit(project, { selected: id }) ? id : '';
 }
 
-// One copy of the wiring rules: the graph functions decide, for a wire into a picture input or into a param.
-const connect = (p: Project, from: NodeId, at: Edge | Port) => ('to' in at ? connectPicture(p, from, at) : connectParam(p, from, at));
+// One copy of the wiring rules: the graph functions decide, for a wire into a picture input or into a param. The param
+// '+' is a code node's + variable pin: a number wired there becomes a new variable, named after it.
+const connect = (p: Project, from: NodeId, at: Edge | Port) =>
+  'to' in at ? connectPicture(p, from, at) : at.param === '+' ? plugVar(p, from, at.node).project : connectParam(p, from, at);
 export function canWire(from: NodeId, at: Edge | Port): boolean { return connect(now(), from, at) !== now(); }
 export function wire(from: NodeId, at: Edge | Port): void { commit(connect(now(), from, at)); }
 // What a wire list offers at a picture input or a param: every node the graph accepts there, and the one wired now.
@@ -122,8 +123,8 @@ export type End = { from: NodeId } | { at: Edge | Port };
 export const hangsFrom = (end: End): NodeId => ('from' in end ? end.from : 'to' in end.at ? end.at.to : end.at.node);
 
 // A new node of `type` joined to a loose end: it feeds a dragged input, or takes a dragged output, a picture into
-// its first input and a number into its first slider. Returns p and '' when the model refuses either step, or when
-// the end hangs from a node p no longer has (an undo took it away).
+// its first input and a number into its first slider (a code node's + pin). Returns p and '' when the model refuses
+// either step, or when the end hangs from a node p no longer has (an undo took it away).
 function addJoined(p: Project, type: NodeType, x: number, y: number, end: End): { project: Project; id: NodeId } {
   if (!p.nodes[hangsFrom(end)]) return { project: p, id: '' };
   const { project: q, id } = addNode(p, type, x, y);
@@ -132,8 +133,8 @@ function addJoined(p: Project, type: NodeType, x: number, y: number, end: End): 
   if ('at' in end) r = connect(q, id, end.at);
   else if (REGISTRY[p.nodes[end.from].type].family === 'picture') r = q.nodes[id].inputs.length ? connectPicture(q, end.from, { to: id, index: 0 }) : q;
   else {
-    const d = REGISTRY[type].params.find((x) => !x.map);
-    r = d ? connectParam(q, end.from, { node: id, param: d.name }) : q;
+    const param = type === 'code' ? '+' : paramDefs(q.nodes[id]).find((x) => !x.map)?.name;
+    r = param ? connect(q, end.from, { node: id, param }) : q;
   }
   return r === q ? { project: p, id: '' } : { project: r, id };
 }
@@ -189,6 +190,15 @@ export function dropOnWire(node: NodeId, edge: Edge): void {
 }
 export function place(node: NodeId, x: number, y: number): void { commit(setPosition(now(), node, x, y), {}, `place:${node}`); }
 export function setCodeText(node: NodeId, code: string): void { commit(setCode(now(), node, code), {}, `code:${node}`); }
+// a code node's variables, each change one undo step
+export function addVariable(node: NodeId): void { commit(addVar(now(), node)); }
+export function removeVariable(node: NodeId, name: string): void { commit(removeVar(now(), node, name)); }
+// false, with a message, when the model refuses the name
+export function renameVariable(node: NodeId, from: string, to: string): boolean {
+  if (commit(renameVar(now(), node, from, to))) return true;
+  say("That name can't be used");
+  return false;
+}
 // A word from the word list put into a formula at the caret, in place of the selection, with the caret after it (and
 // its space) or inside its first brackets; the formula as it was when the word would make it too long. A space keeps
 // it from running into a word next to it, and a comparison sign gets one each side unless one is there already (and
@@ -221,7 +231,7 @@ export function snap(v: number, d: Pick<ParamDef, 'min' | 'max' | 'step'>): numb
 // setSlider, so one drag is one undo step.
 export function scrub(node: NodeId, name: string, from: number, dx: number, fine: boolean): void {
   const n = now().nodes[node];
-  const d = n && REGISTRY[n.type].params.find((x) => x.name === name);
+  const d = n && paramDefs(n).find((x) => x.name === name);
   if (d) setSlider(node, name, { start: snap(from + dx * d.step * (fine ? 0.1 : 1), d) });
 }
 export function toggleRamp(node: NodeId, name: string): void {
@@ -435,7 +445,6 @@ const replaced = (): Partial<AppState> => ({ projectVersion: store.get().project
 function adopt(text: string): Project {
   const project = parseProject(text);
   clock.t = 0;
-  forgetUses();   // its node ids may name other nodes now
   return media.songDuration > 0 ? retime(project, project.bpm, project.firstBeat, project.songOffset) : project;
 }
 
@@ -458,7 +467,6 @@ export function restore(text: string | null): void {
 export function newProject(template = 'empty'): void {
   const p = now(), source = media.sourceFile !== null, song = media.songFile !== null;
   clock.t = 0;
-  forgetUses();
   commit({
     ...(TEMPLATES.find((t) => t.id === template) ?? TEMPLATES[0]).build(),
     ...(source ? { duration: p.duration } : {}),
