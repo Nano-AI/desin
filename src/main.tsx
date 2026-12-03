@@ -9,7 +9,9 @@ import { clock, store } from './ui/store';
 if (import.meta.env.DEV) Object.assign(window, { __desin: { store, clock, media, actions } });
 
 const KEY = 'desin.project';
-try { actions.restore(localStorage.getItem(KEY)); } catch { /* storage blocked */ }
+let autosave: string | null = null;
+try { autosave = localStorage.getItem(KEY); } catch { /* storage blocked */ }
+actions.start(autosave);
 let saved = store.get().project, pending = false, timer: number | undefined;
 const write = () => {
   if (!pending) return;

@@ -2,7 +2,8 @@ import { Provider as TipProvider } from '@radix-ui/react-tooltip';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { needsVideo } from '../model/graph';
 import {
-  cancelExport, exportVideo, hasOwnUndo, loadSong, loadSource, newProject, openDropped, openProject, redo, saveProject, savePng, undo,
+  cancelExport, demoWanted, exportVideo, hasOwnUndo, loadDemo, loadSong, loadSource, newProject, openDropped, openProject, redo, saveProject,
+  savePng, undo,
 } from './actions';
 import { Canvas } from './Canvas';
 import { Icon } from './icons';
@@ -11,7 +12,7 @@ import { media } from './media';
 import { startPreview } from './preview';
 import { Timeline } from './Timeline';
 import { Tip } from './Tip';
-import { useApp } from './store';
+import { store, useApp } from './store';
 import './app.css';
 
 const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes('Files');
@@ -54,7 +55,7 @@ export function App() {
         openDropped([...e.dataTransfer.files]);
       }}>
       <div className="top">
-        <Tip label="new"><button aria-label="new" inert={busy} onClick={newProject}><Icon name="new" /></button></Tip>
+        <Tip label="new"><button aria-label="new" inert={busy} onClick={() => newProject()}><Icon name="new" /></button></Tip>
         <Tip label="open"><button aria-label="open" inert={busy} onClick={() => projectPicker.current?.click()}><Icon name="open" /></button></Tip>
         <input ref={projectPicker} type="file" accept=".json,application/json" hidden
           onChange={(e) => { const f = e.target.files?.[0]; if (f) openProject(f); e.target.value = ''; }} />
@@ -73,10 +74,16 @@ export function App() {
       <div className="body" inert={busy}>
         <div className="result">
           <canvas ref={canvas} />
-          {!ready && <button className="drop" onClick={() => picker.current?.click()}>
-            <Icon name="plus" size={48} />
-            {wanted ? `drop ${wanted} again` : 'drop a video'}
-          </button>}
+          {!ready && <>
+            <button className="drop" onClick={() => picker.current?.click()}>
+              <Icon name="plus" size={48} />
+              {wanted ? `drop ${wanted} again` : 'drop a video'}
+            </button>
+            {/* the demo video always; its beat only where the project names that beat or no song */}
+            <button className="demo" onClick={() => loadDemo({
+              ...demoWanted(store.get().project.media, { source: false, song: media.songFile !== null }), source: true,
+            })}>Use the demo clip</button>
+          </>}
           <input ref={picker} type="file" accept="video/*,image/*" hidden
             onChange={(e) => { const f = e.target.files?.[0]; if (f) loadSource(f); e.target.value = ''; }} />
         </div>

@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { analyse } from './analyse';
+import { analyse, roundBpm } from './analyse';
 
 const SR = 44100;
 const pattern = new Float32Array(SR * 10);
@@ -42,6 +42,14 @@ test('RF2: silence and very short audio fall back to 120 with no hits', () => {
 test('RF2: steady tone with no beat gives finite numbers', () => {
   const a = analyse(tone440, 44100);
   expect(Number.isFinite(a.bpm)).toBe(true); expect(Number.isFinite(a.firstBeat)).toBe(true);
+});
+
+test('a tempo within 0.15 of a whole number is that number; others keep two decimals', () => {
+  expect(roundBpm(127.92)).toBe(128);
+  expect(roundBpm(128.1)).toBe(128);
+  expect(roundBpm(127.8)).toBe(127.8);
+  expect(roundBpm(99.5)).toBe(99.5);
+  expect(roundBpm(99.456)).toBe(99.46);
 });
 
 test.each([150, 173])('grid holds over a 120 s click track at %i BPM', (bpm) => {

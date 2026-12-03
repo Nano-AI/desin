@@ -11,6 +11,8 @@
 .result { grid-area: result; position: relative; aspect-ratio: 16 / 9; border-bottom: 1px solid #2a2a2a; }
 .result canvas { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; }
 .drop { position: absolute; inset: 0; flex-direction: column; gap: 12px; font-size: 20px; }
+/* under the drop prompt, centred, over its lower edge */
+.demo { position: absolute; inset: auto 0 16px; width: fit-content; height: 32px; margin: auto; padding: 0 12px; }
 .canvas { grid-area: canvas; min-width: 0; min-height: 0; border-right: 1px solid #2a2a2a; }
 .knobs { grid-area: panel; min-height: 0; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
 .timeline { grid-area: time; }

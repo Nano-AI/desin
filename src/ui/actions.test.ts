@@ -3,12 +3,13 @@ import {
   add, addFrom, applyAnalysis, canWire, cancelExport, dropOnWire, offerFor, wire, exportVideo, loadSource, pictureFrom, place, remove,
   replacesSong, say, seek, select, setBpm, setCodeText, setDuration, setFirstBeat, setKeyList, setSlider, setSongOffset, shownParams, tidyUp,
   toggleRamp, unwire, usable, openProject, restore, undo, redo, newProject, sortDrop, missingSong, stillSize,
-  wireOptions, disconnectNode, hasOwnUndo, insertWord,
+  wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad,
 } from './actions';
 import { MAX_CODE } from '../model/expr';
 import { createProject, MAX_NODES } from '../model/graph';
 import { serialise } from '../model/file';
 import { REGISTRY } from '../model/registry';
+import { TEMPLATES } from '../model/templates';
 import type { NodeId, NodeType, PictureType } from '../model/types';
 import { media, timing } from './media';
 import { GROUPS, rings, type Point } from './Picker';
@@ -17,8 +18,12 @@ import { format, snap } from './Slider';
 import { clockText, lengthText, shouldCommit } from './Timeline';
 import { clock, store } from './store';
 
-// reset keeps the video, as the app does; no test here loads one for real
-beforeEach(() => { store.reset(); media.sourceFile = null; });
+// reset keeps the video, as the app does; no test here loads one for real. Nor the demo, unless a test says so: a new
+// project with no video asks for it, and this fetch never answers, so nothing changes after a test.
+beforeEach(() => {
+  store.reset(); media.sourceFile = null;
+  vi.unstubAllGlobals(); vi.stubGlobal('fetch', () => new Promise(() => {}));
+});
 
 // a new picture node on the wire into out, selected
 function onOut(type: PictureType): NodeId {
@@ -512,6 +517,70 @@ test('new with nothing loaded is a fresh project', () => {
   restore(serialise({ ...createProject(), bpm: 90, duration: 30, media: { source: 'v.mp4', song: 's.mp3' } }));
   newProject();
   expect(store.get().project).toEqual(createProject());
+});
+const template = (id: string) => TEMPLATES.find((t) => t.id === id)!.build();
+test('new from a template takes its graph, and one undo brings the old graph back; an unknown template is empty', () => {
+  const k = add('kick', 0, 0); const old = store.get().project.nodes;
+  newProject('tape');
+  expect(store.get().project.nodes).toEqual(template('tape').nodes);
+  undo();
+  expect(store.get().project.nodes).toBe(old);
+  expect(store.get().project.nodes[k]).toBeDefined();
+  newProject('nope');
+  expect(store.get().project.nodes).toEqual(createProject().nodes);
+});
+test('new from a template stays undoable once the demo has loaded', async () => {
+  // the demo served, and a song decoded, as a browser would; node has no video element, so only the beat loads
+  vi.stubGlobal('fetch', async () => new Response(new Blob(['x'])));
+  vi.stubGlobal('OfflineAudioContext', class {
+    async decodeAudioData() {
+      return { length: 3 * 44100, numberOfChannels: 1, sampleRate: 44100, duration: 3, getChannelData: () => new Float32Array(3 * 44100) };
+    }
+  });
+  vi.stubGlobal('requestAnimationFrame', (f: () => void) => f());
+  vi.stubGlobal('Audio', class { src = ''; pause() {} });
+  add('kick', 0, 0); const old = store.get().project.nodes;
+  newProject('tape');
+  await vi.waitFor(() => expect(media.songFile?.name).toBe(DEMO.song));
+  expect(store.get().project.media.song).toBe(DEMO.song);
+  undo();
+  expect(store.get().project.nodes).toBe(old);
+  expect(store.get().project.media.song).toBe(DEMO.song);   // the loaded beat keeps its name
+});
+test('a load takes the clip\'s length for a bare graph or when asked; otherwise the project keeps its own', () => {
+  const bare = { ...createProject(), duration: 30 }, made = { ...template('terminal'), duration: 30 };
+  expect(lengthOnLoad(bare, 12.2, false)).toBe(12.2);
+  expect(lengthOnLoad(made, 12.2, false)).toBe(30);
+  expect(lengthOnLoad(made, 12.2, true)).toBe(12.2);
+  expect(lengthOnLoad(bare, null, false)).toBe(10);   // a picture has no length of its own
+  expect(lengthOnLoad(made, null, true)).toBe(10);
+  expect(lengthOnLoad(bare, 4000, false)).toBe(600);
+});
+test('new from a template keeps the loaded video\'s length and name', () => {
+  media.sourceFile = new File([], 'v.mp4');
+  restore(serialise({ ...createProject(), duration: 30, media: { source: 'v.mp4', song: null } }));
+  newProject('neon');
+  expect(store.get().project).toMatchObject({ duration: 30, media: { source: 'v.mp4', song: null } });
+});
+test('the demo is wanted where the project names it or nothing, and nothing is loaded there', () => {
+  const none = { source: false, song: false };
+  expect(demoWanted({ source: null, song: null }, none)).toEqual({ source: true, song: true });
+  expect(demoWanted({ source: DEMO.source, song: 'beat.mp3' }, none)).toEqual({ source: true, song: false });
+  expect(demoWanted({ source: 'my.mp4', song: null }, none).source).toBe(false);
+  expect(demoWanted({ source: null, song: DEMO.song }, { source: true, song: false })).toEqual({ source: false, song: true });
+  expect(demoWanted({ source: null, song: null }, { source: false, song: true }).song).toBe(false);
+});
+test('the first visit opens the terminal template, with nothing to undo', () => {
+  add('kick', 0, 0);
+  start(null);
+  expect(store.get().project).toEqual(template('terminal'));
+  undo();
+  expect(store.get().project).toEqual(template('terminal'));
+});
+test('a later visit opens the autosave', () => {
+  const saved = { ...template('print'), media: { source: 'v.mp4', song: null } };
+  start(serialise(saved));
+  expect(store.get().project).toEqual(saved);
 });
 
 test('of several files dropped, the first project, the first video or picture and the first song are opened', () => {

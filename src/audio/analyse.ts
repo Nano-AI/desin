@@ -111,5 +111,9 @@ export function analyse(samples: Float32Array, sampleRate: number): Analysis {
     const dbl = refine(120 / (bestLag * frameSec));
     if (dbl.mean > pick.mean * 0.75) pick = dbl;
   }
-  return { bpm: Math.round(pick.bpm * 100) / 100, firstBeat: Math.round(pick.firstBeat * 1000) / 1000, hits };
+  return { bpm: roundBpm(pick.bpm), firstBeat: Math.round(pick.firstBeat * 1000) / 1000, hits };
 }
+
+// a tempo within 0.15 of a whole number is that number (a 128 bpm beat is found at 127.92); others keep two decimals
+export const roundBpm = (bpm: number): number =>
+  Math.abs(bpm - Math.round(bpm)) <= 0.15 ? Math.round(bpm) : Math.round(bpm * 100) / 100;

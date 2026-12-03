@@ -3,11 +3,12 @@ import type * as Exporter from '../export/exportMp4';
 import { compile, MAX_CODE } from '../model/expr';
 import { parseProject, serialise } from '../model/file';
 import {
-  addNode, connectParam, connectPicture, createProject, disconnect, MAX_NODES, moveNode, needsVideo, removeNode, setCode, setKeys, setParam,
+  addNode, connectParam, connectPicture, disconnect, MAX_NODES, moveNode, needsVideo, removeNode, setCode, setKeys, setParam,
   setPosition,
 } from '../model/graph';
 import { makeRoom, tidy } from '../model/layout';
 import { EFFECTS, MAKERS, NUMBERS, REGISTRY, type NodeDef, type ParamDef } from '../model/registry';
+import { TEMPLATES } from '../model/templates';
 import type { Edge, GraphNode, Key, NodeId, NodeType, Port, Project } from '../model/types';
 import { media, noSong, timing, type SongFrom } from './media';
 import { resultPng } from './preview';
@@ -257,7 +258,15 @@ export function stillSize(w: number, h: number): [number, number] {
   return [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
 }
 
-export async function loadSource(file: File): Promise<void> {
+// The length a project takes when a video of `clip` seconds (null: a picture, with none) is loaded: the clip's when
+// the graph is bare (video into out) or `fit` asks for it, else its own.
+export function lengthOnLoad(p: Project, clip: number | null, fit: boolean): number {
+  const bare = Object.keys(p.nodes).every((id) => id === 'source' || id === 'out');
+  return bare || fit ? clamp(clip ?? 10, 0.1, 600) : p.duration;
+}
+
+// fit: the project takes the clip's length whatever its graph (see lengthOnLoad)
+export async function loadSource(file: File, fit = false): Promise<void> {
   const isVideo = file.type.startsWith('video/');
   if (!isVideo && !file.type.startsWith('image/')) return say("that's not a video or picture");
   const url = URL.createObjectURL(file);
@@ -288,8 +297,7 @@ export async function loadSource(file: File): Promise<void> {
       sourceDuration: video?.duration ?? 0,
     });
     const project = now(), was = project.media.source;
-    const bare = Object.keys(project.nodes).every((id) => id === 'source' || id === 'out');
-    loaded({ ...project, media: { ...project.media, source: file.name }, ...(bare ? { duration: clamp(video?.duration ?? 10, 0.1, 600) } : {}) },
+    loaded({ ...project, media: { ...project.media, source: file.name }, duration: lengthOnLoad(project, video?.duration ?? null, fit) },
       video ? { playing: true } : {});
     clock.t = video ? 0 : Math.min(clock.t, store.get().project.duration);
     // Unless the user chose a song, or the project names another, the new video's own sound becomes the song; a picture
@@ -417,17 +425,66 @@ export function restore(text: string | null): void {
   } catch { /* discarded */ }
 }
 
-// Starts over at time 0. The files loaded stay attached: their names, the video's length and the song's tempo.
-export function newProject(): void {
+// Starts over at time 0 with a template's graph (an unknown one is empty). The files loaded stay attached: their names,
+// the video's length and the song's tempo. With no video loaded, the demo stands in.
+export function newProject(template = 'empty'): void {
   const p = now(), source = media.sourceFile !== null, song = media.songFile !== null;
   clock.t = 0;
   lastUses.clear();
   commit({
-    ...createProject(),
+    ...(TEMPLATES.find((t) => t.id === template) ?? TEMPLATES[0]).build(),
     ...(source ? { duration: p.duration } : {}),
     ...(song ? { bpm: p.bpm, firstBeat: p.firstBeat } : {}),
     media: { source: source ? p.media.source : null, song: song ? p.media.song : null },
   }, { selected: null }, 'new');
+  if (!source) loadDemo(demoWanted(now().media, { source, song }), true);
+}
+
+// the bundled clip and beat, in public/demo
+export const DEMO = { source: 'desin-demo-rose.mp4', song: 'desin-demo-beat.wav' };
+export const DEMO_CREDIT = 'Demo clip: rose time-lapse by Alex Tr, CC BY 3.0';
+export const DEMO_CREDIT_URL = 'https://commons.wikimedia.org/wiki/File:Time-lapse_of_opening_red_rose_isolated_on_black_background.Blooming_red_roses_flower_buds.webm';
+
+// Each demo file stands in where nothing is loaded and the project names that file or none; a project naming another
+// file still asks for its own.
+export function demoWanted(named: Project['media'], loaded: { source: boolean; song: boolean }): { source: boolean; song: boolean } {
+  return {
+    source: !loaded.source && (named.source === null || named.source === DEMO.source),
+    song: !loaded.song && (named.song === null || named.song === DEMO.song),
+  };
+}
+
+// Loaded as if dropped: the video first, so its (missing) sound is settled before the song. Both are fetched before
+// either is loaded, so a fetch that fails changes nothing but the message. fresh: the project was just made to show the
+// demo (New, or a first visit), so it takes the clip's length, and the undo steps from before the load are kept: the
+// demo is the app's own stand-in, not a file the user chose.
+export async function loadDemo(want: { source: boolean; song: boolean }, fresh = false): Promise<void> {
+  const get = async (name: string, type: string) => {
+    const res = await fetch(`${import.meta.env.BASE_URL}demo/${name}`);
+    if (!res.ok) throw new Error(name);
+    return new File([await res.blob()], name, { type });
+  };
+  try {
+    const [source, song] = await Promise.all([want.source && get(DEMO.source, 'video/mp4'), want.song && get(DEMO.song, 'audio/wav')]);
+    const kept = { undo: history.undo, redo: history.redo };
+    // a file the user dropped while these were on their way is kept
+    // ponytail: a dropped video's own sound still being analysed is not seen here, and the demo beat wins over it
+    if (source && !media.sourceFile) await loadSource(source, fresh);
+    if (song && !media.songFile) await loadSong(song);
+    // ponytail: undo steps taken while the two load are replaced by those kept (the edits themselves stay)
+    if (fresh) { Object.assign(history, { ...kept, key: '' }); store.set({}); }   // set: the undo button looks again
+  } catch { say("Couldn't load the demo clip"); }
+}
+
+// At startup: the autosave, or on a first visit the terminal template with nothing to undo; then the demo wherever
+// the project used it or names nothing. The first visit's project takes the clip's length; an autosave takes it only by
+// the usual rule (a bare graph), as when its video is dropped again.
+export async function start(saved: string | null): Promise<void> {
+  if (saved === null) {
+    store.set({ project: TEMPLATES.find((t) => t.id === 'terminal')!.build() });
+    forget();
+  } else restore(saved);
+  await loadDemo(demoWanted(now().media, { source: media.sourceFile !== null, song: media.songFile !== null }), saved === null);
 }
 
 // Of several files dropped: the first project file, the first video or picture, the first song. With no video or
