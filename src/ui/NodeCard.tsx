@@ -3,7 +3,7 @@ import { createContext, useContext, useEffect, useRef, type CSSProperties, type 
 import { HEAD, THUMB } from '../model/layout';
 import { REGISTRY } from '../model/registry';
 import type { NodeId } from '../model/types';
-import { hinted, nameOf, remove, scrub, shownParams } from './actions';
+import { hint, hinted, nameOf, remove, scrub, shownParams } from './actions';
 import { Icon } from './icons';
 import { registerThumb, registerTrace, registerValue } from './preview';
 import { format } from './Slider';
@@ -60,13 +60,17 @@ export function NodeCard({ id }: NodeProps) {
   const fit = (pin: string) => (fits?.has(`${id} ${pin}`) ? ' fits' : '');
   // ponytail: every card reads the whole set once per drag, O(cards x pins); index it by node if big graphs stall at drag start
   const holds = fits && [...fits].some((k) => k.startsWith(`${id} `));
+  // a card taken away under the pointer (undo, redo, New, Open) hears no pointer leave: its sentence goes with it
+  const pointed = useRef(false);
+  useEffect(() => () => { if (pointed.current) hint(null); }, []);
   if (!node) return null;   // removed; the canvas drops it on its next render
   const def = REGISTRY[node.type];
   const picture = def.family === 'picture';
   const group = node.type === 'source' || node.type === 'out' ? null : def.group;   // in no group of the add menu
   const style = { '--g': group ? `var(--g-${group})` : 'var(--text-2)' } as CSSProperties;
   return (
-    <div className={`card ${def.family}${holds ? ' fits' : ''}`} style={style}>
+    <div className={`card ${def.family}${holds ? ' fits' : ''}`} style={style}
+      onPointerEnter={() => { pointed.current = true; }} onPointerLeave={() => { pointed.current = false; }}>
       <div className="head" {...hinted(HINT[node.type])}>
         <Icon name={group ? GROUP[group].icon : 'film'} size={14} />
         <span className="name">{nameOf(project, id)}</span>

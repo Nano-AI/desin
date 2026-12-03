@@ -6,7 +6,7 @@ import {
   toggleRamp, unwire, usable, openProject, restore, undo, redo, newProject, sortDrop, missingSong, stillSize,
   wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad, hint, spacePlays, scrub, snap, searchNodes,
   wireTargets, addToLibrary, removeFromLibrary, relink, openMedia, useFromLibrary, saveProject, dragItem, dropItem, windowDrag,
-  openDroppedPaths,
+  openDroppedPaths, loadSong,
 } from './actions';
 import { readPath } from './desktop';
 import { idOf, setBackend, type Backend, type Item, type Kind } from './library';
@@ -14,7 +14,7 @@ import { PATHS } from './icons';
 import { GROUP, HINT } from './words';
 import { compile, MAX_CODE } from '../model/expr';
 import { SCRIPT_WORDS } from './CodeEditor';
-import { createProject, MAX_NODES } from '../model/graph';
+import { createProject, MAX_NODES, needsVideo } from '../model/graph';
 import { serialise } from '../model/file';
 import { REGISTRY } from '../model/registry';
 import { TEMPLATES } from '../model/templates';
@@ -29,13 +29,15 @@ import { clockText, lengthText, shouldCommit } from './Timeline';
 import { clock, history, store } from './store';
 
 // The desktop app, where a test turns it on: its save dialog (answering `answer`), its writes and its window title are
-// recorded here; reading a file by path is the real code, over a stub disk.
-const desktop = vi.hoisted(() => ({ on: false, title: null as string | null, asked: [] as string[], answer: null as string | null, written: [] as string[][] }));
+// recorded here, a write waiting for `held` where a test gives one; reading a file by path is the real code, over a stub disk.
+const desktop = vi.hoisted(() => ({
+  on: false, title: null as string | null, asked: [] as string[], answer: null as string | null, written: [] as string[][], held: null as Promise<void> | null,
+}));
 vi.mock('./desktop', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./desktop')>()),
   get isDesktop() { return desktop.on; },
   pickSave: async (path: string) => { desktop.asked.push(path); return desktop.answer; },
-  writePath: async (path: string, blob: Blob) => { desktop.written.push([path, await blob.text()]); },
+  writePath: async (path: string, blob: Blob) => { await desktop.held; desktop.written.push([path, await blob.text()]); },
   setTitle: async (path: string | null) => { desktop.title = path; },
   writeRecent: () => {},
 }));
@@ -52,13 +54,13 @@ function memory(full = false): Backend {
 }
 
 // reset keeps the video, as the app does; no test here loads one for real. Nor the demo, unless a test says so: a new
-// project with no video asks for it, and this fetch never answers, so nothing changes after a test. The library starts
-// empty.
+// or opened project with no video asks for it, and this fetch never answers, so nothing changes after a test. The
+// library starts empty.
 beforeEach(() => {
   store.reset(); Object.assign(media, { sourceFile: null, video: null });
   vi.unstubAllGlobals(); vi.stubGlobal('fetch', () => new Promise(() => {}));
   setBackend(memory());
-  Object.assign(desktop, { on: false, title: null, asked: [], answer: null, written: [] });
+  Object.assign(desktop, { on: false, title: null, asked: [], answer: null, written: [], held: null });
 });
 
 // a song decoded, as a browser would: three seconds of silence
@@ -840,6 +842,92 @@ test('a demo that cannot be fetched leaves the starter project as it is, says so
     expect(history.undo).toEqual([]);
   }
 });
+// The first visit as a browser gives it: the demo served, its clip played (12.2 s, silent) and its beat decoded, with
+// the hits a real beat has (node analyses silence). Returns the video loads, as playsVideos does.
+async function demoOnScreen(): Promise<(() => void)[]> {
+  decodesSongs();
+  vi.stubGlobal('fetch', async (url: string) => new Response(new Blob([url])));
+  vi.stubGlobal('OfflineAudioContext', class {
+    async decodeAudioData(data: ArrayBuffer) {
+      if (new TextDecoder().decode(data).endsWith('.mp4')) throw new Error('no sound');
+      return { length: 3 * 44100, numberOfChannels: 1, sampleRate: 44100, duration: 3, getChannelData: () => new Float32Array(3 * 44100) };
+    }
+  });
+  const waiting = playsVideos(12.2);
+  const run = start(null);
+  await vi.waitFor(() => expect(waiting).toHaveLength(1));
+  waiting[0](); await run;
+  expect([media.sourceFile?.name, media.songFile?.name, media.songFrom]).toEqual([DEMO.source, DEMO.song, 'demo']);
+  media.hits = { kick: [0.5], snare: [1], hat: [0.25] };
+  return waiting;
+}
+const projectFile = (p: Project) => new File([serialise(p)], 'p.json');
+const mine = () => projectFile({ ...template('terminal'), bpm: 97, media: { source: 'my.mp4', song: null } });
+test('Open of a project naming a video of its own and no song lets the demo go: no beat plays or drives the hits, and its video is asked for', async () => {
+  await demoOnScreen();
+  await openProject(mine());
+  expect(media.songFile).toBeNull();
+  expect(media.songFrom).not.toBe('demo');
+  expect(timing().hits).toEqual({ kick: [], snare: [], hat: [] });
+  expect(media.sourceFile).toBeNull();   // the result asks: drop my.mp4 again
+  expect(needsVideo(store.get().project)).toBe(true);
+  expect(store.get().project).toMatchObject({ bpm: 97, media: { source: 'my.mp4', song: null } });
+  expect(missingSong()).toBeNull();
+  expect(history.undo).toHaveLength(1);
+});
+test('undo of that Open brings back the demo project with its demo loaded again; redo lets the demo go again', async () => {
+  const waiting = await demoOnScreen();
+  const demo = store.get().project;
+  await openProject(mine());
+  undo();
+  expect(store.get().project).toMatchObject({ nodes: demo.nodes, media: { source: DEMO.source, song: DEMO.song } });
+  expect(demoWanted(store.get().project.media, { source: false, song: false })).toEqual({ source: true, song: true });
+  await vi.waitFor(() => expect(waiting).toHaveLength(2));
+  waiting[1]();
+  await vi.waitFor(() => expect(media.songFile?.name).toBe(DEMO.song));
+  await new Promise((r) => setTimeout(r));
+  expect([media.sourceFile?.name, media.songFrom]).toEqual([DEMO.source, 'demo']);
+  expect(store.get().project).toMatchObject({ duration: demo.duration, bpm: demo.bpm, media: { source: DEMO.source, song: DEMO.song } });
+  expect([history.undo.length, history.redo.length]).toEqual([0, 1]);   // the Open can be done again
+  redo();
+  expect([media.sourceFile, media.songFile]).toEqual([null, null]);
+  expect(store.get().project).toMatchObject({ bpm: 97, media: { source: 'my.mp4', song: null } });
+  expect(history.undo).toHaveLength(1);
+});
+test('Open of a project naming the demo clip and no song keeps both stand-ins', async () => {
+  await demoOnScreen();
+  await openProject(projectFile({ ...template('print'), media: { source: DEMO.source, song: null } }));
+  expect([media.sourceFile?.name, media.songFile?.name, media.songFrom]).toEqual([DEMO.source, DEMO.song, 'demo']);
+  expect(timing().hits.kick).toEqual([0.5]);
+  expect(history.undo).toHaveLength(1);
+});
+test('Open of a project naming a video of its own and the demo beat keeps the beat and asks for the video', async () => {
+  await demoOnScreen();
+  await openProject(projectFile({ ...template('print'), media: { source: 'my.mp4', song: DEMO.song } }));
+  expect([media.sourceFile, media.songFile?.name, media.songFrom]).toEqual([null, DEMO.song, 'demo']);
+  expect(timing().hits.kick).toEqual([0.5]);
+  expect(missingSong()).toBeNull();
+  expect(history.undo).toHaveLength(1);
+});
+test('an undo or redo while the demo is on its way does not fetch it again', async () => {
+  const fetched: string[] = [];
+  vi.stubGlobal('fetch', (url: string) => { fetched.push(url); return new Promise(() => {}); });
+  void start(null);
+  await vi.waitFor(() => expect(fetched).toHaveLength(2));
+  add('kick', 0, 0); undo(); redo();
+  await new Promise((r) => setTimeout(r));
+  expect(fetched).toHaveLength(2);
+});
+test('a song the person chose stays across an Open of a project naming it, and of one naming another, which asks for nothing new', async () => {
+  decodesSongs();
+  await loadSong(new File(['s'], 's.mp3', { type: 'audio/mpeg' }));
+  expect(media.songFrom).toBe('user');
+  await openProject(projectFile({ ...createProject(), media: { source: 'v.mp4', song: 's.mp3' } }));
+  expect([media.songFile?.name, media.songFrom, missingSong()]).toEqual(['s.mp3', 'user', null]);
+  await openProject(projectFile({ ...createProject(), media: { source: 'v.mp4', song: 'other.mp3' } }));
+  expect([media.songFile?.name, media.songFrom, missingSong()]).toEqual(['s.mp3', 'user', null]);   // as before
+  expect(media.sourceFile).toBeNull();   // its video is asked for
+});
 test('the first visit opens the terminal template, with nothing to undo', () => {
   add('kick', 0, 0);
   start(null);
@@ -1317,6 +1405,26 @@ test('in the app, a new project saved once keeps its file through undo to before
   await saveProject();
   expect(desktop.asked).toEqual(['Untitled.desin']);   // the first Save only
   expect(writes()).toEqual([['/p/C.desin', 12], ['/p/C.desin', 12]]);
+});
+test('in the app, undo while a Save is being written leaves the file with the document saved', async () => {
+  desktop.on = true;
+  await openProject(await onDisk('/p/A.desin', lasting(11)));
+  newProject();
+  setDuration(12);   // one edit
+  desktop.answer = '/p/C.desin';
+  let write = () => {};
+  desktop.held = new Promise((r) => { write = r; });
+  const saving = saveProject();
+  await new Promise((r) => setTimeout(r));   // C chosen, and being written
+  undo(); undo();   // back past the New, to A
+  write(); await saving;
+  expect(desktop.title).toBe('/p/A.desin');
+  await saveProject();
+  redo(); redo();
+  expect(desktop.title).toBe('/p/C.desin');
+  await saveProject();
+  expect(desktop.asked).toEqual(['Untitled.desin']);   // the first Save only
+  expect(writes()).toEqual([['/p/C.desin', 12], ['/p/A.desin', 11], ['/p/C.desin', 12]]);
 });
 test('in the app, a library item dragged out of the drawer is used once, whether the window or the page hears the drop', async () => {
   decodesSongs();

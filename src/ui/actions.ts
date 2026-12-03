@@ -59,13 +59,15 @@ function commit(project: Project, patch: Partial<AppState> = {}, key = ''): bool
 }
 const now = () => store.get().project;
 
-// One step back or forward: the graph, length and timing of then. A slot with a file loaded keeps that file's name; an
-// empty one takes the name it had then, so a file not dropped again yet is still asked for, unless the library has it
-// (an undone New brings back a project whose media is there).
+// One step back or forward: the graph, length and timing of then. A stand-in then does not want is let go first (see
+// letGo). A slot with a file loaded keeps that file's name; an empty one takes the name it had then, so a file not
+// dropped again yet is still asked for, unless the library has it (an undone New brings back a project whose media is
+// there). Across an Open or New, where the names change, what is loaded follows the project (see follow).
 function step(back: boolean): void {
   const from = back ? history.undo : history.redo;
   if (!from.length || store.get().exporting) return;
   const cur = now(), then = from[from.length - 1];
+  letGo(then.media);
   const project = { ...then, media: {
     ...then.media,
     source: media.sourceFile ? cur.media.source : then.media.source,
@@ -79,7 +81,8 @@ function step(back: boolean): void {
   const { selected } = store.get();
   store.set({ project, selected: selected && project.nodes[selected] ? selected : null, message: null });
   showDoc(docs.get(then) ?? { path: null });
-  void relink();
+  // within one project the names, and so the demo it wants, stay the same: a demo still on its way is not fetched again
+  void (project.media.source === cur.media.source && project.media.song === cur.media.song ? relink() : follow());
 }
 export const undo = () => step(true);
 export const redo = () => step(false);
@@ -371,10 +374,7 @@ export async function loadSource(file: File, fit = false, still = () => true): P
       URL.revokeObjectURL(url);
     }
     if (!still()) { URL.revokeObjectURL(url); video?.removeAttribute('src'); video?.load(); return; }
-    const old = media.video?.src;
-    if (old) URL.revokeObjectURL(old);
-    const o = media.video;
-    if (o) { o.pause(); o.removeAttribute('src'); o.load(); }
+    stopVideo();
     Object.assign(media, {
       sourceFile: file, video, image,
       sourceWidth: video?.videoWidth ?? image!.width,
@@ -434,10 +434,42 @@ async function takeSong(file: File, buffer: AudioBuffer, from: SongFrom, was: st
 }
 
 function dropSong(): void {
-  if (media.audio) { media.audio.pause(); URL.revokeObjectURL(media.audio.src); }
-  Object.assign(media, noSong());
+  stopSong();
   const p = now();
   loaded({ ...p, media: { ...p.media, song: null } });
+}
+
+// the video stopped and its file's address freed; the song likewise, and every trace of it gone from media
+function stopVideo(): void {
+  const o = media.video;
+  if (!o) return;
+  if (o.src) URL.revokeObjectURL(o.src);
+  o.pause(); o.removeAttribute('src'); o.load();
+}
+function stopSong(): void {
+  if (media.audio) { media.audio.pause(); URL.revokeObjectURL(media.audio.src); }
+  Object.assign(media, noSong());
+}
+// A stand-in a project naming `named` does not want is let go, as a reload of that project would not load it: the demo
+// clip, and the demo beat standing in (one the user chose stays). The project and its history stay as they are.
+function letGo(named: Project['media']): void {
+  const want = demoWanted(named, { source: false, song: false });
+  const clip = media.sourceFile?.name === DEMO.source && !want.source, beat = media.songFrom === 'demo' && !want.song;
+  if (clip) {
+    stopVideo();
+    Object.assign(media, { sourceFile: null, video: null, image: null, sourceWidth: 0, sourceHeight: 0, sourceDuration: 0 });
+  }
+  if (beat) stopSong();
+  if (clip || beat) store.set({ mediaVersion: store.get().mediaVersion + 1 });
+}
+// After the whole project is replaced (New, Open, undo or redo across one), what is loaded is what a reload of it would
+// give: its own media from where relink finds them, then the demo files it wants and has not, as on start but keeping
+// the undo steps; the stand-ins it does not want went as it came (see letGo). Resolves once relink is done; the demo
+// is then on its way. fit: as loadDemo's (New).
+async function follow(fit = false): Promise<void> {
+  await relink();
+  const want = demoWanted(now().media, { source: media.sourceFile !== null, song: media.songFile !== null });
+  if (want.source || want.song) void loadDemo(want, fit ? 'fit' : true);
 }
 
 function download(blob: Blob, name: string): void {
@@ -502,10 +534,11 @@ function opened(path: string | null): void {
   showDoc({ path });
   if (path) keepRecent(remember(store.get().recent, path));
 }
-// Save and Save as move this document, every step of it, to the file written
-function saved(path: string): void {
-  doc.path = path;
-  showDoc(doc);
+// Save and Save as move the document saved, every step of it, to the file written; the title, if it is still on screen
+// (an undo or redo may have moved on while the file was written)
+function saved(d: typeof doc, path: string): void {
+  d.path = path;
+  if (d === doc) showDoc(doc);
   keepRecent(remember(store.get().recent, path));
 }
 function keepRecent(recent: string[]): void { store.set({ recent }); writeRecent(recent); }
@@ -513,33 +546,36 @@ function keepRecent(recent: string[]): void { store.set({ recent }); writeRecent
 // The web build downloads the project. The desktop app writes it to its file, asking where the first time, or every
 // time for Save as; with the paths of the video and song where they were read from disk, so opening it finds them.
 export async function saveProject(as = false): Promise<void> {
-  const p = now();
+  const p = now(), d = doc;
   if (!isDesktop) return download(new Blob([serialise(p)], { type: 'application/json' }), 'desin.json');
-  const path = (!as && doc.path) || await pickSave(named('desin'));
+  const path = (!as && d.path) || await pickSave(named('desin'));
   if (!path) return;
   // a slot with a file loaded takes that file's path (none for the demo); an empty one keeps the path it had
   const at = (file: File | null, had?: string) => (file ? pathOf(file) : had);
   const paths = { sourcePath: at(media.sourceFile, p.media.sourcePath), songPath: at(media.songFile, p.media.songPath) };
   try { await writePath(path, new Blob([serialise({ ...p, media: { ...p.media, ...paths } })])); } catch { return say("That file couldn't be saved"); }
-  saved(path);
+  saved(d, path);
 }
 
 // the store's patch for a project replaced as a whole: the canvas fits it to the view
 const replaced = (): Partial<AppState> => ({ projectVersion: store.get().projectVersion + 1 });
 
-// The project a file holds, to replace the current one; anything unreadable throws before anything changes. With a song
-// loaded its offset is kept inside the song; without one it waits, as the parser left it, for the song to come back.
+// The project a file holds, to replace the current one; anything unreadable throws before anything changes. The
+// stand-ins it does not want are let go first (see letGo). With a song still loaded its offset is kept inside the song;
+// without one it waits, as the parser left it, for the song to come back.
 function adopt(text: string): Project {
   const project = parseProject(text);
   clock.t = 0;
+  letGo(project.media);
   return media.songDuration > 0 ? retime(project, project.bpm, project.firstBeat, project.songOffset) : project;
 }
 
-// its media comes from where the project file says (the desktop app), or from the library where it is there
+// its media comes from where the project file says (the desktop app), or from the library where it is there, or from
+// the demo where it wants it (see follow)
 export async function openProject(file: File): Promise<void> {
   try { commit(adopt(await file.text()), { selected: null, playing: false, ...replaced() }); } catch { return say("that file isn't a desin project"); }
   if (isDesktop) opened(pathOf(file) ?? null);
-  await relink();
+  await follow();
 }
 
 // the autosaved text at startup, where the history begins; a missing or unreadable one is dropped silently
@@ -553,7 +589,7 @@ export function restore(text: string | null): void {
 }
 
 // Starts over at time 0 with a template's graph (an unknown one is empty). The files loaded stay attached: their names,
-// the video's length and the song's tempo. With no video loaded, the demo stands in.
+// the video's length and the song's tempo. Where it wants the demo and has not got it, the demo stands in (see follow).
 export function newProject(template = 'empty'): void {
   const p = now(), source = media.sourceFile !== null, song = media.songFile !== null;
   clock.t = 0;
@@ -564,7 +600,7 @@ export function newProject(template = 'empty'): void {
     media: { source: source ? p.media.source : null, song: song ? p.media.song : null },
   }, { selected: null, ...replaced() }, 'new');
   if (isDesktop) opened(null);
-  if (!source) loadDemo(demoWanted(now().media, { source, song }), true);
+  void follow(true);
 }
 
 // the bundled clip and beat, in public/demo
@@ -586,27 +622,33 @@ export function demoWanted(named: Project['media'], loaded: { source: boolean; s
 const demoUrl = (name: string) => `${import.meta.env.BASE_URL}demo/${name}`;
 
 // Loaded as if dropped: the video first, so its (missing) sound is settled before the song. Both are fetched before
-// either is loaded, so a fetch that fails changes nothing but the message. fresh: the project was just made to show the
-// demo (New, or a first visit), so it takes the clip's length, and the undo steps from before the load are kept: the
-// demo is the app's own stand-in, not a file the user chose. from: the beat stands in ('demo': start, New, Use the demo
-// clip), and then a video of the user's own with sound replaces it, and it is taken only while the project still wants
-// it; or the user chose it ('user': the library's demo item).
-export async function loadDemo(want: { source: boolean; song: boolean }, fresh = false, from: SongFrom = 'demo'): Promise<void> {
+// either is loaded, so a fetch that fails changes nothing but the message. keep: the demo stands in for a project put on
+// screen whole (a first visit, New, Open, undo, redo), so the undo steps from before the load are kept, unless a file
+// was loaded meanwhile: the demo is the app's own stand-in, not a file the user chose. 'fit': the project was also just
+// made to show the demo (New, or a first visit), so it takes the clip's length. The clip is taken only while the
+// project names the video it named when asked (an undo or redo may move on meanwhile). from: the beat stands in ('demo':
+// start, New, Open, undo, redo, Use the demo clip), and then a video of the user's own with sound replaces it, and it
+// is taken only while the project still wants it; or the user chose it ('user': the library's demo item).
+export async function loadDemo(want: { source: boolean; song: boolean }, keep: boolean | 'fit' = false, from: SongFrom = 'demo'): Promise<void> {
   const get = async (name: string, type: string) => {
     const res = await fetch(demoUrl(name));
     if (!res.ok) throw new Error(name);
     return new File([await res.blob()], name, { type });
   };
-  const had = { source: media.sourceFile, song: media.songFile };
+  const had = { source: media.sourceFile, song: media.songFile }, named = now().media.source;
   try {
     const [source, song] = await Promise.all([want.source && get(DEMO.source, 'video/mp4'), want.song && get(DEMO.song, 'audio/wav')]);
-    const kept = { undo: history.undo, redo: history.redo };
+    const kept = { undo: history.undo, redo: history.redo }, still = () => now().media.source === named;
     // a file the user dropped while these were on their way is kept
-    if (source && media.sourceFile === had.source) await loadSource(source, fresh);
+    if (source && media.sourceFile === had.source && still()) await loadSource(source, keep === 'fit', still);
     const wanted = () => from !== 'demo' || demoWanted(now().media, { source: false, song: false }).song;
     if (song && media.songFile === had.song && wanted()) await loadSong(song, wanted, from);
     // ponytail: undo steps taken while the two load are replaced by those kept (the edits themselves stay)
-    if (fresh) { Object.assign(history, { ...kept, key: '' }); store.set({}); }   // set: the undo button looks again
+    const took = (source && media.sourceFile === source) || (song && media.songFile === song);
+    if (keep && took && [had.source, source].includes(media.sourceFile) && [had.song, song, source].includes(media.songFile)) {
+      Object.assign(history, { ...kept, key: '' });
+      store.set({});   // the undo button looks again
+    }
   } catch { say("Couldn't load the demo clip"); }
 }
 
@@ -622,7 +664,7 @@ export async function start(saved: string | null): Promise<void> {
     forget();
   } else restore(saved);
   await relink();
-  await loadDemo(demoWanted(now().media, { source: media.sourceFile !== null, song: media.songFile !== null }), saved === null);
+  await loadDemo(demoWanted(now().media, { source: media.sourceFile !== null, song: media.songFile !== null }), saved === null && 'fit');
 }
 
 // Of several files dropped: the first project file, the first video or picture, the first song. With no video or
@@ -750,9 +792,9 @@ export function windowDrag(type: 'enter' | 'drop' | 'leave', paths: string[]): b
 // The video or picture, and the song, a project names but has not loaded: in the desktop app first from the path the
 // project file gives, while that path still ends in the name; else from the library where it holds a file of that
 // name (the newest). A song that is the video's own sound comes back with the video; the demo is never in the library
-// (start loads it). Nothing is stored again. The media is loaded and the project stays as it was: the undo steps, the
-// length (a load fits a bare graph to its clip) and the timing are put back. A file that cannot be read, or a library
-// that cannot be, leaves its prompt.
+// (start and follow load it). Nothing is stored again. The media is loaded and the project stays as it was: the undo
+// steps, the length (a load fits a bare graph to its clip) and the timing are put back. A file that cannot be read, or
+// a library that cannot be, leaves its prompt.
 // ponytail: undo steps and length or timing changes made while the files load are replaced by those kept (graph edits
 // stay); a video's own sound, analysed after relink is done, clears the undo steps as it does for a dropped video
 export async function relink(): Promise<void> {
