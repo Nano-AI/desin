@@ -161,7 +161,7 @@ export function startPreview(canvas: HTMLCanvasElement): () => void {
     const el = v ?? media.image;
     const ready = el && (!v || v.readyState >= 2);
     const tm = timing();
-    engine.renderGraph(shown, clock.t, tm, ready ? el : null, media.sourceWidth, media.sourceHeight, extra, !v);
+    engine.renderGraph(shown, clock.t, tm, ready ? el : null, media.sourceWidth, media.sourceHeight, extra, !v, project);
     // fit inside the thumbnail; the cleared bars show the black behind it
     const copy = (node: NodeId, c: HTMLCanvasElement) => {
       const g = c.getContext('2d');

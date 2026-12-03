@@ -369,8 +369,8 @@ test('a word that would make the formula too long is refused, and the text stays
   expect(insertWord(full, 3, 3, 'pi')).toEqual({ code: full, caret: 3 });      // 'pi' fits, but not with a space each side
   expect(insertWord(full, full.length, full.length, 'pi').code).toHaveLength(MAX_CODE);   // exactly full still fits
 });
-// the picker's groups as the menu sees them: look 7, tone 6, warp 4, blend 2, make 4, music 5, time 5, logic 8
-const GROUP_SIZES = [7, 6, 4, 2, 4, 5, 5, 8];
+// the picker's groups as the menu sees them: look 7, tone 6, warp 4, blend 2, make 4, music 5, time 7, logic 10
+const GROUP_SIZES = [7, 6, 4, 2, 4, 5, 7, 10];
 const inGroups = (types: NodeType[]) => GROUPS.map((g) => types.filter((t) => REGISTRY[t].group === g));
 test('the menu\'s groups hold every type offered exactly once, and none more than ten', () => {
   const offer = offerFor();
@@ -381,6 +381,10 @@ test('the menu\'s groups hold every type offered exactly once, and none more tha
   expect(groups.slice(0, 4)).toEqual([
     ['ascii', 'crt', 'pixelate', 'halftone', 'dither', 'vhs', 'glitch'], ['edge', 'glow', 'rgbsplit', 'colour', 'palette', 'blur'],
     ['mirror', 'move', 'wave', 'displace'], ['mix', 'switch'],
+  ]);
+  expect(groups.slice(6)).toEqual([
+    ['time', 'progress', 'beatcount', 'random', 'keys', 'count', 'total'],
+    ['value', 'add', 'multiply', 'invert', 'greater', 'pick', 'every', 'between', 'normalize', 'code'],
   ]);
 });
 test('a picture let go offers the look, tone, warp and blend groups\' types', () => {
@@ -395,7 +399,7 @@ const tilesOf = ({ inner, outer }: { inner: Point[]; outer: Point[] }): Tile[] =
 const overlap = (a: Tile, b: Tile) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
 // how far a tile's nearest point is from p
 const gap = (p: Point, t: Tile) => Math.hypot(Math.max(0, Math.abs(t.x - p.x) - t.w / 2), Math.max(0, Math.abs(t.y - p.y) - t.h / 2));
-// every group of the full menu open in turn (look's 7 and logic's 8 the largest), and the four groups a picture wire offers
+// every group of the full menu open in turn (logic's 10 the largest), and the four groups a picture wire offers
 const PICTURE_SIZES = GROUP_SIZES.slice(0, 4);
 const cases: [number[], number | null][] = [...GROUP_SIZES.map((_, i): [number[], number] => [GROUP_SIZES, i]), [GROUP_SIZES, null],
   [PICTURE_SIZES, 0], [PICTURE_SIZES, null], [[10], 0], [[5, 8], 1], [[4], 0], [[1], 0], [[0], 0]];

@@ -1,4 +1,5 @@
 import { compile, randomAt } from './expr';
+import { running, STEP } from './history';
 import { paramDefs, REGISTRY } from './registry';
 import type { GraphNode, Key, NodeId, Project, Timing } from './types';
 
@@ -82,6 +83,16 @@ function compute(p: Project, n: GraphNode, t: number, timing: Timing, seen: Seen
     // a wired n may be fractional; every nth beat counts whole beats
     case 'every': return B >= 0 && Math.floor(B) % Math.round(arg('n')) === 0 ? 1 : 0;
     case 'between': return arg('from') <= t && t < arg('to') ? 1 : 0;
+    case 'value': return arg('value');
+    case 'count': case 'total': case 'normalize': {
+      // the input at each sample time, each with a fresh memo, as numberValue
+      const r = running(p, n.id, timing, (u) => param(p, n, 'a', u, timing, new Map()));
+      const last = r.count.length - 1;
+      const x = clamp(t / STEP, 0, last), i = Math.floor(x);   // before 0: sample 0; past the end: the last
+      if (n.type === 'count') return r.count[i];
+      if (n.type === 'total') return arg('rate') * (r.total[i] + (r.total[Math.min(i + 1, last)] - r.total[i]) * (x - i));
+      return r.hi > r.lo ? clamp((arg('a') - r.lo) / (r.hi - r.lo), 0, 1) : 0;
+    }
     case 'code': {
       const vars = n.vars ?? [];
       const c = compile(n.code ?? '', vars);

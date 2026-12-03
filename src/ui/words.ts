@@ -51,6 +51,9 @@ export const HINT: Record<NodeType, string> = {
   beatcount: 'Counts the beats: 0, 1, 2, 3.',
   random: 'A new random number every few beats.',
   keys: 'A curve you draw over the clip.',
+  count: 'Counts how many times a number has jumped above 0.5.',
+  total: 'Adds a number up over time, so it keeps growing.',
+  value: 'One number you set here and use in many places.',
   add: 'Adds two numbers.',
   multiply: 'Multiplies two numbers.',
   invert: 'Flips a number: 1 becomes 0, 0 becomes 1.',
@@ -58,6 +61,7 @@ export const HINT: Record<NodeType, string> = {
   pick: 'Chooses a or b.',
   every: '1 on every nth beat.',
   between: '1 between two times, otherwise 0.',
+  normalize: 'Rescales a number so its lowest is 0 and its highest is 1.',
   code: 'Your own maths, with variables and loops.',
 };
 

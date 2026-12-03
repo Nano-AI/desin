@@ -3,7 +3,7 @@ export type PictureType = 'source'|'out'|'ascii'|'glitch'|'crt'|'pixelate'|'colo
   |'displace'|'blur'|'edge'|'halftone'|'dither'|'wave'|'move'|'vhs'|'palette'
   |'fill'|'gradient'|'shape'|'noise';
 export type NumberType = 'beat'|'kick'|'snare'|'hat'|'wobble'|'time'|'progress'|'beatcount'|'random'|'keys'
-  |'add'|'multiply'|'invert'|'greater'|'pick'|'every'|'between'|'code';
+  |'add'|'multiply'|'invert'|'greater'|'pick'|'every'|'between'|'code'|'value'|'count'|'total'|'normalize';
 export type NodeType = PictureType | NumberType;
 export interface Param { start: number; end: number | null; from: NodeId | null }   // from = the number or picture node wired in
 export interface Key { t: number; v: number }                                        // t: 0..1 through the clip

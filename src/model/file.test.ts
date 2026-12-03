@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { addNode, addVar, connectParam, createProject, disconnect, setCode, setKeys } from './graph';
+import { addNode, addVar, connectParam, createProject, disconnect, setCode, setKeys, setParam } from './graph';
 import { numberValue } from './params';
 import { parseProject, serialise } from './file';
 import { onWire } from './fixtures';
@@ -55,6 +55,20 @@ test('a project using the nine newer effects, with maps wired into displace and 
   const n = addNode(p, 'noise', 10, 20); const g = addNode(n.project, 'gradient', 30, 40);
   p = connectParam(connectParam(g.project, n.id, { node: ids.displace, param: 'by' }), g.id, { node: ids.palette, param: 'colours' });
   expect(p.nodes[ids.displace].params.by.from).toBe(n.id); expect(p.nodes[ids.palette].params.colours.from).toBe(g.id);
+  expect(parseProject(serialise(p))).toEqual(p);
+});
+test('a project using value, count, total and normalize survives a round trip', () => {
+  const g = onWire(createProject(), { to: 'out', index: 0 }, 'glitch');
+  let p = g.project;
+  const ids: Record<string, string> = {};
+  for (const type of ['value', 'kick', 'count', 'total', 'normalize'] as const) {
+    const r = addNode(p, type, 0, 0);
+    p = r.project; ids[type] = r.id;
+  }
+  p = connectParam(connectParam(p, ids.kick, { node: ids.count, param: 'a' }), ids.value, { node: ids.total, param: 'a' });
+  p = connectParam(connectParam(p, ids.total, { node: ids.normalize, param: 'a' }), ids.normalize, { node: g.id, param: 'amount' });
+  p = setParam(setParam(p, ids.value, 'value', { start: 2 }), ids.total, 'rate', { start: 0.5 });
+  expect(p.nodes[ids.total].params).toEqual({ a: { start: 0, end: null, from: ids.value }, rate: { start: 0.5, end: null, from: null } });
   expect(parseProject(serialise(p))).toEqual(p);
 });
 test('a file of 500 nodes opens', () => {

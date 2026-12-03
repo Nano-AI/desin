@@ -71,9 +71,11 @@ export class Engine {
     for (const rt of this.targets.values()) rt.setSize(width, height);
   }
 
-  // still: the frame is a picture that does not change while it is the same object, so it is uploaded only when it is new
+  // still: the frame is a picture that does not change while it is the same object, so it is uploaded only when it is new.
+  // numbers: the project a node's drives are read from when it has the node (the preview's real project, while project
+  // is a scratch copy with picker tiles added), so count, total and normalize hit their cache instead of re-sampling
   renderGraph(project: Project, t: number, timing: Timing, frame: TexImageSource | null, frameWidth: number, frameHeight: number,
-    extra: NodeId[] = [], still = false): void {
+    extra: NodeId[] = [], still = false, numbers: Project = project): void {
     this.time.value = t;
     this.beat.value = beatPosition(t, timing);
     this.scale.value = this.res.y / 720; // shader pixel sizes are measured on a picture 720 high
@@ -106,7 +108,7 @@ export class Engine {
         const u = mat.uniforms;
         u.uTexB.value = this.picture(node.inputs[1]);
         // a map is drawn before the node it drives (allPictures follows param wires), so its target is this frame's
-        for (const [name, d] of Object.entries(drivesOf(project, id, t, timing))) {
+        for (const [name, d] of Object.entries(drivesOf(numbers.nodes[id] ? numbers : project, id, t, timing))) {
           u[`u_${name}`].value = d.value;
           u[`s_${name}`].value = d.span;
           u[`m_${name}`].value = this.picture(d.map);

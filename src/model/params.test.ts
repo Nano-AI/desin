@@ -159,6 +159,12 @@ test('RF2: loops and bad numbers give 0, never NaN or a crash', () => {
   const n = addNode(createProject(), 'code', 0, 0);
   const p = setCode(n.project, n.id, '1 / 0');
   expect(numberValue(p, n.id, 0, T)).toBe(0);
+  // a count and a total wired into each other, which the graph never allows
+  const c = addNode(createProject(), 'count', 0, 0), tot = addNode(c.project, 'total', 0, 0);
+  const both = structuredClone(tot.project);
+  both.nodes[c.id].params.a.from = tot.id; both.nodes[tot.id].params.a.from = c.id;
+  expect(numberValue(both, c.id, 1, T)).toBe(0);
+  expect(numberValue(both, tot.id, 1, T)).toBe(0);
 });
 test('a number read twice in one evaluation gives the same value both times', () => {
   const m = addNode(createProject(), 'multiply', 0, 0);
@@ -235,6 +241,69 @@ test('a picture-wired slider spans from its first mark to its second, the second
   const open = structuredClone(p);
   open.nodes[a].params.size.end = null;
   expect(drivesOf(open, a, 0, T).size).toEqual({ value: 8, span: 40, map: n });
+});
+// a kick with hits at 1, 2 and 3 s
+const H: Timing = { ...T, hits: { kick: [1, 2, 3], snare: [], hat: [] } };
+// a node of `type` with a new node of type `from` wired into its `param`
+function fed(type: NumberType, param: string, from: NumberType) {
+  const n = addNode(createProject(), type, 0, 0);
+  const w = wire(n.project, from, n.id, param);
+  return { project: w.project, id: n.id, from: w.id };
+}
+test('value gives the number set on it, or the number wired into it', () => {
+  const v = addNode(createProject(), 'value', 0, 0);
+  expect(numberValue(setParam(v.project, v.id, 'value', { start: 0.3 }), v.id, 7, T)).toBe(0.3);
+  const tm = fed('value', 'value', 'time');
+  expect(numberValue(tm.project, tm.id, 4.5, T)).toBe(4.5);
+});
+test('count counts how many times its number has risen to 0.5 or more since the start', () => {
+  const k = fed('count', 'a', 'kick');
+  expect([0.5, 1.5, 2.5, 3.5, 10, 20].map((t) => numberValue(k.project, k.id, t, H))).toEqual([0, 1, 2, 3, 3, 3]);
+});
+test('total adds its number up over time, times its rate', () => {
+  const v = fed('total', 'a', 'value');
+  const two = setParam(v.project, v.from, 'value', { start: 2 });
+  expect(numberValue(two, v.id, 3, T)).toBeCloseTo(6, 6);
+  expect(numberValue(setParam(two, v.id, 'rate', { start: 0.5 }), v.id, 3, T)).toBeCloseTo(3, 6);
+  const tm = fed('total', 'a', 'time');
+  expect(numberValue(tm.project, tm.id, 2, T)).toBeCloseTo(2, 3);   // t² / 2
+});
+test('count and total are worked out from the start of the clip, whatever was read before', () => {
+  const k = fed('count', 'a', 'kick'), tm = fed('total', 'a', 'time');
+  for (const { project, id } of [k, tm]) {
+    numberValue(project, id, 5, H);
+    expect(numberValue(project, id, 1, H)).toBe(numberValue(structuredClone(project), id, 1, H));
+  }
+  expect(numberValue(k.project, k.id, 3.5, { ...H, hits: { kick: [1], snare: [], hat: [] } })).toBe(1);   // new hits
+  const v = fed('total', 'a', 'value');
+  const two = setParam(v.project, v.from, 'value', { start: 2 });
+  expect(numberValue(setParam(two, v.from, 'value', { start: 4 }), v.id, 3, T)).toBeCloseTo(2 * numberValue(two, v.id, 3, T), 9);
+});
+test('a total of a total of a constant is a parabola', () => {
+  const tt = fed('total', 'a', 'total');
+  const p = setParam(tt.project, tt.from, 'a', { start: 1 });
+  for (const t of [1, 2.5, 6]) expect(numberValue(p, tt.id, t, T), `${t} s`).toBeCloseTo((t * t) / 2, 3);
+});
+test('normalize rescales its number to 0..1 by its lowest and highest over the whole clip', () => {
+  const tm = fed('normalize', 'a', 'time');   // duration 10
+  [0, 0.5, 1].forEach((want, i) => expect(numberValue(tm.project, tm.id, i * 5, T)).toBeCloseTo(want, 9));
+  const v = fed('normalize', 'a', 'value');
+  expect(numberValue(setParam(v.project, v.from, 'value', { start: 3 }), v.id, 4, T)).toBe(0);   // never changes
+  // hits between samples, so the highest sample is under the true peak, and the peaks clamp to 1
+  const off = { ...T, hits: { kick: [1.01, 2.02, 3.03], snare: [], hat: [] } };
+  const k = fed('normalize', 'a', 'kick');
+  for (const t of off.hits.kick) expect(numberValue(k.project, k.id, t, off)).toBe(1);
+  for (let t = -1; t <= 11; t += 0.01) {
+    const x = numberValue(k.project, k.id, t, off);
+    expect(x >= 0 && x <= 1, `${t} s`).toBe(true);
+  }
+});
+test('a count plugged into a code node is read by its name', () => {
+  const k = fed('count', 'a', 'kick');
+  const c = addNode(k.project, 'code', 0, 0);
+  const plugged = plugVar(c.project, k.id, c.id);
+  expect(plugged.name).toBe('count');
+  expect(numberValue(setCode(plugged.project, c.id, 'count * 30'), c.id, 2.5, H)).toBe(60);
 });
 test('RF2/RF3: bad tempo or zero length never produce NaN', () => {
   const bad = { ...T, bpm: NaN };

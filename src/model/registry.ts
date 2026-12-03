@@ -54,6 +54,9 @@ export const REGISTRY: Record<NodeType, NodeDef> = {
   beatcount: num('time', 'beat no'),
   random: num('time', 'random', [p('every', 0.25, 16, 0.25, 1), p('seed', 0, 99, 1, 0)]),
   keys: num('time', 'keys'),
+  count: num('time', 'count', [wide('a', 0)]),
+  total: num('time', 'total', [wide('a', 0), p('rate', -100, 100, 0.01, 1)]),
+  value: num('logic', 'value', [wide('value', 0)]),
   add: num('logic', 'add', [wide('a', 0), wide('b', 0)]),
   multiply: num('logic', 'multiply', [wide('a', 1), wide('b', 1)]),
   invert: num('logic', 'invert', [wide('a', 0)]),
@@ -61,6 +64,7 @@ export const REGISTRY: Record<NodeType, NodeDef> = {
   pick: num('logic', 'pick', [p('when', 0, 1, 0.01, 0), wide('a', 1), wide('b', 0)]),
   every: num('logic', 'every', [p('n', 1, 32, 1, 2)]),
   between: num('logic', 'between', [p('from', 0, 600, 0.1, 0), p('to', 0, 600, 0.1, 4)]),
+  normalize: num('logic', 'normalize', [wide('a', 0)]),
   code: num('logic', 'code'),   // its params are its variables: see paramDefs
 };
 
@@ -74,4 +78,4 @@ export const EFFECTS: PictureType[] = ['ascii', 'crt', 'pixelate', 'halftone', '
   'edge', 'glow', 'rgbsplit', 'colour', 'palette', 'blur', 'mirror', 'move', 'wave', 'displace', 'mix', 'switch'];
 export const MAKERS: PictureType[] = ['fill', 'gradient', 'shape', 'noise'];
 export const NUMBERS: NumberType[] = ['beat', 'kick', 'snare', 'hat', 'wobble', 'time', 'progress', 'beatcount', 'random', 'keys',
-  'add', 'multiply', 'invert', 'greater', 'pick', 'every', 'between', 'code'];
+  'count', 'total', 'value', 'add', 'multiply', 'invert', 'greater', 'pick', 'every', 'between', 'normalize', 'code'];
