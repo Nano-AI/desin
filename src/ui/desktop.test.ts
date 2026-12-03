@@ -88,3 +88,12 @@ test('an item whose file cannot be checked (its access lost) is hidden but kept;
   expect(JSON.parse(localStorage.getItem('desin.library')!).map((i: Item) => i.name)).toEqual(['a.mp4']);
   expect((await lib.list()).map((i) => i.name)).toEqual(['a.mp4']);   // and back once it can be checked
 });
+test('a desktop library row that is not a whole item is skipped, never used or thrown on', async () => {
+  const good = { ...item('a.mp4'), path: '/m/a.mp4' };
+  const bad = [null, 'x', { ...good, id: '1:b', name: 42 }, { ...good, id: '1:c', kind: 'virus' }, { ...good, id: '1:d', size: '1' },
+    { ...good, id: '1:e', thumb: 'https://example.com/x.png' }, { ...good, id: '1:f', demo: true }, { ...good, id: '1:g', path: 7 }];
+  localStorage.setItem('desin.library', JSON.stringify([...bad, good]));
+  const lib = diskLibrary(disk({ '/m/a.mp4': 'a' }));
+  expect((await lib.list()).map((i) => i.id)).toEqual([good.id]);
+  for (const id of ['1:b', '1:c', '1:d', '1:e', '1:f', '1:g']) expect(await lib.file(id), id).toBeNull();
+});

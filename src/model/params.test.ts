@@ -376,14 +376,17 @@ test('a loop node gives the same value however it is read: alone, among others, 
   expect(valuesAt(p, [b.id, a.id, b.id], 1, T)).toEqual([MAX_STEPS / 2, 0.5, MAX_STEPS / 2]);
   expect(valueOf(p, g.id, 'amount', 1, T)).toBe(0.5);
 });
-test('20 chained code nodes with the longest loops take little time at one moment', () => {
+test('20 chained code nodes with the longest loops run their bodies only on their shares at one moment', () => {
   const N = 270;
-  const worst = `m = 100000\nfor i in 1..m { x = ${'noise('.repeat(N)}x + a${')'.repeat(N)} }\nx`;
+  // its result is the loop's last i: how many times the body ran
+  const worst = `m = 100000\nfor i in 1..m { x = ${'noise('.repeat(N)}x + a${')'.repeat(N)} }\ni`;
   expect(worst.length).toBeLessThanOrEqual(MAX_CODE);
   expect(compile(worst, ['a']).ok).toBe(true);
   const { project, ids } = chain(20, worst);
   numberValue(project, ids[19], 2, T);   // compiled, as on every frame after the first
   const at = performance.now();
-  numberValue(project, ids[19], 2, T);
-  expect(performance.now() - at).toBeLessThan(10);
+  // a body of 815 tokens costs 1 + 25 steps a run, and each node's share is floor(4096 / 20) = 204 steps: 8 runs each
+  expect(numberValue(project, ids[19], 2, T)).toBe(8);
+  expect(performance.now() - at).toBeLessThan(500);   // a backstop against unbounded work only; the run counts are the check
+  expect(valuesAt(project, ids, 2, T)).toEqual(Array(20).fill(8));
 });

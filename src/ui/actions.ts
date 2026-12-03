@@ -6,7 +6,7 @@ import {
   addNode, addVar, connectParam, connectPicture, disconnect, MAX_NODES, moveNode, needsVideo, plugVar, removeNode, removeVar, renameVar,
   setCode, setKeys, setParam, setPosition,
 } from '../model/graph';
-import { makeRoom, shownParams, tidy } from '../model/layout';
+import { makeRoom, tidy } from '../model/layout';
 import { EFFECTS, MAKERS, NUMBERS, paramDefs, REGISTRY, type NodeDef, type ParamDef } from '../model/registry';
 import { TEMPLATES } from '../model/templates';
 import type { Edge, Key, NodeId, NodeType, Port, Project } from '../model/types';
@@ -33,14 +33,15 @@ export const hinted = (text: string) => ({
 export function play(): void { store.set({ playing: true, message: null }); }
 export function pause(): void { store.set({ playing: false, message: null }); }
 
-// The desktop app's project file: the one the project on screen was opened from or last saved to, which Save writes
-// to; null when there is none, and then Save asks. It follows the project through undo and redo: each project put in
-// the history keeps the file it had then. The window is titled with its name.
-let projectPath: string | null = null;
-const projectFiles = new WeakMap<Project, string | null>();
-function follow(path: string | null): void {
-  projectPath = path;
-  if (isDesktop) void setTitle(path);
+// The desktop app's project file: the one the document on screen was opened from or last saved to, which Save writes
+// to; null when there is none, and then Save asks. A document is what Open or New begins, and every step of it in the
+// history shares its one holder, so Save and Save as move them all; undo and redo across an Open or New go back to the
+// other document's file. The window is titled with its name.
+let doc = { path: null as string | null };
+const docs = new WeakMap<Project, typeof doc>();
+function showDoc(next: typeof doc): void {
+  doc = next;
+  if (isDesktop) void setTitle(doc.path);
 }
 
 // A graph function that refuses, or changes nothing, returns the same project: then the store is left untouched.
@@ -50,7 +51,7 @@ function commit(project: Project, patch: Partial<AppState> = {}, key = ''): bool
   const before = now();
   if (project === before) return false;
   const t = Date.now();
-  projectFiles.set(before, projectPath);
+  docs.set(before, doc);
   if (!key || key !== history.key || t - history.at > 1000) history.undo = [...history.undo, before].slice(-100);
   Object.assign(history, { redo: [], key, at: t });
   store.set({ ...patch, project, message: null });
@@ -73,11 +74,11 @@ function step(back: boolean): void {
   history.undo = back ? history.undo.slice(0, -1) : [...history.undo, cur];
   history.redo = back ? [...history.redo, cur] : history.redo.slice(0, -1);
   history.key = '';
-  projectFiles.set(cur, projectPath);
+  docs.set(cur, doc);
   clock.t = Math.min(clock.t, project.duration);
   const { selected } = store.get();
   store.set({ project, selected: selected && project.nodes[selected] ? selected : null, message: null });
-  follow(projectFiles.get(then) ?? null);
+  showDoc(docs.get(then) ?? { path: null });
   void relink();
 }
 export const undo = () => step(true);
@@ -159,7 +160,7 @@ export function wireTargets(end: End): Set<string> {
       continue;
     }
     // every node is asked about a + pin; canWire refuses it on any but a code node
-    for (const pin of [...n.inputs.map((_, i) => `in${i}`), ...shownParams(n).map((d) => `p:${d.name}`), 'p:+']) {
+    for (const pin of [...n.inputs.map((_, i) => `in${i}`), ...paramDefs(n).map((d) => `p:${d.name}`), 'p:+']) {
       if (canWire(end.from, atOf(n.id, pin))) fits.add(`${n.id} ${pin}`);
     }
   }
@@ -210,8 +211,9 @@ export function pictureFrom(end?: End): NodeId {
   const loose = end && 'from' in end ? end.from : null;
   return picture(loose) ? loose : picture(selected) ? selected : 'source';
 }
-// the params a node shows, on its card and in the panel (the model decides, so the layout sizes cards to match)
-export { shownParams };
+// the params a node shows, on its card and in the panel: all of them (a code node's: every variable, used or not); the
+// layout sizes cards by the same list
+export { paramDefs as shownParams };
 export function unwire(at: Edge | Port): void { commit(disconnect(now(), at)); }
 // every wire into and out of a node, in one step; the node stays where it is
 export function disconnectNode(id: NodeId): void {
@@ -222,10 +224,11 @@ export function disconnectNode(id: NodeId): void {
   }
   commit(p);
 }
+// the card goes with no pointer leaving it, so the sentence it put in the hint line goes too
 export function remove(node: NodeId): void {
   const project = removeNode(now(), node);
   const { selected } = store.get();
-  commit(project, { selected: selected && project.nodes[selected] ? selected : null });
+  commit(project, { selected: selected && project.nodes[selected] ? selected : null, hint: null });
 }
 // a card let go over another card makes room, in the same update
 export function dropOnWire(node: NodeId, edge: Edge): void {
@@ -378,8 +381,9 @@ export async function loadSource(file: File, fit = false, still = () => true): P
       sourceHeight: video?.videoHeight ?? image!.height,
       sourceDuration: video?.duration ?? 0,
     });
-    const project = now(), was = project.media.source;
-    loaded({ ...project, media: { ...project.media, source: file.name }, duration: lengthOnLoad(project, video?.duration ?? null, fit) },
+    // the user's own file in place of the demo clip fits the project to it, as the first file dropped would
+    const project = now(), was = project.media.source, fits = fit || (was === DEMO.source && file.name !== DEMO.source);
+    loaded({ ...project, media: { ...project.media, source: file.name }, duration: lengthOnLoad(project, video?.duration ?? null, fits) },
       video ? { playing: true } : {});
     clock.t = video ? 0 : Math.min(clock.t, store.get().project.duration);
     // Unless the user chose a song, or the project names another, the new video's own sound becomes the song; a picture
@@ -402,12 +406,14 @@ async function decode(file: File): Promise<AudioBuffer | null> {
   try { return await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await file.arrayBuffer()); } catch { return null; }
 }
 
-// A song the user chose always wins. A video's own sound replaces another video's sound; with no song loaded it becomes
-// the song only when the project (naming `named`) names no song, names this file, or names the video `was` that this
-// one replaces (that video's sound), so a different song the project names is still asked for. Asked again when a song
-// is ready, so whichever finishes analysing first, the user's song ends up playing.
+// A song the user chose always wins. A video's own sound replaces another video's sound or the demo beat standing in;
+// with no song loaded it becomes the song only when the project (naming `named`) names no song, names this file, the
+// video `was` that this one replaces (that video's sound) or the demo beat, so a different song the project names is
+// still asked for. The demo beat standing in fills only an empty slot, where the project names no song or the beat.
+// Asked again when a song is ready, so whichever finishes analysing first, the user's song ends up playing.
 export const replacesSong = (next: SongFrom, current: SongFrom | null, named: string | null, name: string, was: string | null): boolean =>
-  next === 'user' || current === 'video' || (current === null && (named === null || named === name || named === was));
+  next === 'user' || (next === 'video' && (current === 'video' || current === 'demo'))
+  || (current === null && (named === null || named === name || named === was || (next === 'video' && named === DEMO.song)));
 
 // was: for a video's sound, the video the project named before this one; still: as loadSource's
 async function takeSong(file: File, buffer: AudioBuffer, from: SongFrom, was: string | null, still = () => true): Promise<void> {
@@ -482,18 +488,25 @@ export async function savePng(): Promise<void> {
   if (to) await writePath(to, blob).catch(() => say("That file couldn't be saved"));
 }
 
-// still: as loadSource's
-export async function loadSong(file: File, still = () => true): Promise<void> {
+// still: as loadSource's; from: 'demo' for the demo beat standing in
+export async function loadSong(file: File, still = () => true, from: SongFrom = 'user'): Promise<void> {
   const buffer = await decode(file);
-  if (buffer) await takeSong(file, buffer, 'user', null, still);
+  if (buffer) await takeSong(file, buffer, from, null, still);
   else say("this browser can't play that song");
 }
 
 // what is saved or exported is offered the project file's name; a file opened or saved goes to the top of the recents
-const named = (ext: string) => withExt(projectPath ?? 'Untitled', ext);
+const named = (ext: string) => withExt(doc.path ?? 'Untitled', ext);
+// Open and New begin a document, with the file it came from or none
 function opened(path: string | null): void {
-  follow(path);
+  showDoc({ path });
   if (path) keepRecent(remember(store.get().recent, path));
+}
+// Save and Save as move this document, every step of it, to the file written
+function saved(path: string): void {
+  doc.path = path;
+  showDoc(doc);
+  keepRecent(remember(store.get().recent, path));
 }
 function keepRecent(recent: string[]): void { store.set({ recent }); writeRecent(recent); }
 
@@ -502,20 +515,20 @@ function keepRecent(recent: string[]): void { store.set({ recent }); writeRecent
 export async function saveProject(as = false): Promise<void> {
   const p = now();
   if (!isDesktop) return download(new Blob([serialise(p)], { type: 'application/json' }), 'desin.json');
-  const path = (!as && projectPath) || await pickSave(named('desin'));
+  const path = (!as && doc.path) || await pickSave(named('desin'));
   if (!path) return;
   // a slot with a file loaded takes that file's path (none for the demo); an empty one keeps the path it had
   const at = (file: File | null, had?: string) => (file ? pathOf(file) : had);
   const paths = { sourcePath: at(media.sourceFile, p.media.sourcePath), songPath: at(media.songFile, p.media.songPath) };
   try { await writePath(path, new Blob([serialise({ ...p, media: { ...p.media, ...paths } })])); } catch { return say("That file couldn't be saved"); }
-  opened(path);
+  saved(path);
 }
 
-// The project a file holds, to replace the current one; anything unreadable throws before anything changes. With a song
-// loaded its offset is kept inside the song; without one it waits, as the parser left it, for the song to come back.
 // the store's patch for a project replaced as a whole: the canvas fits it to the view
 const replaced = (): Partial<AppState> => ({ projectVersion: store.get().projectVersion + 1 });
 
+// The project a file holds, to replace the current one; anything unreadable throws before anything changes. With a song
+// loaded its offset is kept inside the song; without one it waits, as the parser left it, for the song to come back.
 function adopt(text: string): Project {
   const project = parseProject(text);
   clock.t = 0;
@@ -560,11 +573,13 @@ export const DEMO_CREDIT = 'Demo clip: rose time-lapse by Alex Tr, CC BY 3.0';
 export const DEMO_CREDIT_URL = 'https://commons.wikimedia.org/wiki/File:Time-lapse_of_opening_red_rose_isolated_on_black_background.Blooming_red_roses_flower_buds.webm';
 
 // Each demo file stands in where nothing is loaded and the project names that file or none; a project naming another
-// file still asks for its own.
+// file still asks for its own. The beat goes with the demo clip: where the project names no song it stands in only
+// beside no video or the demo clip, since a video of the user's own brings its own sound.
 export function demoWanted(named: Project['media'], loaded: { source: boolean; song: boolean }): { source: boolean; song: boolean } {
+  const withDemoClip = named.source === null || named.source === DEMO.source;
   return {
-    source: !loaded.source && (named.source === null || named.source === DEMO.source),
-    song: !loaded.song && (named.song === null || named.song === DEMO.song),
+    source: !loaded.source && withDemoClip,
+    song: !loaded.song && (named.song === DEMO.song || (named.song === null && withDemoClip)),
   };
 }
 
@@ -573,8 +588,10 @@ const demoUrl = (name: string) => `${import.meta.env.BASE_URL}demo/${name}`;
 // Loaded as if dropped: the video first, so its (missing) sound is settled before the song. Both are fetched before
 // either is loaded, so a fetch that fails changes nothing but the message. fresh: the project was just made to show the
 // demo (New, or a first visit), so it takes the clip's length, and the undo steps from before the load are kept: the
-// demo is the app's own stand-in, not a file the user chose.
-export async function loadDemo(want: { source: boolean; song: boolean }, fresh = false): Promise<void> {
+// demo is the app's own stand-in, not a file the user chose. from: the beat stands in ('demo': start, New, Use the demo
+// clip), and then a video of the user's own with sound replaces it, and it is taken only while the project still wants
+// it; or the user chose it ('user': the library's demo item).
+export async function loadDemo(want: { source: boolean; song: boolean }, fresh = false, from: SongFrom = 'demo'): Promise<void> {
   const get = async (name: string, type: string) => {
     const res = await fetch(demoUrl(name));
     if (!res.ok) throw new Error(name);
@@ -585,17 +602,18 @@ export async function loadDemo(want: { source: boolean; song: boolean }, fresh =
     const [source, song] = await Promise.all([want.source && get(DEMO.source, 'video/mp4'), want.song && get(DEMO.song, 'audio/wav')]);
     const kept = { undo: history.undo, redo: history.redo };
     // a file the user dropped while these were on their way is kept
-    // ponytail: a dropped video's own sound still being analysed is not seen here, and the demo beat wins over it
     if (source && media.sourceFile === had.source) await loadSource(source, fresh);
-    if (song && media.songFile === had.song) await loadSong(song);
+    const wanted = () => from !== 'demo' || demoWanted(now().media, { source: false, song: false }).song;
+    if (song && media.songFile === had.song && wanted()) await loadSong(song, wanted, from);
     // ponytail: undo steps taken while the two load are replaced by those kept (the edits themselves stay)
     if (fresh) { Object.assign(history, { ...kept, key: '' }); store.set({}); }   // set: the undo button looks again
   } catch { say("Couldn't load the demo clip"); }
 }
 
 // At startup: the autosave, or on a first visit the terminal template with nothing to undo; then its media from the
-// library, and the demo wherever the project used it or names nothing. The first visit's project takes the clip's
-// length; an autosave takes it only by the usual rule (a bare graph), as when its video is dropped again.
+// library, and the demo where demoWanted says (an autosave naming a video of its own and no song gains no song). The
+// first visit's project takes the clip's length; an autosave takes it only by the usual rule (a bare graph), as when
+// its video is dropped again.
 export async function start(saved: string | null): Promise<void> {
   // the desktop app's library leaves its files on disk; its recent projects are in its storage
   if (isDesktop) { setBackend(diskLibrary()); store.set({ recent: readRecent() }); }
@@ -629,6 +647,7 @@ export async function openDropped(files: File[]): Promise<void> {
 // Files dropped on the desktop app's window, which come with their paths: sorted as a page's drop is, and only those
 // it opens read from disk.
 export async function openDroppedPaths(paths: string[]): Promise<void> {
+  if (store.get().exporting) return;
   const { project, source, song } = sortDrop(paths.map((path) => ({ name: baseName(path), type: typeOf(path), path })));
   await openDropped(await fromDisk([project, source, song].flatMap((f) => (f ? [f.path] : []))));
 }
@@ -702,10 +721,11 @@ export async function removeFromLibrary(id: string): Promise<void> {
   await refreshLibrary();
 }
 // As if the file had been dropped: a video or picture becomes the project's video, a song its song. A demo item comes
-// from the demo. An item removed meanwhile (in another tab) says so, and the list is read again.
+// from the demo, its beat a song the user chose. An item removed meanwhile (in another tab) says so, and the list is
+// read again.
 export async function useFromLibrary(id: string): Promise<void> {
   if (store.get().exporting) return;
-  if (id.startsWith('demo:')) return loadDemo({ source: id === 'demo:video', song: id === 'demo:song' });
+  if (id.startsWith('demo:')) return loadDemo({ source: id === 'demo:video', song: id === 'demo:song' }, false, 'user');
   const file = await backend.file(id).catch(() => null);
   if (!file) { say('That item is no longer in the library'); return refreshLibrary(); }
   await (kindOf(file) === 'song' ? loadSong(file) : loadSource(file));

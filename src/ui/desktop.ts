@@ -1,6 +1,6 @@
 // The desktop app (Tauri): the system's file dialogs, files read and written where they are on disk, the window's
 // title, files dropped on the window, recent projects, and a library that leaves its files where they are.
-import { extensions, typeOf, type Backend, type Item } from './library';
+import { extensions, isItem, typeOf, type Backend, type Item } from './library';
 
 // A desktop build (Tauri sets TAURI_ENV_PLATFORM for the commands that build it) running in the app. A web build has
 // it unset: every branch below that loads a Tauri module is dead there, and the build leaves the modules out.
@@ -98,7 +98,7 @@ type OnDisk = Item & { path: string };
 function kept(): OnDisk[] {
   try {
     const v: unknown = JSON.parse(localStorage.getItem('desin.library') ?? '[]');
-    return Array.isArray(v) ? v.filter((i) => isPath(i?.path) && typeof i.id === 'string') : [];
+    return Array.isArray(v) ? v.filter((i) => isItem(i) && isPath((i as Partial<OnDisk>).path)) : [];
   } catch { return []; }
 }
 const keep = (items: OnDisk[]) => localStorage.setItem('desin.library', JSON.stringify(items));   // throws when full

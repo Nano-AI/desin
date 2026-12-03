@@ -99,7 +99,8 @@ function parse(text: string): Project {
   const duration = num(raw.duration), bpm = num(raw.bpm);
   if (duration < 0.1 || duration > 600 || bpm < 40 || bpm > 240) return fail();
   const media = isObj(raw.media) ? raw.media : {};
-  const str = (v: unknown) => (typeof v === 'string' ? v : null);
+  // a file's name: no file system gives a longer one than 255
+  const str = (v: unknown) => (typeof v === 'string' ? (v.length <= 255 ? v : fail()) : null);
   // the desktop app's paths: kept when they are text no longer than 4096, else dropped
   const path = (v: unknown) => (typeof v === 'string' && v.length <= 4096 ? v : undefined);
   const sourcePath = path(media.sourcePath), songPath = path(media.songPath);

@@ -8,9 +8,6 @@ export const onGrid = (v: number) => Math.round(v / GRID) * GRID;
 // tidy's column pitch and the least gap between its rows
 const W = 240, GAP = 48;
 
-// The params a node shows, on its card and in the panel: all of them (a code node's: every variable, used or not).
-export const shownParams = paramDefs;
-
 // A card's size on the canvas (src/ui/NodeCard.tsx and its rules in app.css): 176 wide; a 28 px header, a picture's
 // 99 px thumbnail or a number's 32 px trace, a 22 px row per param it shows and a code node's + variable row, and 6 px
 // below.
@@ -18,7 +15,7 @@ export const CARD_W = 176, HEAD = 28, THUMB = 99;
 const TRACE = 32, ROW = 22, FOOT = 6;
 const VIDEO = HEAD + THUMB + FOOT;   // a picture card with no rows
 export const cardHeight = (n: GraphNode) =>
-  HEAD + (REGISTRY[n.type].family === 'picture' ? THUMB : TRACE) + ROW * (shownParams(n).length + (n.type === 'code' ? 1 : 0)) + FOOT;
+  HEAD + (REGISTRY[n.type].family === 'picture' ? THUMB : TRACE) + ROW * (paramDefs(n).length + (n.type === 'code' ? 1 : 0)) + FOOT;
 
 type Box = { x: number; y: number; h: number };
 const box = (n: GraphNode): Box => ({ x: n.x, y: n.y, h: cardHeight(n) });

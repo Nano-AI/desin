@@ -2,7 +2,7 @@ import { Provider as TipProvider } from '@radix-ui/react-tooltip';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { needsVideo } from '../model/graph';
 import {
-  cancelExport, choose, demoWanted, dropItem, exportVideo, hasOwnUndo, hint, hinted, loadDemo, openDropped, openMedia, openProject, pause,
+  cancelExport, choose, DEMO, demoWanted, dropItem, exportVideo, hasOwnUndo, hint, hinted, loadDemo, openDropped, openMedia, openProject, pause,
   play, redo, saveProject, savePng, showLibrary, spacePlays, undo, windowDrag,
 } from './actions';
 import { Canvas } from './Canvas';
@@ -84,12 +84,12 @@ export function App() {
           {...hinted('Start a new project from a template.')}><Icon name="new" /><span>New</span></button></Tip>
         <Tip label="Open" narrow><button aria-label="open" inert={busy} onClick={() => (isDesktop ? choose('project') : projectPicker.current?.click())}
           {...hinted('Open a saved project file.')}><Icon name="open" /><span>Open</span></button></Tip>
-        <input ref={projectPicker} type="file" accept=".json,application/json" hidden
+        <input ref={projectPicker} type="file" accept=".json,.desin,application/json" hidden
           onChange={(e) => { const f = e.target.files?.[0]; if (f) openProject(f); e.target.value = ''; }} />
         <Tip label="Save" narrow><button aria-label="save" inert={busy} onClick={() => saveProject()}
           {...hinted(isDesktop ? 'Save the project. Shift-Command-S saves it under a new name.' : 'Save this project as a file.')}>
           <Icon name="save" /><span>Save</span></button></Tip>
-        <Tip label="Library" narrow><button ref={libraryButton} aria-label="Library" aria-expanded={libraryOpen} aria-controls="library" inert={busy}
+        <Tip label="Library" narrow><button ref={libraryButton} aria-label="Library" aria-expanded={libraryOpen} aria-controls={libraryOpen ? 'library' : undefined} inert={busy}
           onClick={() => showLibrary(!libraryOpen)}
           {...hinted('Your videos, pictures and songs.')}><Icon name="library" /><span>Library</span></button></Tip>
         <span className="message" role="status">{message}</span>
@@ -115,10 +115,10 @@ export function App() {
               <Icon name="plus" size={48} />
               {wanted ? `drop ${wanted} again` : 'drop a video'}
             </button>
-            {/* the demo video always; its beat only where the project names that beat or no song */}
-            <button className="demo" onClick={() => loadDemo({
-              ...demoWanted(store.get().project.media, { source: false, song: media.songFile !== null }), source: true,
-            })}>Use the demo clip</button>
+            {/* the demo video always; its beat worked out as if the project named the demo video already */}
+            <button className="demo" onClick={() => loadDemo(
+              demoWanted({ ...store.get().project.media, source: DEMO.source }, { source: false, song: media.songFile !== null }),
+            )}>Use the demo clip</button>
           </>}
           <input ref={picker} type="file" accept="video/*,image/*" hidden
             onChange={(e) => { const f = e.target.files?.[0]; if (f) openMedia(f, 'source'); e.target.value = ''; }} />

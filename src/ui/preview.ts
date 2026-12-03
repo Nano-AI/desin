@@ -96,6 +96,11 @@ export function startPreview(canvas: HTMLCanvasElement): () => void {
   snapshot = () => { engine.present('out'); return new Promise((resolve) => canvas.toBlob(resolve, 'image/png')); };
   let raf = 0, last = 0, frame = 0, w = 0, h = 0;
   let lastT = 0, lastOffset = 0, wasPlaying = false, blocked = false;
+  // Loading starts playback with no gesture (the demo, the library's files on reload), which the browser refuses the song:
+  // the next press or key lets it try again, and a refusal blocks it again.
+  const unblock = () => { blocked = false; };
+  addEventListener('pointerdown', unblock, true);
+  addEventListener('keydown', unblock, true);
   const tick = (now: number) => {
     raf = requestAnimationFrame(tick);
     const { project, playing, selected } = store.get();
@@ -187,5 +192,9 @@ export function startPreview(canvas: HTMLCanvasElement): () => void {
     engine.present((hover && tile.get(hover)) || (selected ?? 'out'));
   };
   raf = requestAnimationFrame(tick);
-  return () => { cancelAnimationFrame(raf); snapshot = null; engine.dispose(); };
+  return () => {
+    cancelAnimationFrame(raf); snapshot = null; engine.dispose();
+    removeEventListener('pointerdown', unblock, true);
+    removeEventListener('keydown', unblock, true);
+  };
 }

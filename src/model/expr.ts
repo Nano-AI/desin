@@ -101,7 +101,7 @@ const KEYWORDS = new Set(['if', 'and', 'or', 'not', 'for', 'in']);
 export const validVar = (name: string): boolean =>
   /^[a-z][a-z0-9_]{0,11}$/.test(name) && !FUNCS.has(name) && !CONSTS.has(name) && !KEYWORDS.has(name);
 
-// every name a formula may use
+// every name a formula may use; exported for the test that keeps the word list below complete
 export const NAMES: readonly string[] = [...VARS, ...CONSTS.keys(), ...FUNCS.keys(), 'if', 'not', ...WORD_OPS.keys()];
 // The word list under the formula box: every name, and the comparison signs, with the text a press puts in (a call's
 // brackets and commas, for its arguments).

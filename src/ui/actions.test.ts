@@ -6,6 +6,7 @@ import {
   toggleRamp, unwire, usable, openProject, restore, undo, redo, newProject, sortDrop, missingSong, stillSize,
   wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad, hint, spacePlays, scrub, snap, searchNodes,
   wireTargets, addToLibrary, removeFromLibrary, relink, openMedia, useFromLibrary, saveProject, dragItem, dropItem, windowDrag,
+  openDroppedPaths,
 } from './actions';
 import { readPath } from './desktop';
 import { idOf, setBackend, type Backend, type Item, type Kind } from './library';
@@ -21,7 +22,9 @@ import type { NodeId, NodeType, PictureType, Project } from '../model/types';
 import { media, timing } from './media';
 import { GROUPS, movedFrom, rings, type Point } from './Picker';
 import { curve } from './Plot';
-import { format } from './Slider';
+import { format, Slider } from './Slider';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { clockText, lengthText, shouldCommit } from './Timeline';
 import { clock, history, store } from './store';
 
@@ -268,6 +271,15 @@ test('an input let go offers what can feed it, and the new node feeds it', () =>
   const plus = offerFor({ at: { node: c, param: '+' } });                      // a code node's + pin
   expect(plus).toContain('kick'); expect(plus).not.toContain('noise');        // a picture cannot drive a number node
   expect(offerFor()).toContain('fill');   // no wire: everything
+});
+test('the over time toggle shows its word beside its icon, is named by it, and says whether it is on', () => {
+  const g = onOut('glitch');
+  const n = () => store.get().project.nodes[g];
+  const toggle = () => renderToStaticMarkup(createElement(Slider, { node: g, def: shownParams(n())[0], param: n().params.amount, marks: null, ramp: true }))
+    .match(/<button class="ramp".*?<\/button>/)?.[0];
+  expect(toggle()).toMatch(/^<button class="ramp" aria-pressed="false"><svg [^>]*aria-hidden="true"[^>]*>.*<\/svg><span>Over time<\/span><\/button>$/);
+  toggleRamp(g, 'amount');
+  expect(toggle()).toContain('aria-pressed="true"');
 });
 test('a slider shows whole steps as integers and finer steps with two decimals', () => {
   expect(format(12, 1)).toBe('12');
@@ -723,13 +735,110 @@ test('new from a template keeps the loaded video\'s length and name', () => {
   newProject('neon');
   expect(store.get().project).toMatchObject({ duration: 30, media: { source: 'v.mp4', song: null } });
 });
-test('the demo is wanted where the project names it or nothing, and nothing is loaded there', () => {
+test('the demo is wanted where nothing is loaded and the project names it; the beat also where it names no song beside no video or the demo clip', () => {
   const none = { source: false, song: false };
   expect(demoWanted({ source: null, song: null }, none)).toEqual({ source: true, song: true });
+  expect(demoWanted({ source: DEMO.source, song: null }, none)).toEqual({ source: true, song: true });
   expect(demoWanted({ source: DEMO.source, song: 'beat.mp3' }, none)).toEqual({ source: true, song: false });
-  expect(demoWanted({ source: 'my.mp4', song: null }, none).source).toBe(false);
+  // a video of the person's own and no song: its own sound is the song, so no beat
+  expect(demoWanted({ source: 'my.mp4', song: null }, none)).toEqual({ source: false, song: false });
+  expect(demoWanted({ source: 'my.mp4', song: DEMO.song }, none)).toEqual({ source: false, song: true });
   expect(demoWanted({ source: null, song: DEMO.song }, { source: true, song: false })).toEqual({ source: false, song: true });
   expect(demoWanted({ source: null, song: null }, { source: false, song: true }).song).toBe(false);
+  // the Use the demo clip button works it out as if the project named the demo clip already
+  expect(demoWanted({ source: DEMO.source, song: null }, { source: false, song: false }).song).toBe(true);
+});
+test('an autosave naming a video of its own and no song gains no song at start; its tempo and first beat stay as saved', async () => {
+  const fetched: string[] = [];
+  vi.stubGlobal('fetch', async (url: string) => { fetched.push(url); return new Response(new Blob(['x'])); });
+  decodesSongs();
+  await start(serialise({ ...template('terminal'), bpm: 97, firstBeat: 0.3, media: { source: 'my.mp4', song: null } }));
+  expect(store.get().project).toMatchObject({ bpm: 97, firstBeat: 0.3, media: { source: 'my.mp4', song: null } });
+  expect(media.songFile).toBeNull();
+  expect(fetched).toEqual([]);
+});
+test('a video\'s sound replaces the stand-in beat; the stand-in beat fills only an empty slot', () => {
+  expect(replacesSong('video', 'demo', DEMO.song, 'v.mp4', DEMO.source)).toBe(true);
+  expect(replacesSong('demo', 'video', 'v.mp4', DEMO.song, null)).toBe(false);
+  expect(replacesSong('demo', 'user', 's.mp3', DEMO.song, null)).toBe(false);
+  expect(replacesSong('demo', null, null, DEMO.song, null)).toBe(true);
+  expect(replacesSong('demo', null, DEMO.song, DEMO.song, null)).toBe(true);
+  expect(replacesSong('demo', null, 's.mp3', DEMO.song, null)).toBe(false);   // the project names a song of its own
+  expect(replacesSong('user', 'demo', DEMO.song, 's.mp3', null)).toBe(true);
+  // the beat named but not loaded yet (on its way): a video's sound takes its place
+  expect(replacesSong('video', null, DEMO.song, 'v.mp4', DEMO.source)).toBe(true);
+});
+test('a video of the person\'s own in place of the demo clip makes the project as long as it; the next keeps the length', async () => {
+  const waiting = playsVideos(7);
+  store.set({ project: { ...template('terminal'), duration: 12.2, media: { source: DEMO.source, song: DEMO.song } } });
+  const mine = loadSource(new File(['mine'], 'mine.mp4', { type: 'video/mp4' }));
+  await vi.waitFor(() => expect(waiting).toHaveLength(1));
+  waiting[0](); await mine;
+  expect(store.get().project).toMatchObject({ duration: 7, media: { source: 'mine.mp4' } });
+  setDuration(20);
+  const next = loadSource(new File(['next'], 'next.mp4', { type: 'video/mp4' }));
+  await vi.waitFor(() => expect(waiting).toHaveLength(2));
+  waiting[1](); await next;
+  expect(store.get().project.duration).toBe(20);
+});
+test('on the demo project a video with sound takes the stand-in beat\'s place; a silent one leaves the beat playing', async () => {
+  vi.stubGlobal('fetch', async () => new Response(new Blob(['x'])));
+  decodesSongs();
+  await start(null);   // node plays no video: only the beat loads
+  expect(media.songFile?.name).toBe(DEMO.song);
+  expect(media.songFrom).toBe('demo');
+  const waiting = playsVideos(7);
+  let tried = 0;
+  vi.stubGlobal('OfflineAudioContext', class { async decodeAudioData() { tried++; throw new Error('no sound'); } });
+  const silent = loadSource(new File(['quiet'], 'quiet.mp4', { type: 'video/mp4' }));
+  waiting[0](); await silent;
+  await vi.waitFor(() => expect(tried).toBe(1));
+  await new Promise((r) => setTimeout(r));
+  expect(media.songFile?.name).toBe(DEMO.song);
+  expect(store.get().project.media).toEqual({ source: 'quiet.mp4', song: DEMO.song });
+  decodesSongs();
+  const loud = loadSource(new File(['loud'], 'loud.mp4', { type: 'video/mp4' }));
+  waiting[1](); await loud;
+  await vi.waitFor(() => expect(media.songFile?.name).toBe('loud.mp4'));
+  expect(media.songFrom).toBe('video');
+  expect(store.get().project.media.song).toBe('loud.mp4');
+});
+test('a video with sound dropped while the demo downloads keeps its sound: the beat does not take its place', async () => {
+  const pending: (() => void)[] = [];
+  vi.stubGlobal('fetch', () => new Promise<Response>((r) => pending.push(() => r(new Response(new Blob(['x']))))));
+  decodesSongs();
+  const run = start(null);
+  await vi.waitFor(() => expect(pending).toHaveLength(2));
+  const waiting = playsVideos(7);
+  const mine = loadSource(new File(['mine'], 'mine.mp4', { type: 'video/mp4' }));
+  waiting[0](); await mine;
+  pending.forEach((serve) => serve()); await run;   // the demo arrives while the video's sound is still being analysed
+  await vi.waitFor(() => expect(media.songFile?.name).toBe('mine.mp4'));
+  await new Promise((r) => setTimeout(r));
+  expect(media.songFrom).toBe('video');
+  expect(store.get().project.media).toEqual({ source: 'mine.mp4', song: 'mine.mp4' });
+});
+test('the demo beat used from the library is a song the person chose: a video\'s sound does not replace it', async () => {
+  vi.stubGlobal('fetch', async () => new Response(new Blob(['x'])));
+  decodesSongs();
+  await useFromLibrary('demo:song');
+  expect(media.songFile?.name).toBe(DEMO.song);
+  expect(media.songFrom).toBe('user');
+  expect(replacesSong('video', media.songFrom, DEMO.song, 'v.mp4', null)).toBe(false);
+});
+test('a demo that cannot be fetched leaves the starter project as it is, says so, and loads neither file', async () => {
+  decodesSongs();   // a beat that did arrive would load
+  const offline = async () => { throw new TypeError('offline'); };
+  const noClip = async (url: string) => new Response('x', { status: url.endsWith('.mp4') ? 404 : 200 });
+  for (const fetcher of [offline, noClip]) {
+    store.reset();
+    vi.stubGlobal('fetch', fetcher);
+    await expect(start(null)).resolves.toBeUndefined();
+    expect(store.get().project).toEqual(template('terminal'));
+    expect(store.get().message).toBe("Couldn't load the demo clip");
+    expect([media.sourceFile, media.songFile]).toEqual([null, null]);
+    expect(history.undo).toEqual([]);
+  }
 });
 test('the first visit opens the terminal template, with nothing to undo', () => {
   add('kick', 0, 0);
@@ -755,6 +864,13 @@ test('of several files dropped, the first project, the first video or picture an
 test('a .desin file dropped is a project; paths dropped on the desktop app are sorted by name before any is read', () => {
   const dropped = [{ name: 'beat.wav', type: 'audio/wav', path: '/m/beat.wav' }, { name: 'rose.desin', type: '', path: '/p/rose.desin' }];
   expect(sortDrop(dropped)).toEqual({ project: dropped[1], source: undefined, song: dropped[0] });
+});
+test('files dropped on the desktop app during an export are not read', async () => {
+  const before = store.get().project;
+  store.set({ exporting: { done: 0, total: 1 } });
+  await openDroppedPaths(['/p/a.desin', '/m/clip.mp4']);   // reading either here would fail and say so
+  expect(store.get().message).toBeNull();
+  expect(store.get().project).toBe(before);
 });
 test('a picture that will not open says so', async () => {
   await loadSource(new File(['x'], 'a.png', { type: 'image/png' }));
@@ -823,6 +939,15 @@ test('every node says what it does in one short sentence; every group has a name
   }
   expect(Object.keys(GROUP).sort()).toEqual([...new Set(Object.values(REGISTRY).map((d) => d.group))].sort());
   for (const [group, { icon }] of Object.entries(GROUP)) expect(Object.keys(PATHS), group).toContain(icon);
+});
+test('removing a node clears the sentence its card put in the hint line; a refused remove leaves it', () => {
+  const k = add('kick', 0, 0);
+  hint('pointed at');
+  remove(k);
+  expect(store.get().hint).toBeNull();
+  hint('pointed at');
+  remove('out');
+  expect(store.get().hint).toBe('pointed at');
 });
 test('a hint changes neither the project nor the undo history', () => {
   add('kick', 0, 0);
@@ -1166,6 +1291,32 @@ test('in the app, New leaves the project with no file, so Save asks; undoing New
   await saveProject(true);
   expect(desktop.asked.at(-1)).toBe('/p/A.desin');
   expect(desktop.title).toBe('/p/C.desin');
+});
+test('in the app, Save as moves every step of the project to the file chosen: an undo after it still saves there', async () => {
+  desktop.on = true;
+  await openProject(await onDisk('/p/A.desin', lasting(11)));
+  setDuration(13); add('kick', 0, 0);   // two edits
+  desktop.answer = '/p/C.desin';
+  await saveProject(true);
+  undo();
+  expect(desktop.title).toBe('/p/C.desin');
+  await saveProject();
+  expect(desktop.asked).toEqual(['/p/A.desin']);   // Save as only
+  expect(writes()).toEqual([['/p/C.desin', 13], ['/p/C.desin', 13]]);
+  expect(desktop.written[1][1]).not.toContain('"kick"');   // the undone state, written to C, never to A
+});
+test('in the app, a new project saved once keeps its file through undo to before the save', async () => {
+  desktop.on = true;
+  newProject();
+  setDuration(12); add('kick', 0, 0);
+  desktop.answer = '/p/C.desin';
+  await saveProject();
+  add('time', 0, 0);
+  undo(); undo();
+  expect(desktop.title).toBe('/p/C.desin');
+  await saveProject();
+  expect(desktop.asked).toEqual(['Untitled.desin']);   // the first Save only
+  expect(writes()).toEqual([['/p/C.desin', 12], ['/p/C.desin', 12]]);
 });
 test('in the app, a library item dragged out of the drawer is used once, whether the window or the page hears the drop', async () => {
   decodesSongs();

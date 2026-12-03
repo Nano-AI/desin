@@ -220,3 +220,10 @@ test('a media path longer than 4096 characters, or not text, is dropped and the 
   expect(media(`/${'a'.repeat(4096)}`, ['/b.wav'])).toStrictEqual({ source: 'a.mp4', song: null });
   expect(media(null, { path: '/b.wav' })).toStrictEqual({ source: 'a.mp4', song: null });
 });
+test('a video or song name longer than 255 characters is refused like any other malformed file', () => {
+  const open = (source: string | null, song: string | null) => JSON.stringify({ ...createProject(), media: { source, song } });
+  const most = `${'a'.repeat(251)}.mp4`;
+  expect(parseProject(open(most, most)).media).toEqual({ source: most, song: most });
+  expect(() => parseProject(open(`a${most}`, null))).toThrow("that file isn't a desin project");
+  expect(() => parseProject(open(null, `a${most}`))).toThrow("that file isn't a desin project");
+});

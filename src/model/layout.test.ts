@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
 import { addNode, addVar, connectParam, connectPicture, createProject, disconnect, moveNode, setCode, setPosition } from './graph';
-import { CARD_W, cardHeight, freeSpot, GRID, makeRoom, shownParams, tidy } from './layout';
+import { CARD_W, cardHeight, freeSpot, GRID, makeRoom, tidy } from './layout';
 import { onWire } from './fixtures';
+import { paramDefs } from './registry';
 import { TEMPLATES } from './templates';
 import type { PictureType, Project } from './types';
 
@@ -143,8 +144,8 @@ test('a card is its header, its picture or trace, and a row per param it shows',
   expect(cardHeight(code.project.nodes[code.id])).toBe(28 + 32 + 22 + 6);
   const two = setCode(addVar(addVar(code.project, code.id, 'x'), code.id, 'kick'), code.id, 'kick');
   expect(cardHeight(two.nodes[code.id])).toBe(28 + 32 + 66 + 6);
-  expect(shownParams(two.nodes[code.id]).map((d) => d.name)).toEqual(['x', 'kick']);
-  expect(shownParams(two.nodes[code.id])[0]).toEqual({ name: 'x', min: -1000, max: 1000, step: 0.01, default: 0 });
+  expect(paramDefs(two.nodes[code.id]).map((d) => d.name)).toEqual(['x', 'kick']);
+  expect(paramDefs(two.nodes[code.id])[0]).toEqual({ name: 'x', min: -1000, max: 1000, step: 0.01, default: 0 });
 });
 test('cards no taller than a video keep rows 192 apart', () => {
   const k = addNode(createProject(), 'kick', 0, 0); const r = addNode(k.project, 'keys', 0, 0);

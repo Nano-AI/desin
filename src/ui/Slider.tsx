@@ -1,12 +1,13 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import type { ParamDef } from '../model/registry';
 import type { NodeId, Param } from '../model/types';
-import { setSlider, snap, toggleRamp } from './actions';
+import { hinted, setSlider, snap, toggleRamp } from './actions';
 import { Icon } from './icons';
 import { shouldCommit } from './Timeline';
-import { Tip } from './Tip';
 
 type Range = Pick<ParamDef, 'min' | 'max' | 'step'>;
+// the change-over-time toggle shows its word, so it needs no tooltip; its sentence goes in the hint line
+const RAMP = hinted('Change this from the start of the clip to the end.');
 
 // a slider's value as shown: integers for whole steps, two decimals otherwise
 export const format = (v: number, step: number) => (step >= 1 ? String(Math.round(v)) : v.toFixed(2));
@@ -57,11 +58,9 @@ export function Slider({ node, def, param, marks, ramp, label, children }: {
       <div className="head">
         {label ?? <span>{def.name}</span>}
         {wide && box('start', def.name)}
-        {ramp && <Tip label="over time">
-          <button aria-label="over time" aria-pressed={param.end !== null} onClick={() => toggleRamp(node, def.name)}>
-            <Icon name="ramp" size={16} />
-          </button>
-        </Tip>}
+        {ramp && <button className="ramp" aria-pressed={param.end !== null} onClick={() => toggleRamp(node, def.name)} {...RAMP}>
+          <Icon name="ramp" size={16} /><span>Over time</span>
+        </button>}
         {children}
       </div>
       {wide ? null : marks === null ? row('start', def.name, null) : <>

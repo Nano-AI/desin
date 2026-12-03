@@ -239,6 +239,8 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .knobs .title p { margin: 0; font-size: 13px; color: var(--text-2); }
 .slider { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-2); }
 .slider .head, .slider .row { display: flex; align-items: center; gap: 8px; }
+/* where the name and its controls do not fit on one line (a narrow window), the controls go under it, at the right */
+.slider .head { flex-wrap: wrap; justify-content: flex-end; }
 .slider .head > span { flex: 1; }
 .slider .row > span:first-child { width: 3.5em; }
 /* a wire list's button: the wired node's mark and name, or none */
@@ -251,6 +253,8 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .exact::-webkit-inner-spin-button, .exact::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .slider button { width: 24px; height: 24px; color: var(--text-2); }
 .slider button[aria-pressed=true] { color: var(--text); }
+/* Over time: its icon, then its word */
+.slider .ramp { width: auto; gap: 4px; padding: 0 8px 0 4px; }
 .glyph { display: inline-block; width: 8px; height: 8px; }
 .glyph.picture { background: var(--picture); }
 .glyph.number { background: var(--number); border-radius: 50%; }
@@ -314,9 +318,11 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .start a { font-size: 12px; color: var(--text-2); }
 
 /* Wire lists, right-click menus and tooltips are drawn on the page's body, outside .app: each is styled by its own
-   class. They take the body's font; none of them moves. */
-.list, .menu, .tip { background: var(--bg); color: var(--text); border: 1px solid var(--line); }
-.list, .menu { font-size: 13px; }
+   class. They take the body's font; none of them moves. Raised, rounded and shadowed as the other floating layers are;
+   a list or menu clips its items to its corners. */
+.list, .menu, .tip { background: var(--raised); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-control);
+  box-shadow: 0 8px 24px rgb(0 0 0 / .5); }
+.list, .menu { font-size: 13px; overflow: hidden; }
 .list { min-width: var(--radix-select-trigger-width); max-height: var(--radix-select-content-available-height); }
 .item { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; cursor: pointer; }
 /* pointed at as a button is; reached by keyboard, the focus ring, inside the item */

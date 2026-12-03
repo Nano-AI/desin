@@ -26,6 +26,16 @@ export const idOf = (name: string, size: number): string => `${size}:${name}`;
 // the demo items first, then the newest first
 export const order = (items: Item[]): Item[] => [...items].sort((a, b) => Number(!!b.demo) - Number(!!a.demo) || b.added - a.added);
 
+// A row read back from storage, checked field by field before it is used: a stored item is never a demo one, and its
+// thumbnail is a picture made here. A row that is not one is skipped.
+const KINDS = new Set<unknown>(['video', 'picture', 'song']);
+export function isItem(v: unknown): v is Item {
+  const i = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
+  return typeof i.id === 'string' && typeof i.name === 'string' && KINDS.has(i.kind)
+    && [i.size, i.added, i.seconds].every((n) => typeof n === 'number' && Number.isFinite(n))
+    && (i.thumb === null || (typeof i.thumb === 'string' && i.thumb.startsWith('data:image/'))) && i.demo === undefined;
+}
+
 // the type a drag out of the drawer carries an item's id under
 export const MEDIA = 'application/x-desin-media';
 
@@ -47,16 +57,20 @@ async function run<T>(mode: IDBTransactionMode, ask: (s: IDBObjectStore) => IDBR
     t.onerror = t.onabort = () => reject(t.error ?? r.error);
   });
 }
-type Kept = { item: Item; file: File };
+// a record as read back, checked before use (see isItem)
+type Kept = { item?: unknown; file?: unknown } | null | undefined;
 let asked = false;
 export const browserBackend: Backend = {
-  list: async () => (await run<Kept[]>('readonly', (s) => s.getAll())).map((r) => r.item),
+  list: async () => (await run<Kept[]>('readonly', (s) => s.getAll())).flatMap((r) => (isItem(r?.item) ? [r.item] : [])),
   async put(item, file) {
     await run('readwrite', (s) => s.put({ item, file }, item.id));
     // the first time something is stored, the browser is asked to keep it when space runs low; a refusal changes nothing
     if (!asked) { asked = true; navigator.storage?.persist?.().catch(() => {}); }
   },
-  file: async (id) => (await run<Kept | undefined>('readonly', (s) => s.get(id)))?.file ?? null,
+  async file(id) {
+    const r = await run<Kept>('readonly', (s) => s.get(id));
+    return isItem(r?.item) && r.file instanceof File ? r.file : null;
+  },
   async remove(id) { await run('readwrite', (s) => s.delete(id)); },
 };
 

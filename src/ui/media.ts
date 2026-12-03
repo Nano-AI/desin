@@ -1,8 +1,8 @@
 import type { Hits, Timing } from '../model/types';
 import { store } from './store';
 
-// a song is a video's own sound, or one the user chose
-export type SongFrom = 'video' | 'user';
+// a song is a video's own sound, one the user chose, or the demo beat standing in where the user has none
+export type SongFrom = 'video' | 'user' | 'demo';
 
 export interface Media {
   sourceFile: File | null; video: HTMLVideoElement | null;
