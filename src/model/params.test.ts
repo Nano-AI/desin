@@ -298,6 +298,43 @@ test('normalize rescales its number to 0..1 by its lowest and highest over the w
     expect(x >= 0 && x <= 1, `${t} s`).toBe(true);
   }
 });
+test('a second read of a count at another time, with the timing made again, works nothing out again', () => {
+  const k = fed('count', 'a', 'code');   // sin(t)
+  vi.mocked(compile).mockClear();
+  numberValue(k.project, k.id, 5, H);
+  expect(vi.mocked(compile)).toHaveBeenCalledTimes(301);   // the code node once a sample
+  vi.mocked(compile).mockClear();
+  numberValue(k.project, k.id, 1, { ...H });
+  expect(vi.mocked(compile)).not.toHaveBeenCalled();
+});
+test('count, total, normalize and value take numbers up to a million; other nodes still stop at 1000', () => {
+  const nz = addNode({ ...createProject(), duration: 600 }, 'normalize', 0, 0);
+  const tot = wire(nz.project, 'total', nz.id, 'a');
+  const v = wire(tot.project, 'value', tot.id, 'a');
+  const p = setParam(v.project, v.id, 'value', { start: 2 });
+  expect(numberValue(p, tot.id, 550, T)).toBeCloseTo(1100, 6);
+  expect(numberValue(p, nz.id, 500, T)).toBeCloseTo(0.83, 2);
+  expect(numberValue(p, nz.id, 550, T)).toBeCloseTo(0.92, 2);
+  const add = addNode(p, 'add', 0, 0);
+  expect(numberValue(connectParam(add.project, tot.id, { node: add.id, param: 'a' }), add.id, 550, T)).toBe(1000);
+  expect(setParam(p, v.id, 'value', { start: 5e6 }).nodes[v.id].params.value.start).toBe(1e6);
+});
+test('a count steps on the very time its number rises, however that time divides into samples', () => {
+  const k = fed('count', 'a', 'kick');
+  expect(numberValue(k.project, k.id, 4.1, { ...T, hits: { kick: [4.1], snare: [], hat: [] } })).toBe(1);
+  const tm = fed('total', 'a', 'time');
+  expect(numberValue(tm.project, tm.id, 4.1, T)).toBeCloseTo((4.1 * 4.1) / 2, 3);
+});
+test('a clip whose length is no whole number of samples ends on its last moment', () => {
+  const p = { ...createProject(), duration: 12.345 };
+  const nz = addNode(p, 'normalize', 0, 0);
+  const tm = wire(nz.project, 'time', nz.id, 'a');
+  expect(numberValue(tm.project, nz.id, 12.345, T)).toBe(1);
+  const tot = addNode(p, 'total', 0, 0);
+  const one = setParam(tot.project, tot.id, 'a', { start: 1 });
+  expect(numberValue(one, tot.id, 12.345, T)).toBeCloseTo(12.345, 9);
+  expect(numberValue(one, tot.id, 20, T)).toBeCloseTo(12.345, 9);
+});
 test('a count plugged into a code node is read by its name', () => {
   const k = fed('count', 'a', 'kick');
   const c = addNode(k.project, 'code', 0, 0);

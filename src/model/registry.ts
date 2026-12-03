@@ -11,7 +11,8 @@ const pic = (group: EffectGroup, label: string, inputs: 0 | 1 | 2, params: Param
 const make = (label: string, params: ParamDef[]): NodeDef => ({ family: 'picture', group: 'make', label, inputs: 0, params });
 const num = (group: 'music' | 'time' | 'logic', label: string, params: ParamDef[] = []): NodeDef => ({ family: 'number', group, label, inputs: 0, params });
 const decay = [p('decay', 0.05, 2, 0.01, 0.25)];
-const wide = (name: string, def: number) => p(name, -1000, 1000, 0.01, def);
+const wide = (name: string, def: number, limit = 1000) => p(name, -limit, limit, 0.01, def);
+const MILLION = 1e6;   // what value, count, total and normalize take: counts and sums outgrow 1000
 
 export const REGISTRY: Record<NodeType, NodeDef> = {
   // never offered: any group will do
@@ -54,9 +55,9 @@ export const REGISTRY: Record<NodeType, NodeDef> = {
   beatcount: num('time', 'beat no'),
   random: num('time', 'random', [p('every', 0.25, 16, 0.25, 1), p('seed', 0, 99, 1, 0)]),
   keys: num('time', 'keys'),
-  count: num('time', 'count', [wide('a', 0)]),
-  total: num('time', 'total', [wide('a', 0), p('rate', -100, 100, 0.01, 1)]),
-  value: num('logic', 'value', [wide('value', 0)]),
+  count: num('time', 'count', [wide('a', 0, MILLION)]),
+  total: num('time', 'total', [wide('a', 0, MILLION), p('rate', -100, 100, 0.01, 1)]),
+  value: num('logic', 'value', [wide('value', 0, MILLION)]),
   add: num('logic', 'add', [wide('a', 0), wide('b', 0)]),
   multiply: num('logic', 'multiply', [wide('a', 1), wide('b', 1)]),
   invert: num('logic', 'invert', [wide('a', 0)]),
@@ -64,7 +65,7 @@ export const REGISTRY: Record<NodeType, NodeDef> = {
   pick: num('logic', 'pick', [p('when', 0, 1, 0.01, 0), wide('a', 1), wide('b', 0)]),
   every: num('logic', 'every', [p('n', 1, 32, 1, 2)]),
   between: num('logic', 'between', [p('from', 0, 600, 0.1, 0), p('to', 0, 600, 0.1, 4)]),
-  normalize: num('logic', 'normalize', [wide('a', 0)]),
+  normalize: num('logic', 'normalize', [wide('a', 0, MILLION)]),
   code: num('logic', 'code'),   // its params are its variables: see paramDefs
 };
 

@@ -1,5 +1,5 @@
 import { compile, MAX_STEPS, randomAt } from './expr';
-import { running, STEP } from './history';
+import { readAt, running, spend } from './history';
 import { paramDefs, REGISTRY } from './registry';
 import type { GraphNode, Key, NodeId, Project, Timing } from './types';
 
@@ -74,6 +74,7 @@ function value(p: Project, id: NodeId, t: number, timing: Timing, seen: Seen): n
   const n = p.nodes[id];
   if (!n || REGISTRY[n.type].family !== 'number') return 0;
   seen.set(id, 0);
+  spend(32 + (n.code?.length ?? 0));   // whole-clip sampling's measure of work (see running): a code node by its length too
   const v = finite(compute(p, n, t, timing, seen));
   seen.set(id, v);
   return v;
@@ -104,11 +105,9 @@ function compute(p: Project, n: GraphNode, t: number, timing: Timing, seen: Seen
     case 'count': case 'total': case 'normalize': {
       // the input at each sample time, each with a fresh memo, as numberValue
       const r = running(p, n.id, timing, (u) => param(p, n, 'a', u, timing, new Map()));
-      const last = r.count.length - 1;
-      const x = clamp(t / STEP, 0, last), i = Math.floor(x);   // before 0: sample 0; past the end: the last
-      if (n.type === 'count') return r.count[i];
-      if (n.type === 'total') return arg('rate') * (r.total[i] + (r.total[Math.min(i + 1, last)] - r.total[i]) * (x - i));
-      return r.hi > r.lo ? clamp((arg('a') - r.lo) / (r.hi - r.lo), 0, 1) : 0;
+      if (n.type === 'normalize') return r.hi > r.lo ? clamp((arg('a') - r.lo) / (r.hi - r.lo), 0, 1) : 0;
+      const at = readAt(p, r, t);
+      return n.type === 'count' ? at.count : arg('rate') * at.total;
     }
     case 'code': {
       const vars = n.vars ?? [];
@@ -120,7 +119,11 @@ function compute(p: Project, n: GraphNode, t: number, timing: Timing, seen: Seen
         kick: envelope(timing.hits.kick, s, 0.25), snare: envelope(timing.hits.snare, s, 0.25), hat: envelope(timing.hits.hat, s, 0.25),
       });
       for (const name of vars) v[name] = arg(name);
-      return c.loops ? c.run(v, { left: loopShare(p) }) : c.run(v);
+      if (!c.loops) return c.run(v);
+      const share = loopShare(p), budget = { left: share };
+      const out = c.run(v, budget);
+      spend(64 * (share - budget.left));   // the loop steps this run used
+      return out;
     }
     default: return 0;
   }

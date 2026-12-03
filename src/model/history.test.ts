@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
 import { addNode, addVar, connectParam, createProject, setCode } from './graph';
-import { running, STEP } from './history';
+import { running, spend, STEP, WORK } from './history';
 import { numberValue } from './params';
-import type { NodeId, Project, Timing } from './types';
+import type { NodeId, NumberType, Project, Timing } from './types';
 
 const T: Timing = { bpm: 120, firstBeat: 0, songOffset: 0, hits: { kick: [1], snare: [], hat: [] } };
 const second = { ...createProject(), duration: 1 };   // samples 0 to 30
@@ -28,27 +28,85 @@ test('running is worked out once per project, node and timing', () => {
   expect(calls).toBe(31);
   expect(running(second, 'c', { ...T }, input)).toBe(first);   // a new timing object with the same fields
   expect(calls).toBe(31);
-  running(second, 'c', { ...T, hits: { ...T.hits } }, input);   // new hits
+  const hits = { ...T, hits: { ...T.hits } };
+  running(second, 'c', hits, input);   // new hits
   expect(calls).toBe(62);
-  running({ ...second }, 'c', { ...T, hits: { ...T.hits } }, input);   // an edited project
+  running({ ...second }, 'c', hits, input);   // an edited project, the same hits
   expect(calls).toBe(93);
   running(second, 'd', T, input);   // another node
   expect(calls).toBe(124);
 });
 
-test('a 600 s clip with a ten-node chain upstream is worked out in under 500 ms', () => {
-  // ten code nodes, each `a + 1` with its a wired from the one before, into a total
-  let p: Project = { ...createProject(), duration: 600 };
+test('whole-clip results are kept for the 8 most recently read projects', () => {
+  let calls = 0;
+  const input = () => { calls++; return 0; };
+  // whether reading p sampled it
+  const sampled = (p: Project) => { const before = calls; running(p, 'e', T, input); return calls > before; };
+  const nine = Array.from({ length: 9 }, () => ({ ...second }));
+  nine.forEach(sampled);
+  expect(sampled(nine[0])).toBe(true);   // the ninth dropped the first
+  const ps = Array.from({ length: 10 }, () => ({ ...second }));
+  ps.slice(0, 8).forEach(sampled);
+  expect(sampled(ps[0])).toBe(false);   // read between the others: kept, now the newest
+  expect(sampled(ps[8])).toBe(true);    // a ninth drops the oldest, ps[1]
+  expect(sampled(ps[0])).toBe(false);
+  expect(sampled(ps[1])).toBe(true);
+});
+
+// n code nodes running `code`, each with a variable a wired from the one before, then a node of `type` reading the
+// last; on a clip of `duration` seconds
+function chain(n: number, code: string, duration: number, type: NumberType): { project: Project; id: NodeId } {
+  let p: Project = { ...createProject(), duration };
   let last: NodeId | null = null;
-  for (let i = 0; i < 10; i++) {
+  for (let i = 0; i < n; i++) {
     const c = addNode(p, 'code', 0, 0);
-    p = setCode(addVar(c.project, c.id, 'a'), c.id, 'a + 1');
+    p = setCode(addVar(c.project, c.id, 'a'), c.id, code);
     if (last) p = connectParam(p, last, { node: c.id, param: 'a' });
     last = c.id;
   }
-  const tot = addNode(p, 'total', 0, 0);
-  const q = connectParam(tot.project, last!, { node: tot.id, param: 'a' });
+  const r = addNode(p, type, 0, 0);
+  return { project: connectParam(r.project, last!, { node: r.id, param: 'a' }), id: r.id };
+}
+// the worst loop body from expr.test.ts, ending on fract(t), which rises past 0.5 once a second
+const HEAVY = `m = 100000\nfor i in 1..m { x = 1${' + sin(x)'.repeat(200)} }\nfract(t)`;
+
+test('a 600 s clip with ten honest code nodes upstream is worked out to the end in under 500 ms', () => {
+  const { project, id } = chain(10, 'a + 1', 600, 'total');
   const start = performance.now();
-  expect(numberValue(q, tot.id, 300, T)).toBeCloseTo(3000, 6);
+  expect(numberValue(project, id, 300, T)).toBeCloseTo(3000, 6);
   expect(performance.now() - start).toBeLessThan(500);
+  expect(numberValue(project, id, 600, T)).toBeCloseTo(6000, 6);
+});
+
+test('twenty worst-case code nodes upstream of a count on a 600 s clip use up the allowance: it holds, in under 3 s', () => {
+  const { project, id } = chain(20, HEAVY, 600, 'count');
+  const start = performance.now();
+  const mid = numberValue(project, id, 300, T);
+  expect(performance.now() - start).toBeLessThan(3000);
+  expect(mid).toBeGreaterThan(0);
+  expect(numberValue(project, id, 600, T)).toBe(mid);
+});
+
+test('a total of a heavy total gives the same values whichever is read first', () => {
+  const { project, id: inner } = chain(20, HEAVY, 10, 'total');
+  const o = addNode(project, 'total', 0, 0);
+  const p = connectParam(o.project, inner, { node: o.id, param: 'a' });
+  expect(numberValue(p, inner, 8, T)).toBe(numberValue(p, inner, 10, T));   // the inner one was cut off
+  const times = [2, 5, 9.5];
+  const outerAfter = times.map((t) => numberValue(p, o.id, t, T));
+  const fresh = structuredClone(p);
+  expect(times.map((t) => numberValue(fresh, o.id, t, T))).toEqual(outerAfter);
+  expect(outerAfter[2]).toBeGreaterThan(outerAfter[1]);   // the outer one ran on
+});
+
+test('each count, total or normalize in a project gets an even share of the work allowance', () => {
+  const p = { ...createProject(), duration: 10 };   // 301 samples
+  const one = addNode(p, 'count', 0, 0), two = addNode(one.project, 'normalize', 0, 0);
+  for (const [project, calls] of [[one.project, 101], [two.project, 51]] as const) {
+    let n = 0;
+    // each sample spends a hundredth of the whole allowance
+    const r = running(project, 'x', T, () => { n++; spend(WORK / 100); return n; });
+    expect(n).toBe(calls);   // stops once past its share
+    expect([r.count[300], r.total[300], r.hi]).toEqual([r.count[n - 1], r.total[n - 1], n]);   // the rest hold
+  }
 });
