@@ -327,8 +327,9 @@ export function lengthOnLoad(p: Project, clip: number | null, fit: boolean): num
   return bare || fit ? clamp(clip ?? 10, 0.1, 600) : p.duration;
 }
 
-// fit: the project takes the clip's length whatever its graph (see lengthOnLoad)
-export async function loadSource(file: File, fit = false): Promise<void> {
+// fit: the project takes the clip's length whatever its graph (see lengthOnLoad). still: asked once the file has loaded,
+// just before it is used; false drops it quietly (relink uses it to give way to a file dropped meanwhile).
+export async function loadSource(file: File, fit = false, still = () => true): Promise<void> {
   const kind = kindOf(file), isVideo = kind === 'video';
   if (!isVideo && kind !== 'picture') return say("that's not a video or picture");
   const url = URL.createObjectURL(file);
@@ -348,6 +349,7 @@ export async function loadSource(file: File, fit = false): Promise<void> {
       image.getContext('2d')!.drawImage(img, 0, 0, image.width, image.height);
       URL.revokeObjectURL(url);
     }
+    if (!still()) { URL.revokeObjectURL(url); video?.removeAttribute('src'); video?.load(); return; }
     const old = media.video?.src;
     if (old) URL.revokeObjectURL(old);
     const o = media.video;
@@ -389,12 +391,12 @@ async function decode(file: File): Promise<AudioBuffer | null> {
 export const replacesSong = (next: SongFrom, current: SongFrom | null, named: string | null, name: string, was: string | null): boolean =>
   next === 'user' || current === 'video' || (current === null && (named === null || named === name || named === was));
 
-// was: for a video's sound, the video the project named before this one
-async function takeSong(file: File, buffer: AudioBuffer, from: SongFrom, was: string | null): Promise<void> {
+// was: for a video's sound, the video the project named before this one; still: as loadSource's
+async function takeSong(file: File, buffer: AudioBuffer, from: SongFrom, was: string | null, still = () => true): Promise<void> {
   say('listening');
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));   // let it show before analyse holds the page
   // meanwhile the user may have chosen a song, or another video replaced this one
-  if (!replacesSong(from, media.songFrom, now().media.song, file.name, was) || (from === 'video' && media.sourceFile !== file)) return say(null);
+  if (!still() || !replacesSong(from, media.songFrom, now().media.song, file.name, was) || (from === 'video' && media.sourceFile !== file)) return say(null);
   const mono = new Float32Array(buffer.length), n = buffer.numberOfChannels;
   for (let c = 0; c < n; c++) {
     const d = buffer.getChannelData(c);
@@ -454,9 +456,10 @@ export function savePng(): void {
   resultPng().then((blob) => { if (blob) download(blob, 'desin.png'); });
 }
 
-export async function loadSong(file: File): Promise<void> {
+// still: as loadSource's
+export async function loadSong(file: File, still = () => true): Promise<void> {
   const buffer = await decode(file);
-  if (buffer) await takeSong(file, buffer, 'user', null);
+  if (buffer) await takeSong(file, buffer, 'user', null, still);
   else say("this browser can't play that song");
 }
 
@@ -601,17 +604,17 @@ export function showLibrary(open: boolean): void {
   if (open) void refreshLibrary();
 }
 // Each video, picture and song among the files, measured and stored; anything else is passed over. A file that cannot
-// be stored (no space left, or storage blocked) stays in use for this session.
+// be stored (no space left, or storage blocked) stays in use for this session, if it is in use.
 export async function addToLibrary(files: File[], measured = measure): Promise<void> {
-  let lost = false;
+  let lost: File | null = null;
   for (const file of files) {
     const kind = kindOf(file);
     if (!kind) continue;
     try {
       await backend.put({ id: idOf(file.name, file.size), name: file.name, kind, size: file.size, added: Date.now(), ...(await measured(file, kind)) }, file);
-    } catch { lost = true; }
+    } catch { lost = file; }
   }
-  if (lost) say("That file is in use but couldn't be kept in the library");
+  if (lost) say(media.sourceFile === lost || media.songFile === lost ? "That file is in use but couldn't be kept in the library" : "That file couldn't be kept in the library");
   await refreshLibrary();
 }
 // Only the library's copy goes: a project using it keeps it until it is reloaded, when the usual prompt returns.
@@ -621,22 +624,25 @@ export async function removeFromLibrary(id: string): Promise<void> {
   await refreshLibrary();
 }
 // As if the file had been dropped: a video or picture becomes the project's video, a song its song. A demo item comes
-// from the demo; an item removed meanwhile does nothing.
+// from the demo. An item removed meanwhile (in another tab) says so, and the list is read again.
 export async function useFromLibrary(id: string): Promise<void> {
   if (store.get().exporting) return;
   if (id.startsWith('demo:')) return loadDemo({ source: id === 'demo:video', song: id === 'demo:song' });
   const file = await backend.file(id).catch(() => null);
-  if (file) await (kindOf(file) === 'song' ? loadSong(file) : loadSource(file));
+  if (!file) { say('That item is no longer in the library'); return refreshLibrary(); }
+  await (kindOf(file) === 'song' ? loadSong(file) : loadSource(file));
 }
 // The video or picture, and the song, a project names but has not loaded, from the library where it holds a file of that
-// name (the newest), loaded as if dropped. A song that is the video's own sound comes back with the video. Nothing is
-// stored again, and the undo steps are kept: nothing the user did is undone by it. A library that cannot be read leaves
-// the prompts.
-// ponytail: undo steps taken while the files load are replaced by those kept (the edits themselves stay), as in loadDemo
+// name (the newest). A song that is the video's own sound comes back with the video; the demo is never in the library
+// (start loads it). Nothing is stored again. The media is loaded and the project stays as it was: the undo steps, the
+// length (a load fits a bare graph to its clip) and the timing are put back. A library that cannot be read leaves the
+// prompts.
+// ponytail: undo steps and length or timing changes made while the files load are replaced by those kept (graph edits
+// stay); a video's own sound, analysed after relink is done, clears the undo steps as it does for a dropped video
 export async function relink(): Promise<void> {
   const { source, song } = now().media;
-  const wantSource = source !== null && source !== media.sourceFile?.name;
-  const wantSong = song !== null && song !== source && song !== media.songFile?.name;
+  const wantSource = source !== null && source !== DEMO.source && source !== media.sourceFile?.name;
+  const wantSong = song !== null && song !== DEMO.song && song !== source && song !== media.songFile?.name;
   if (!wantSource && !wantSong) return;
   const had = { source: media.sourceFile, song: media.songFile };
   try {
@@ -644,10 +650,17 @@ export async function relink(): Promise<void> {
     // the newest item of that name: for the video, a video or picture; a song may be any file with sound
     const newest = (name: string | null, asSong: boolean) => items.find((i) => i.name === name && (asSong || i.kind !== 'song'));
     const [s, g] = await Promise.all([wantSource && newest(source, false), wantSong && newest(song, true)].map((i) => (i ? backend.file(i.id) : null)));
-    const steps = { undo: history.undo, redo: history.redo };
-    // a file the user dropped meanwhile is kept
-    if (s && media.sourceFile === had.source) await loadSource(s);
-    if (g && media.songFile === had.song) await loadSong(g);
-    if (s || g) { Object.assign(history, { ...steps, key: '' }); store.set({}); }   // set: the undo button looks again
+    const steps = { undo: history.undo, redo: history.redo }, before = now();
+    // A file the user dropped meanwhile wins: each load gives way, just before it would be used, to one that came in
+    // since relink began (for the song, one the user chose; the video's own sound does not count).
+    if (s) await loadSource(s, false, () => media.sourceFile === had.source);
+    if (g) await loadSong(g, () => media.songFile === had.song || media.songFrom !== 'user');
+    // put back only when relink loaded something and nothing else was loaded since it began
+    const took = (s !== null && media.sourceFile === s) || (g !== null && media.songFile === g);
+    if (took && [had.source, s].includes(media.sourceFile) && [had.song, g, s].includes(media.songFile)) {
+      const { duration, bpm, firstBeat, songOffset } = before;
+      Object.assign(history, { ...steps, key: '' });
+      store.set({ project: { ...now(), duration, bpm, firstBeat, songOffset } });
+    }
   } catch { /* the prompts stay */ }
 }

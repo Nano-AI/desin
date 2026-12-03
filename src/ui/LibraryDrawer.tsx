@@ -27,7 +27,12 @@ export function LibraryDrawer({ onClose }: { onClose(): void }) {
       </span>
       <button onClick={() => useFromLibrary(item.id)}>Use</button>
       {!item.demo && <Tip label="remove">
-        <button className="remove" aria-label={`remove ${item.name}`} onClick={() => removeFromLibrary(item.id)}><Icon name="close" size={14} /></button>
+        <button className="remove" aria-label={`remove ${item.name}`} onClick={(e) => {
+          // focus stays in the drawer, on the next row's Use (Add files after the last row), not on the page as this row goes
+          const rows = [...e.currentTarget.closest('section')!.querySelectorAll('li')];
+          (rows[rows.indexOf(e.currentTarget.closest('li')!) + 1]?.querySelector('button') ?? first.current)?.focus();
+          removeFromLibrary(item.id);
+        }}><Icon name="close" size={14} /></button>
       </Tip>}
     </li>
   );

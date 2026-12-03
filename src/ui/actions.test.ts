@@ -39,7 +39,7 @@ function memory(full = false): Backend {
 // project with no video asks for it, and this fetch never answers, so nothing changes after a test. The library starts
 // empty.
 beforeEach(() => {
-  store.reset(); media.sourceFile = null;
+  store.reset(); Object.assign(media, { sourceFile: null, video: null });
   vi.unstubAllGlobals(); vi.stubGlobal('fetch', () => new Promise(() => {}));
   setBackend(memory());
 });
@@ -974,6 +974,10 @@ test('a file the library cannot keep is still in use, and says so', async () => 
   await vi.waitFor(() => expect(store.get().message).toBe(MESSAGE));
   expect(media.songFile).toBe(beat);
   expect(store.get().project.media.song).toBe('b.wav');
+  // one added in the drawer is not in use
+  say(null);
+  await addToLibrary([new File(['x'], 'c.wav', { type: 'audio/wav' })], measured);
+  expect(store.get().message).toBe("That file couldn't be kept in the library");
 });
 test('a project naming a song in the library opens with it, its undo steps kept; a name not there is left to its prompt', async () => {
   decodesSongs();
@@ -987,12 +991,19 @@ test('a project naming a song in the library opens with it, its undo steps kept;
   await new Promise((r) => setTimeout(r));
   expect(seen.puts).toBe(1);              // not stored again
   store.reset();
+  let reads = 0;
+  setBackend({ ...memory(), list: async () => { reads++; return []; } });
   restore(serialise({ ...createProject(), media: { source: null, song: 'other.wav' } }));
   const before = store.get().project;
   await relink();
   expect(store.get().project).toBe(before);
   expect(media.songFile).toBeNull();
   expect(missingSong()).toBe('other.wav');
+  expect(reads).toBe(1);
+  // the demo's names are never looked for: start loads the demo
+  restore(serialise({ ...createProject(), media: { source: DEMO.source, song: DEMO.song } }));
+  await relink();
+  expect(reads).toBe(1);
 });
 // a library that counts what is stored in it
 function counting(): { puts: number } {
@@ -1010,6 +1021,90 @@ test('a song used from the library becomes the song, and is not stored again', a
   expect(store.get().project.media.song).toBe('beat.wav');
   await new Promise((r) => setTimeout(r));
   expect(seen.puts).toBe(1);
+  // removed meanwhile, in another tab: said, and the list read again
+  setBackend(memory());
+  await useFromLibrary(item.id);
+  expect(store.get().message).toBe('That item is no longer in the library');
+  expect(store.get().library.map((i) => i.name)).toEqual([DEMO.source, DEMO.song]);
+});
+// A browser's video element, enough for loadSource: 640 x 360, `seconds` long, loaded only when the test says so. The
+// loads waiting, in the order they were asked for.
+function playsVideos(seconds: number): (() => void)[] {
+  const waiting: (() => void)[] = [];
+  vi.stubGlobal('document', {
+    createElement: () => {
+      let loaded = () => {};
+      return {
+        videoWidth: 640, videoHeight: 360, duration: seconds, pause() {}, removeAttribute() {}, load() {},
+        addEventListener(event: string, f: () => void) { if (event === 'loadeddata') loaded = f; },
+        set src(_: string) { waiting.push(() => loaded()); },
+      };
+    },
+  });
+  return waiting;
+}
+test('relink loads the media and leaves the project as it was: a bare graph keeps the length set, and the undo steps', async () => {
+  const waiting = playsVideos(12);
+  await addToLibrary([new File(['clip'], 'clip.mp4', { type: 'video/mp4' })], measured);
+  restore(serialise({ ...createProject(), media: { source: 'clip.mp4', song: null } }));   // video into out, nothing else
+  setDuration(30);
+  const project = store.get().project, steps = history.undo;
+  const run = relink();
+  await vi.waitFor(() => expect(waiting).toHaveLength(1));
+  waiting[0](); await run;
+  expect(media.sourceFile?.name).toBe('clip.mp4');
+  expect(store.get().project).toEqual(project);   // a dropped clip would set its own 12 s
+  expect(history.undo).toBe(steps);
+});
+test('a video dropped while relink loads the library\'s copy wins, whichever loads first, and clears the undo steps', async () => {
+  const waiting = playsVideos(12);
+  await addToLibrary([new File(['clip'], 'clip.mp4', { type: 'video/mp4' })], measured);
+  const mine = new File(['mine'], 'mine.mp4', { type: 'video/mp4' });
+  for (const first of [0, 1]) {   // 0: relink's copy loads first; 1: the dropped one does
+    store.reset(); Object.assign(media, { sourceFile: null, video: null }); waiting.length = 0;
+    restore(serialise({ ...createProject(), media: { source: 'clip.mp4', song: null } }));
+    add('kick', 0, 0);
+    const run = relink();
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    const drop = loadSource(mine);
+    const loads = [run, drop];
+    waiting[first](); await loads[first];
+    waiting[1 - first](); await loads[1 - first];
+    expect(media.sourceFile, `first ${first}`).toBe(mine);
+    expect(store.get().project.media.source).toBe('mine.mp4');
+    expect(history.undo, `first ${first}`).toEqual([]);   // a dropped file clears them; relink does not put them back
+  }
+});
+test('relink takes the newest of the items with the name the project gives', async () => {
+  decodesSongs();
+  const lib = memory(); setBackend(lib);
+  const older = new File(['older'], 'beat.wav', { type: 'audio/wav' }), newer = new File(['new'], 'beat.wav', { type: 'audio/wav' });
+  const item = (f: File, added: number): Item => ({ id: idOf(f.name, f.size), name: f.name, kind: 'song', size: f.size, added, seconds: 0, thumb: null });
+  await lib.put(item(older, 1000), older); await lib.put(item(newer, 2000), newer);   // listed oldest first
+  restore(serialise({ ...createProject(), media: { source: null, song: 'beat.wav' } }));
+  await relink();
+  expect(media.songFile).toBe(newer);
+});
+test('undo and redo find a project\'s media in the library, keeping the undo steps', async () => {
+  decodesSongs();
+  const beat = new File(['beat'], 'beat.wav', { type: 'audio/wav' });
+  await addToLibrary([beat], measured);
+  // undo: a New taken back brings back a project naming a song not loaded
+  restore(serialise({ ...createProject(), media: { source: null, song: 'beat.wav' } }));
+  newProject();
+  undo();
+  await vi.waitFor(() => expect(media.songFile?.name).toBe('beat.wav'));
+  await new Promise((r) => setTimeout(r));
+  expect(history.redo).toHaveLength(1);
+  // redo: an open taken back and done again, its song put in the library in between
+  store.reset(); setBackend(memory());
+  await openProject(new File([serialise({ ...createProject(), media: { source: null, song: 'beat.wav' } })], 'p.json'));
+  expect(missingSong()).toBe('beat.wav');
+  await addToLibrary([beat], measured);
+  undo(); redo();
+  await vi.waitFor(() => expect(media.songFile?.name).toBe('beat.wav'));
+  await new Promise((r) => setTimeout(r));
+  expect(history.undo).toHaveLength(1);
 });
 test('a file with no type is sorted by its name, as the library sorts it', async () => {
   const webm = new File(['x'], 'a.webm', { type: '' }), mp3 = new File(['x'], 'b.mp3', { type: '' });
