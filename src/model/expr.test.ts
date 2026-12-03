@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { compile, MAX_VARS, NAMES, validVar, WORDS, wordsFor } from './expr';
+import { compile, MAX_STEPS, MAX_VARS, NAMES, tokens, validVar, WORDS, wordsFor } from './expr';
 
 // a node holding the variables a to d
 const ABCD = ['a', 'b', 'c', 'd'];
@@ -28,7 +28,8 @@ test('the rest of the language', () => {
   expect(r).toBeGreaterThanOrEqual(0); expect(r).toBeLessThan(1); expect(run('random(2.9)')).toBe(r); expect(run('random(3)')).not.toBe(r);
 });
 test('everything else is refused, with a message', () => {
-  for (const bad of ['', '1 +', '(1', 'window', 'constructor', 'a.b', 'alert(1)', 'sin(', 'x', '1 2', 'a = 1', '`x`', 'a'.repeat(2001)])
+  // '1 = 1' stands where 'a = 1' stood: a script may set a (Task 6), a number may not be set
+  for (const bad of ['', '1 +', '(1', 'window', 'constructor', 'a.b', 'alert(1)', 'sin(', 'x', '1 2', '1 = 1', '`x`', 'a'.repeat(2001)])
     expect(compile(bad), bad).toMatchObject({ ok: false, error: expect.any(String) });
   expect(compile('a + 1', ABCD)).toBe(compile('a + 1', ABCD));   // cached
 });
@@ -179,4 +180,107 @@ test('the word list lists a node\'s variables first among the inputs, and drops 
   expect(at(['kick'], 'music')).toEqual(['beat', 'bar', 'bpm', 'snare', 'hat']);
   expect(wordsFor(['speed']).find((w) => w.word === 'speed')).toEqual({ group: 'inputs', word: 'speed', insert: 'speed' });
   expect(wordsFor([]).map((w) => w.word)).toEqual(WORDS.map((w) => w.word));
+});
+
+test('a script: lines, names it sets, sums and loops; the last value is the result', () => {
+  expect(run('x = 2\nx * 3')).toBe(6);
+  expect(run('x = 1; x += 2; x')).toBe(3);
+  expect(run('x = 8; x -= 2; x *= 3; x /= 4')).toBe(4.5);   // the value just set
+  expect(run('n += 1\nn')).toBe(1);                         // a name starts at 0
+  expect(run('total = 0\nfor i in 1..4 { total += i }\ntotal')).toBe(10);
+  expect(run('for i in 1..3 { for j in 1..3 { n += 1 } }\nn')).toBe(9);
+  expect(run('for i in 3..1 { n += 1 }\nn')).toBe(0);      // never backwards
+  expect(run('for i in 1..4 { x = i * 2 }')).toBe(8);      // a loop last: its body's last value
+  expect(run('for i in 3..1 { x = 5 }')).toBe(0);           // or 0 if it never ran
+  expect(run('for i in 0.6..2.4 { n += i }\nn')).toBe(3);   // the bounds rounded
+  expect(run('for i in 1..3 { }\ni')).toBe(3);              // the loop's name keeps its last value
+  expect(run('for i in 1..4 {\n  n += i\n}\nn')).toBe(10);
+  expect(run('for i in 1..2 { a += 1; b += 2 }\na + b')).toBe(6);
+  expect(run('// start\n\nx = 2 // two\n\n// end\nx + 1\n')).toBe(3);
+  expect(run('x = 4\n')).toBe(4);
+  // a bracket may wrap over lines; the ternary and if work inside statements; == compares
+  expect(run('x = (1 +\n  2)\nx * 2')).toBe(6);
+  expect(run('x = kick > 0.5 ? 1 : 2\ny = if(x == 1, 10, 20)\ny', { kick: 0.9 })).toBe(10);
+  expect(compile('// only a comment\n\n')).toMatchObject({ ok: false, error: 'empty' });
+});
+test('a script\'s error says its line', () => {
+  expect(compile('x = ')).toMatchObject({ ok: false, error: 'unfinished', line: 1 });
+  expect(compile('x = 1\ny = 2\nz = sin(')).toMatchObject({ ok: false, error: 'missing bracket', line: 3 });
+  expect(compile('x = 1\n\nq')).toMatchObject({ ok: false, error: 'unknown name', line: 3 });
+  expect(compile('x = 1 +\ny')).toMatchObject({ ok: false, error: 'unfinished', line: 1 });
+  expect(compile('sin(t)')).not.toHaveProperty('line');
+  expect(compile('sin = 2')).toMatchObject({ ok: false, error: "can't set sin", line: 1 });
+  for (const name of ['pi', 'if', 'not', 'for', 'in', 'cos'])
+    expect(compile(`x = 1\n${name} = 2`), name).toMatchObject({ ok: false, error: `can't set ${name}`, line: 2 });
+  expect(compile('n = 0\nfor i 1..2 { n += 1 }')).toMatchObject({ ok: false, error: 'missing in', line: 2 });
+  expect(compile('for i in 1 2 { }')).toMatchObject({ ok: false, error: 'missing ..' });
+  expect(compile('for i in 1..2 n += 1')).toMatchObject({ ok: false, error: 'missing {' });
+  expect(compile('for i in 1..2 {\n  n += 1\n')).toMatchObject({ ok: false, error: 'missing }', line: 2 });
+  expect(compile('for sin in 1..2 { }')).toMatchObject({ ok: false, error: "can't set sin" });
+  // = sets only as a statement's second word
+  for (const bad of ['1 = 1', '(x = 1)', 'x = y = 1', 'x = = 1', '}'])
+    expect(compile(bad), bad).toMatchObject({ ok: false, error: 'unexpected symbol', line: 1 });
+});
+test('a name a script sets is its own: read before outside names, and not among those it uses', () => {
+  for (const vars of [[], ['kick']]) {
+    const c = compile('kick = 5\nkick', vars);
+    expect(c.ok && c.run({ kick: 0.9 }), vars.join()).toBe(5);
+    expect(c.ok && c.uses.size, vars.join()).toBe(0);
+  }
+  const c = compile('y = a + 1\ny * t', ['a']);
+  expect(c.ok && [...c.uses].sort()).toEqual(['a', 't']);
+  expect(c.ok && c.run({ a: 2, t: 3 })).toBe(9);
+});
+test('loops share one budget of MAX_STEPS body runs a run; a long one with number bounds is refused', () => {
+  expect(MAX_STEPS).toBe(4096);
+  expect(compile('for i in 1..100000 { n += 1 }')).toMatchObject({ ok: false, error: 'loop too long', line: 1 });
+  expect(compile('for i in 1..4097 { n += 1 }')).toMatchObject({ ok: false, error: 'loop too long' });
+  expect(run('for i in 1..4096 { n += 1 }\nn')).toBe(4096);
+  const at = performance.now();
+  expect(run('m = 100000\nfor i in 1..m { n += 1 }\nn')).toBe(4096);
+  expect(performance.now() - at).toBeLessThan(50);
+  expect(run('m = 1000\nfor i in 1..m { o += 1\n  for j in 1..m { n += 1 } }\nn + o')).toBe(4096);
+  expect(run('for i in a..5 { n += 1 }\nn', { a: -Infinity })).toBe(4096);
+  expect(run('for i in 0..a { n += 1 }\nn', { a: NaN })).toBe(0);
+  // each run has its own budget and names, even a run inside another's
+  const inner = compile('m = 100000\nfor i in 1..m { n += 1 }\nn');
+  const outer = compile('for i in 1..2 { s += a }\ns', ['a']);
+  expect(inner.ok && outer.ok && outer.run({ get a() { return inner.run({}); } })).toBe(8192);
+});
+test('hostile scripts are refused or run as plain numbers, never a crash or a hang', () => {
+  for (const name of ['__proto__', 'toString', 'Kick'])
+    expect(compile(`${name} = 1\n${name}`), name).toMatchObject({ ok: false, error: `can't set ${name}`, line: 1 });
+  expect(compile('for __proto__ in 1..2 { }')).toMatchObject({ ok: false });
+  const c = compile('constructor = 2\nconstructor += 1\nconstructor');
+  expect(c.ok && c.run({})).toBe(3);
+  for (const bad of ['{'.repeat(2000), 'for i in 1..2 {'.repeat(134).slice(0, 2000), 'for i in 1..2 {'.repeat(133)]) {
+    expect(() => compile(bad)).not.toThrow();
+    expect(compile(bad)).toMatchObject({ ok: false, error: expect.any(String), line: expect.any(Number) });
+  }
+  // random strings of tokens: each compiles or is refused, and runs, in well under 50 ms
+  const VOCAB = ['1', '0', '8', '100000', '.5', 'x', 'n', 'i', 'a', 'kick', 't', 'sin', 'min', 'if', 'not', 'and', 'for', 'in', 'pi',
+    '__proto__', 'constructor', 'toString', '+', '-', '*', '/', '%', '!', '<', '==', '?', ':', '(', ')', ',', '=', '+=', '*=', '..',
+    '{', '}', ';', '\n', '// c\n', '#', '.', 'for i in 1..x {', 'for j in a..100000 {', 'n += 1', 'x = 100000', '}'];
+  let seed = 7, slowest = 0;
+  const pick = () => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return VOCAB[(seed >>> 8) % VOCAB.length]; };
+  for (let k = 0; k < 20000; k++) {
+    const code = Array.from({ length: 1 + (k % 40) }, pick).join(' ');
+    const at = performance.now();
+    const r = compile(code, ['a', 'kick']);
+    if (r.ok) r.run({ a: 1, kick: 0.5, t: 2 });
+    else if (!(r.line >= 1 && typeof r.error === 'string')) throw new Error(code);
+    slowest = Math.max(slowest, performance.now() - at);
+  }
+  expect(slowest).toBeLessThan(50);
+});
+test('tokens: every character of the code in one token, in order', () => {
+  const code = 'x = 1.5 // set\n\n   y\t+= x # 2..8 {}\n';
+  const t = tokens(code);
+  expect(t.map((k) => k.text).join('')).toBe(code);
+  expect(t.every((k, j) => k.start === (j ? t[j - 1].start + t[j - 1].text.length : 0))).toBe(true);
+  expect(t.filter((k) => k.kind !== 'space').map((k) => `${k.kind} ${k.text}`)).toEqual([
+    'name x', 'sign =', 'number 1.5', 'comment // set', 'name y', 'sign +=', 'name x', 'bad #', 'number 2', 'sign ..', 'number 8', 'sign {', 'sign }',
+  ]);
+  expect(tokens('a\n\nb').map((k) => k.text)).toEqual(['a', '\n', '\n', 'b']);   // a line break is a token of its own
+  expect(tokens('')).toEqual([]);
 });

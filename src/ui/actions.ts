@@ -202,17 +202,18 @@ export function renameVariable(node: NodeId, from: string, to: string): boolean 
 // A word from the word list put into a formula at the caret, in place of the selection, with the caret after it (and
 // its space) or inside its first brackets; the formula as it was when the word would make it too long. A space keeps
 // it from running into a word next to it, and a comparison sign gets one each side unless one is there already (and
-// none before it at the start of the text or right after a bracket).
+// none before it at the start of the text or right after a bracket). Given `caret`, the text goes in exactly as it is
+// (a script word, Tab's spaces) with the caret that many characters into it.
 const wordy = (ch: string | undefined) => ch !== undefined && /[\w.]/.test(ch);
-export function insertWord(code: string, selectionStart: number, selectionEnd: number, insert: string): { code: string; caret: number } {
-  const sign = !/[\w.]/.test(insert);
+export function insertWord(code: string, selectionStart: number, selectionEnd: number, insert: string, caret?: number): { code: string; caret: number } {
+  const sign = !/[\w.]/.test(insert), exact = caret !== undefined;
   const before = code[selectionStart - 1], after = code[selectionEnd];
-  const lead = (sign ? before !== undefined && !/[\s(]/.test(before) : wordy(before) && wordy(insert[0])) ? ' ' : '';
-  const trail = (sign ? !/\s/.test(after ?? '') : wordy(after) && wordy(insert[insert.length - 1])) ? ' ' : '';
+  const lead = !exact && (sign ? before !== undefined && !/[\s(]/.test(before) : wordy(before) && wordy(insert[0])) ? ' ' : '';
+  const trail = !exact && (sign ? !/\s/.test(after ?? '') : wordy(after) && wordy(insert[insert.length - 1])) ? ' ' : '';
   const next = code.slice(0, selectionStart) + lead + insert + trail + code.slice(selectionEnd);
   if (next.length > MAX_CODE) return { code, caret: selectionStart };
   const bracket = insert.indexOf('(');
-  return { code: next, caret: selectionStart + lead.length + (bracket < 0 ? insert.length + trail.length : bracket + 1) };
+  return { code: next, caret: selectionStart + lead.length + (caret ?? (bracket < 0 ? insert.length + trail.length : bracket + 1)) };
 }
 // false when the model refuses (too many keys)
 export function setKeyList(node: NodeId, keys: Key[]): boolean { return commit(setKeys(now(), node, keys), {}, `keys:${node}`); }

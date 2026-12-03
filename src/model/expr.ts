@@ -1,14 +1,22 @@
 // The code node's formula language: a tokenizer and a recursive-descent parser that build a tree of closures.
 // A formula comes from any project file, so this never hands text to eval or new Function, and every name is
-// looked up in the fixed tables below (Sets and Maps, so nothing inherited from Object can be reached) or among the
-// node's own variables, which validVar has passed; a value is read only if it is the run's own.
+// looked up in the fixed tables below (Sets and Maps, so nothing inherited from Object can be reached), among the
+// node's own variables, which validVar has passed, or among the names the script sets, which live in an array by
+// slot; a value is read only if it is the run's own. A formula is a small script: lines of `name = value`,
+// `name += value`, `for i in 1..8 { ... }` and plain values, the last one's value the result.
 
-// uses: the variables the formula reads
-export type Compiled = { ok: true; run(vars: Record<string, number>): number; uses: ReadonlySet<string> } | { ok: false; error: string };
-type Fn = (vars: Record<string, number>) => number;
+// uses: the variables the formula reads. line: where an error is, 1 on; at: the character it starts at
+export type Compiled = { ok: true; run(vars: Record<string, number>): number; uses: ReadonlySet<string> }
+  | { ok: false; error: string; line: number; at: number };
+// a run's own: the values handed in, the script's names by slot, and the loop body runs spent; each run makes its
+// own, so a run inside another (a variable worked out from another code node) shares nothing with it
+type Run = { vars: Record<string, number>; locals: number[]; steps: number };
+type Fn = (v: Run) => number;
 
 export const MAX_CODE = 2000;
 export const MAX_VARS = 8;
+// the most loop body runs a run makes, all its loops together
+export const MAX_STEPS = 4096;
 
 // the random node's hash: a value in 0..1 for each whole n and seed
 export function randomAt(n: number, seed: number): number {
@@ -119,42 +127,127 @@ const BINARY: Record<string, (x: number, y: number) => number> = {
 // loosest first; the word `not` binds between `&&` and the comparisons (the sign `!` binds tightly, with unary minus)
 const LEVELS = [['||'], ['&&'], ['==', '!='], ['<', '>', '<=', '>='], ['+', '-'], ['*', '/', '%']];
 const NOT_LEVEL = 2;
-const TOKEN = /\s*(?:(\d+\.?\d*(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?)|([a-z_]\w*)|(<=|>=|==|!=|&&|\|\||[-+*/%!<>?:(),]))/iy;
+// the signs that set a name, after it: = sets, the others work the name's value with the sign before their =
+const SETS = new Map([['=', ''], ['+=', '+'], ['-=', '-'], ['*=', '*'], ['/=', '/']]);
 
-const MISSING = { ')': 'missing bracket', ':': 'missing colon', ',': 'missing comma' };
+export type Token = { text: string; kind: 'number' | 'name' | 'sign' | 'comment' | 'space' | 'bad'; start: number };
+// One group per kind, in KINDS' order. A number stops before `..`, so 1..8 is 1, .., 8; a line break is a space of its
+// own, as it ends a statement.
+const TOKEN = /(\d+(?:\.(?!\.)\d*)?(?:e[+-]?\d+)?|\.\d+(?:e[+-]?\d+)?)|([a-z_]\w*)|(\/\/[^\n]*)|(<=|>=|==|!=|&&|\|\||[-+*/]=|\.\.|[-+*/%!<>?:(),;{}=])|(\n|[^\S\n]+)/iy;
+const KINDS = ['number', 'name', 'comment', 'sign', 'space'] as const;
 
-class Refused extends Error {}
-const refuse = (why: string): never => { throw new Refused(why); };
-
-function tokenize(code: string): string[] {
-  const out: string[] = [];
-  const end = code.trimEnd().length;
-  TOKEN.lastIndex = 0;
-  while (TOKEN.lastIndex < end) {
-    const m = TOKEN.exec(code) ?? refuse('bad symbol');
-    out.push(m[1] ?? (m[2] && WORD_OPS.get(m[2])) ?? m[2] ?? m[3]);
+// The code cut into tokens, every character in one, in order: for the parser, the formula box's colours and renaming.
+// A character no token starts with is a bad token of its own.
+export function tokens(code: string): Token[] {
+  const out: Token[] = [];
+  for (let start = 0; start < code.length;) {
+    TOKEN.lastIndex = start;
+    const m = TOKEN.exec(code);
+    const text = m ? m[0] : code[start];
+    out.push({ text, kind: m ? KINDS[m.findIndex((g, k) => k > 0 && g !== undefined) - 1] : 'bad', start });
+    start += text.length;
   }
   return out;
 }
 
-// The code with every whole name `from` in it made `to`, the names found as the tokenizer finds them; a symbol it
-// cannot read is stepped over, so a formula still being typed is renamed too.
-export function renameIn(code: string, from: string, to: string): string {
-  let out = '', at = 0;
-  TOKEN.lastIndex = 0;
-  while (TOKEN.lastIndex < code.length) {
-    const i = TOKEN.lastIndex, m = TOKEN.exec(code);   // a match is at least one character: the loop moves on
-    if (!m) TOKEN.lastIndex = i + 1;
-    else if (m[2] === from) { out += code.slice(at, TOKEN.lastIndex - from.length) + to; at = TOKEN.lastIndex; }
-  }
-  return out + code.slice(at);
+// The names a script sets, which are its own: a name before a setting sign, or after `for`; only names validVar passes.
+// Spaces, line breaks and comments between are passed over (where that makes a name its own wrongly, the script is
+// refused anyway).
+export function localsIn(toks: readonly Token[]): Set<string> {
+  const words = toks.filter((t) => t.kind !== 'space' && t.kind !== 'comment');
+  return new Set(words.filter((t, k) => t.kind === 'name' && validVar(t.text)
+    && (SETS.has(words[k + 1]?.text ?? '') || words[k - 1]?.text === 'for')).map((t) => t.text));
 }
 
-function parse(code: string, own: ReadonlySet<string>, uses: Set<string>): Fn {
-  const toks = tokenize(code);
-  if (!toks.length) refuse('empty');
+// what a name is when it is none of the node's or the script's own: a built-in value (a variable or a constant), a
+// word of the language (a function or a keyword), or neither; for the formula box's colours
+export const nameKind = (name: string): 'value' | 'word' | undefined =>
+  VARS.has(name) || CONSTS.has(name) ? 'value' : FUNCS.has(name) || KEYWORDS.has(name) ? 'word' : undefined;
+
+// The code with every whole name `from` in it made `to`; a symbol the tokenizer cannot read is stepped over, so a
+// formula still being typed is renamed too.
+export function renameIn(code: string, from: string, to: string): string {
+  return tokens(code).map((t) => (t.kind === 'name' && t.text === from ? to : t.text)).join('');
+}
+
+const MISSING = { ')': 'missing bracket', ':': 'missing colon', ',': 'missing comma' };
+
+class Refused extends Error { line = 1; at = 0; }
+const refuse = (why: string, line = 1, at = 0): never => { throw Object.assign(new Refused(why), { line, at }); };
+const isName = (tok: string | undefined): tok is string => tok !== undefined && /^[a-z_]/i.test(tok);
+// where a statement ends: a line break, a ;, the } of a loop's body, or the end
+const isEnd = (tok: string | undefined): tok is '\n' | ';' | '}' | undefined => tok === undefined || tok === '\n' || tok === ';' || tok === '}';
+
+function parse(code: string, own: ReadonlySet<string>, uses: Set<string>): (vars: Record<string, number>) => number {
+  // The tokens the parser reads: no spaces or comments; a line break only outside round brackets, where it ends a
+  // statement; and/or as the signs they stand for. Each with its line and where it starts, for an error.
+  const all = tokens(code);
+  const slots = new Map([...localsIn(all)].map((name, k) => [name, k]));
+  const toks: string[] = [], lines: number[] = [], starts: number[] = [];
+  let line = 1, depth = 0;
+  for (const t of all) {
+    if (t.kind === 'bad') refuse('bad symbol', line, t.start);
+    if (t.text === '\n' ? depth === 0 : t.kind !== 'space' && t.kind !== 'comment') {
+      toks.push(t.kind === 'name' ? WORD_OPS.get(t.text) ?? t.text : t.text);
+      lines.push(line); starts.push(t.start);
+      depth = Math.max(0, depth + (t.text === '(' ? 1 : t.text === ')' ? -1 : 0));
+    }
+    if (t.text === '\n') line++;
+  }
+  if (toks.every((t) => t === '\n' || t === ';')) refuse('empty');
   let i = 0;
-  const expect = (tok: ')' | ':' | ',') => { if (toks[i++] !== tok) refuse(MISSING[tok]); };
+  // refused at the k-th token, the one just read unless said; past the last, at the end
+  const fail = (why: string, k = i - 1): never => refuse(why, lines[k] ?? lines[lines.length - 1], starts[k] ?? code.length);
+  // a bare = is out of place wherever something else was wanted
+  const expect = (tok: ')' | ':' | ',') => { if (toks[i++] !== tok) fail(toks[i - 1] === '=' ? 'unexpected symbol' : MISSING[tok]); };
+
+  // statements up to the end, or to the } closing a loop's body; the value of the last one run, 0 if none ran
+  const block = (body: boolean): Fn => {
+    const list: Fn[] = [];
+    for (;;) {
+      while (toks[i] === '\n' || toks[i] === ';') i++;
+      if (i === toks.length) { if (body) fail('missing }', i); break; }
+      if (toks[i] === '}') { i++; if (body) break; fail('unexpected symbol'); }
+      list.push(statement());
+      if (!isEnd(toks[i])) { i++; fail('unexpected symbol'); }
+    }
+    if (list.length === 1) return list[0];
+    return (v) => { let x = 0; for (const s of list) x = s(v); return x; };
+  };
+  const statement = (): Fn => {
+    const name = toks[i], how = SETS.get(toks[i + 1] ?? '');
+    if (isName(name) && how !== undefined) {
+      const slot = slots.get(name) ?? fail(`can't set ${name}`, i);
+      i += 2;
+      const value = ternary();
+      if (!how) return (v) => (v.locals[slot] = value(v));
+      const op = BINARY[how];
+      return (v) => (v.locals[slot] = op(v.locals[slot], value(v)));
+    }
+    if (name !== 'for') return ternary();
+    i++;
+    const each = toks[i++];
+    if (!isName(each)) return fail(isEnd(each) ? 'unfinished' : 'unexpected symbol');
+    const slot = slots.get(each) ?? fail(`can't set ${each}`);
+    if (toks[i++] !== 'in') fail('missing in');
+    const lo = i, from = ternary(), loEnd = i;
+    if (toks[i++] !== '..') fail('missing ..');
+    const hi = i, to = ternary();
+    // bounds that are each one number: more runs than a run may make is a mistake, said now (a name is NaN)
+    const number = (k: number, end: number) => (end - k === 1 ? Number(toks[k]) : NaN);
+    if (Math.round(number(hi, i)) - Math.round(number(lo, loEnd)) + 1 > MAX_STEPS) fail('loop too long', lo);
+    if (toks[i++] !== '{') fail('missing {');
+    const body = block(true);
+    return (v) => {
+      let x = 0;
+      for (let k = Math.round(from(v)), end = Math.round(to(v)); k <= end && v.steps < MAX_STEPS; k++) {
+        v.steps++;
+        v.locals[slot] = k;
+        x = body(v);
+      }
+      return x;
+    };
+  };
 
   const ternary = (): Fn => {
     const cond = binary(0);
@@ -183,14 +276,14 @@ function parse(code: string, own: ReadonlySet<string>, uses: Set<string>): Fn {
   };
   const primary = (): Fn => {
     const tok = toks[i++];
-    if (tok === undefined) return refuse('unfinished');
+    if (isEnd(tok)) return fail('unfinished');
     if (tok === '(') { const f = ternary(); expect(')'); return f; }
     if (/^[\d.]/.test(tok)) { const n = Number(tok); return () => n; }
-    if (!/^[a-z_]/i.test(tok)) return refuse('unexpected symbol');
+    if (!isName(tok)) return fail('unexpected symbol');
     // `not` after a sign is never a name; it is a button in the word list, so say how to use it there
-    if (tok === 'not') return refuse('put not in brackets');
+    if (tok === 'not') return fail('put not in brackets');
     if (toks[i] === '(') {
-      const fn = tok === 'if' ? null : FUNCS.get(tok) ?? refuse('unknown name');
+      const fn = tok === 'if' ? null : FUNCS.get(tok) ?? fail('unknown name');
       i++;
       const args: Fn[] = [];
       while (i < toks.length && toks[i] !== ')') {
@@ -198,20 +291,27 @@ function parse(code: string, own: ReadonlySet<string>, uses: Set<string>): Fn {
         args.push(ternary());
       }
       expect(')');
-      if (args.length !== arity(tok)) refuse('wrong count');
+      if (args.length !== arity(tok)) fail('wrong count');
       if (!fn) { const [cond, yes, no] = args; return (v) => (cond(v) ? yes(v) : no(v)); }
       return (v) => fn(...args.map((a) => a(v)));
     }
     const k = CONSTS.get(tok);
     if (k !== undefined) return () => k;
-    if (!VARS.has(tok) && !own.has(tok)) refuse('unknown name');
+    const slot = slots.get(tok);
+    if (slot !== undefined) return (v) => v.locals[slot];
+    if (!VARS.has(tok) && !own.has(tok)) fail('unknown name');
     uses.add(tok);
-    return (v) => (Object.hasOwn(v, tok) ? v[tok] : 0);
+    return (v) => (Object.hasOwn(v.vars, tok) ? v.vars[tok] : 0);
   };
 
-  const f = ternary();
-  if (i < toks.length) refuse('unexpected symbol');
-  return f;
+  try {
+    const f = block(false), n = slots.size;
+    return (vars) => f({ vars, locals: new Array<number>(n).fill(0), steps: 0 });
+  } catch (e) {
+    // a stack overflow from a very deeply nested script is refused like any other, where it got to
+    if (e instanceof RangeError) fail('too deep', i);
+    throw e;
+  }
 }
 
 // ponytail: the cache forgets everything past 500 formulas (typing makes one per keystroke); an LRU if that ever shows
@@ -229,9 +329,8 @@ export function compile(code: string, vars: readonly string[] = []): Compiled {
     const uses = new Set<string>();
     c = { ok: true, run: parse(code, new Set(own), uses), uses };
   } catch (e) {
-    // a stack overflow from a very deeply nested formula is refused like any other
-    if (!(e instanceof Refused || e instanceof RangeError)) throw e;
-    c = { ok: false, error: e instanceof Refused ? e.message : 'too deep' };
+    if (!(e instanceof Refused)) throw e;
+    c = { ok: false, error: e.message, line: e.line, at: e.at };
   }
   if (cache.size >= 500) cache.clear();
   cache.set(key, c);

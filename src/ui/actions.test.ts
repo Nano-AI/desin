@@ -8,7 +8,8 @@ import {
 } from './actions';
 import { PATHS } from './icons';
 import { GROUP, HINT } from './words';
-import { MAX_CODE } from '../model/expr';
+import { compile, MAX_CODE } from '../model/expr';
+import { SCRIPT_WORDS } from './CodeEditor';
 import { createProject, MAX_NODES } from '../model/graph';
 import { serialise } from '../model/file';
 import { REGISTRY } from '../model/registry';
@@ -338,6 +339,20 @@ test('a word replaces the selection', () => {
 test('a word with brackets leaves the caret inside the first pair', () => {
   expect(insertWord('1 + ', 4, 4, 'if(, , )')).toEqual({ code: '1 + if(, , )', caret: 7 });
   expect(insertWord('t', 0, 1, 'sin()')).toEqual({ code: 'sin()', caret: 4 });
+});
+test('a script word goes in exactly as written, with the caret where typing goes on', () => {
+  expect(SCRIPT_WORDS.map((w) => [w.group, w.word, w.insert])).toEqual([['script', '=', ' = '], ['script', 'loop', 'for i in 1..8 {\n  \n}'], ['script', '//', '// ']]);
+  const [eq, loop, slash] = SCRIPT_WORDS;
+  expect(insertWord('x', 1, 1, eq.insert, eq.caret)).toEqual({ code: 'x = ', caret: 4 });
+  expect(insertWord('', 0, 0, loop.insert, loop.caret)).toEqual({ code: 'for i in 1..8 {\n  \n}', caret: 18 });   // on the empty line
+  expect(insertWord('kick', 0, 0, slash.insert, slash.caret)).toEqual({ code: '// kick', caret: 3 });
+  // Tab's two spaces, in place of the selection
+  expect(insertWord('ab', 1, 1, '  ', 2)).toEqual({ code: 'a  b', caret: 3 });
+  expect(insertWord('a+b', 1, 2, '  ', 2)).toEqual({ code: 'a  b', caret: 3 });
+  expect(insertWord('a'.repeat(MAX_CODE - 2), 0, 0, eq.insert, eq.caret)).toEqual({ code: 'a'.repeat(MAX_CODE - 2), caret: 0 });
+  // the loop, a line typed into it and the name after it: a number to plot
+  const c = compile(insertWord('', 0, 0, loop.insert, loop.caret).code.replace('\n  \n', '\n  n += i\n') + '\nn');
+  expect(c.ok && c.run({})).toBe(36);
 });
 test('a word that would make the formula too long is refused, and the text stays as it was', () => {
   const full = 'a'.repeat(MAX_CODE - 3);

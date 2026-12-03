@@ -234,7 +234,19 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .vars p { margin: 0; font-size: 13px; color: var(--text-2); }
 .vars .name { flex: 1; min-width: 0; padding: 2px 4px; background: var(--bg); border: 1px solid var(--line); }
 .vars .add { align-self: flex-start; height: 32px; gap: 6px; padding: 0 10px 0 6px; }
-.code textarea { display: block; width: 100%; box-sizing: border-box; padding: 6px; font: 13px ui-monospace, Menlo, Consolas, monospace; resize: vertical; }
+/* the formula box: a textarea whose own text is clear (its caret shows), over a coloured copy of the text that lays it
+   out alike and scrolls with it; both keep a scrollbar's gutter, so they wrap at the same width with a scrollbar or not */
+.code .box { position: relative; }
+.code pre, .code textarea { display: block; width: 100%; box-sizing: border-box; margin: 0; padding: 6px; border: 1px solid var(--line);
+  border-radius: var(--r-field); font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+  scrollbar-gutter: stable; }
+.code pre { position: absolute; inset: 0; overflow: hidden; border-color: transparent; background: var(--bg); pointer-events: none; }
+.code textarea { position: relative; resize: none; background: none; color: transparent; caret-color: var(--text); }
+.code textarea::selection { background: color-mix(in srgb, var(--text) 25%, transparent); }
+.code .own { color: var(--number); }
+.code .value { color: var(--g-warp); }   /* built-in variables and constants: #4cc9f0, which is this token's colour */
+.code .quiet { color: var(--text-2); }
+.code .unknown { text-decoration: underline; }
 .code .error { display: block; margin-top: 4px; font-size: 12px; color: var(--text-2); }
 /* the words a formula may use, a row of buttons per group under its name; last in a code node's panel */
 .words { display: flex; flex-direction: column; gap: 8px; }
