@@ -271,6 +271,7 @@ comment   := '//' to the end of the line
 - `StartDialog` in the desktop app lists recent projects above the templates (file name, and its folder in `--text-2`); picking one opens it; one that no longer exists is removed from the list with the message "That project has moved or been deleted".
 - The app's capabilities allow only what is used: the dialog plugin, and file reads and writes limited to paths the user picked in a dialog or that an opened project names.
 - The demo media and templates work in the app as on the web.
+- The media library (Task 10) gets a desktop backend through `setBackend`: items are files where they already are on disk (the item records its path; nothing is copied), listed in a JSON file in the app's data folder; an item whose file has gone is dropped from the list when the list is read.
 
 **Tests** (plain node): the recent list (adding an existing path moves it to the front; the ninth drops the oldest); project round trip keeps `sourcePath` and `songPath`; a path longer than 4096 characters or not a string is dropped; file-name helpers.
 
@@ -315,3 +316,72 @@ Added on 2 December after the owner asked: "are there any accumulator variables 
 - file round trip with the four new node types; the add menu's group sizes test reflects logic 10 and time 7.
 
 **Browser check (controller):** kick → count → move's `turn` through a code node `count * 30` turns the picture a step on every kick and holds; scrubbing back shows the earlier steps; the export matches.
+
+---
+
+### Task 9: A dragged wire shows where it fits
+
+Added on 2 December after the owner asked for "highlights and greying out things that aren't supposed to connect so it's less visual strain as I'm dragging inputs/outputs around". Runs after Task 8.
+
+**Files:**
+- Modify: `src/ui/actions.ts` (+ test), `src/ui/Canvas.tsx`, `src/ui/NodeCard.tsx`, `src/ui/app.css`
+
+**Interfaces:**
+- Produces in `actions.ts`: `export function wireTargets(end: End): Set<string>`: every pin the loose end of a dragged wire may be dropped on, as `"<node id> <handle id>"` (handle ids as the canvas uses them: `in0`, `in1`, `p:<param>`, `p:+`, `out`). For a wire dragged from an output (`{ from }`): each picture input and param for which `canWire(from, at)` is true. For a wire dragged from an input or param (`{ at }`): `"<node> out"` for each node whose output `canWire` accepts there. It never includes the pin the wire started from.
+- Consumes: `canWire`, `End`, the handle ids, `hint()`.
+
+**Requirements:**
+- The set is worked out once when a drag starts and dropped when it ends (dropped on a pin, on empty canvas, or cancelled with Escape).
+- While a wire is being dragged: a pin in the set gets the class `fits`: full opacity, a 2 px ring in its own colour (picture white, number pink), drawn 1.3 times its size. Every other pin except the one the wire started from is at 25% opacity. A card with no pin in the set, other than the card the wire started from, is at 40% opacity. Wires already drawn are at 40% opacity. The dragged wire itself is unchanged.
+- The pin under the pointer keeps today's stronger outline when it fits; a pin that does not fit shows nothing on hover.
+- The changes take 120 ms on `opacity` and `scale` (reduced motion: opacity only).
+- The hint line while dragging reads: "Drop on a glowing dot to connect, or on empty canvas to add a node."
+- Keyboard wiring through the panel's lists is unaffected.
+
+**Tests** (plain node): in the terminal template plus a mix node and a code node with two variables: dragging from the kick's output gives every unwired and wired number param and the code node's `p:+`, and no picture input; dragging from the video's output gives every picture input and every param that takes a picture (maps and effect sliders), and nothing on number nodes; dragging from glitch's `in0` gives the outputs of picture nodes that would not make a loop, and not glitch's own output or out; a code node with eight variables does not offer `p:+`; a node downstream of the dragged output is never offered (no loops).
+
+**Browser check (controller):** drag from kick: number dots glow, picture dots and cards without a number input fade; drop on empty canvas still opens the add menu; Escape restores everything.
+
+---
+
+### Task 10: A media library
+
+Added on 2 December after the owner asked: "I want the option to be able to have a library of audios and videos to drag and drop with projects." Runs after Task 9 and before Task 7 (the desktop app gives the library a second backend).
+
+**Files:**
+- Create: `src/ui/library.ts`, `src/ui/library.test.ts`, `src/ui/Library.tsx`
+- Modify: `src/ui/actions.ts` (+ test), `src/ui/App.tsx`, `src/ui/store.ts`, `src/ui/icons.tsx`, `src/ui/app.css`
+
+**Interfaces:**
+- Produces `src/ui/library.ts`:
+  `export type Kind = 'video' | 'picture' | 'song'`
+  `export interface Item { id: string; name: string; kind: Kind; size: number; added: number; seconds: number; thumb: string | null; demo?: true }` (`seconds` 0 for a picture; `thumb` a small JPEG data URL for a video or picture, null for a song)
+  `export function kindOf(file: { name: string; type: string }): Kind | null` (pure; the same rules `sortDrop` uses to tell a video, a picture and a song apart; anything else null)
+  `export function idOf(name: string, size: number): string` (pure; two files with the same name and size are the same item)
+  `export function order(items: Item[]): Item[]` (pure; the demo items first, then newest first)
+  `export interface Backend { list(): Promise<Item[]>; put(item: Item, file: File): Promise<void>; file(id: string): Promise<File | null>; remove(id: string): Promise<void> }`
+  `export const browserBackend: Backend` (IndexedDB database `desin`, object store `media`, keyed by id, holding the item and the file)
+  `export function setBackend(b: Backend): void` (the desktop app supplies its own in Task 7)
+- Produces in `actions.ts`:
+  `refreshLibrary(): Promise<void>` (reads the backend, adds the two demo items, puts `order(...)` in the store as `library: Item[]`)
+  `addToLibrary(files: File[]): Promise<void>` (each file with a `kindOf`; measures a video's length and makes its thumbnail from the frame at one second or the middle if shorter, a picture's thumbnail, a song's length; stores it; refreshes)
+  `removeFromLibrary(id: string): Promise<void>` (never a demo item)
+  `useFromLibrary(id: string): Promise<void>` (a video or picture becomes the project's source through `loadSource`, a song its song through `loadSong`; a demo item through `loadDemo`)
+  `relink(): Promise<void>`: for a project that names a source or a song that is not loaded, loads it from the library when an item with that name is there (newest wins).
+- `AppState` gains `library: Item[]` and `libraryOpen: boolean`.
+
+**Requirements:**
+- Every video, picture and song the user loads (dropped on the window, chosen with a file dialog, or added in the drawer) is also kept in the library. A file that cannot be stored (the browser's space is used up, or storage is blocked) is still used for this session, with the message "That file is in use but couldn't be kept in the library".
+- `start`, `openProject` and undo and redo of New call `relink` after they set the project, so a project whose media is in the library opens with it and never asks to `drop <name> again`. The prompts remain for media that is not in the library.
+- The top bar gains a `Library` button (icon and word, hint "Your videos, pictures and songs.") after `Save`. It opens a drawer: a floating layer down the left edge of the canvas, 280 px wide, that does not cover the tools bar. It lists `Videos and pictures` then `Songs`; each item shows its thumbnail (a song shows the song icon), its name (cut with an ellipsis) and its length as m:ss; the items the project is using are marked `in use`. Each has a `Use` button and, unless it is a demo item, a remove button (`aria-label` "remove <name>"). At the top: `Add files` (opens a file dialog accepting video, picture and audio, several at once). With nothing but the demo items: one line, "Drop videos, pictures and songs anywhere to keep them here."
+- An item can be dragged out of the drawer and dropped anywhere on the window; it then behaves as if that file had been dropped (a video or picture becomes the project's video, a song its song). The drag carries the item's id under the type `application/x-desin-media`, never the file. A project still has one video at a time.
+- Escape closes the drawer and focus returns to the `Library` button. The drawer is a labelled region, reachable by keyboard, and its list can be walked with Tab.
+- The first time something is stored, ask the browser to keep the storage (`navigator.storage.persist()`), ignoring a refusal.
+- Removing an item removes only the library's copy; a project using it keeps playing until it is reloaded, when the usual prompt returns.
+
+**Tests** (plain node; IndexedDB itself is not available in node, so the backend is exercised through a small in-memory `Backend` in the tests):
+- `kindOf`: `a.mp4`/video → video; `a.webm` → video; `a.png`/image → picture; `a.wav`/audio → song; `a.json` and `a.txt` → null.
+- `idOf` is the same for the same name and size and differs otherwise; `order` puts demo items first and then newest first.
+- with the in-memory backend: `addToLibrary` of two files (with the measuring step stubbed) lists four items with the demo pair; adding the same file twice keeps one; `removeFromLibrary` removes it and refuses a demo item; `relink` on a project naming a stored song loads it (stub `loadSong`) and does nothing for a name that is not there; a backend whose `put` rejects leaves the file in use and sets the message.
+
+**Browser check (controller):** drop a video: it appears in the drawer with a thumbnail and length; reload: the project comes back with its video and no prompt; drag the demo clip from the drawer onto the canvas: it becomes the video; remove an item.

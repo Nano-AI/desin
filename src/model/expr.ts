@@ -15,7 +15,7 @@ type Fn = (v: Run) => number;
 
 export const MAX_CODE = 2000;
 export const MAX_VARS = 8;
-// the most loop body runs a run makes, all its loops together
+// the most steps a run's loops take, all together: a body run is one step, and one more for each 32 tokens of the body
 export const MAX_STEPS = 4096;
 
 // the random node's hash: a value in 0..1 for each whole n and seed
@@ -129,6 +129,11 @@ const LEVELS = [['||'], ['&&'], ['==', '!='], ['<', '>', '<=', '>='], ['+', '-']
 const NOT_LEVEL = 2;
 // the signs that set a name, after it: = sets, the others work the name's value with the sign before their =
 const SETS = new Map([['=', ''], ['+=', '+'], ['-=', '-'], ['*=', '*'], ['/=', '/']]);
+// A line break goes on with the statement after a sign that wants more (an operator, a comma, ?, :, a setting sign),
+// or before a two-sided operator other than - (a - may start a statement of its own), so a formula written over
+// several lines before scripts still reads as one.
+const GOES_ON_AFTER = new Set([...LEVELS.flat(), '!', 'not', ',', '?', ':', ...SETS.keys()]);
+const GOES_ON_BEFORE = new Set([...LEVELS.flat().filter((op) => op !== '-'), '?', ':']);
 
 export type Token = { text: string; kind: 'number' | 'name' | 'sign' | 'comment' | 'space' | 'bad'; start: number };
 // One group per kind, in KINDS' order. A number stops before `..`, so 1..8 is 1, .., 8; a line break is a space of its
@@ -179,20 +184,23 @@ const isName = (tok: string | undefined): tok is string => tok !== undefined && 
 const isEnd = (tok: string | undefined): tok is '\n' | ';' | '}' | undefined => tok === undefined || tok === '\n' || tok === ';' || tok === '}';
 
 function parse(code: string, own: ReadonlySet<string>, uses: Set<string>): (vars: Record<string, number>) => number {
-  // The tokens the parser reads: no spaces or comments; a line break only outside round brackets, where it ends a
-  // statement; and/or as the signs they stand for. Each with its line and where it starts, for an error.
+  // The tokens the parser reads: no spaces or comments; and/or as the signs they stand for; a line break (one for a run
+  // of them) only where it ends a statement: outside round brackets, and not where the statement goes on (GOES_ON_AFTER
+  // and GOES_ON_BEFORE, or a function's name before its bracket). Each with its line and where it starts, for an error.
   const all = tokens(code);
   const slots = new Map([...localsIn(all)].map((name, k) => [name, k]));
   const toks: string[] = [], lines: number[] = [], starts: number[] = [];
-  let line = 1, depth = 0;
+  const push = (tok: string, at: { line: number; start: number }) => { toks.push(tok); lines.push(at.line); starts.push(at.start); };
+  let line = 1, depth = 0, gap: { line: number; start: number } | null = null;
   for (const t of all) {
     if (t.kind === 'bad') refuse('bad symbol', line, t.start);
-    if (t.text === '\n' ? depth === 0 : t.kind !== 'space' && t.kind !== 'comment') {
-      toks.push(t.kind === 'name' ? WORD_OPS.get(t.text) ?? t.text : t.text);
-      lines.push(line); starts.push(t.start);
-      depth = Math.max(0, depth + (t.text === '(' ? 1 : t.text === ')' ? -1 : 0));
-    }
-    if (t.text === '\n') line++;
+    if (t.text === '\n') { if (depth === 0) gap ??= { line, start: t.start }; line++; continue; }
+    if (t.kind === 'space' || t.kind === 'comment') continue;
+    const tok = t.kind === 'name' ? WORD_OPS.get(t.text) ?? t.text : t.text, before = toks[toks.length - 1] ?? '';
+    if (gap && !(GOES_ON_AFTER.has(before) || GOES_ON_BEFORE.has(tok) || (tok === '(' && arity(before) > 0))) push('\n', gap);
+    gap = null;
+    push(tok, { line, start: t.start });
+    depth = Math.max(0, depth + (tok === '(' ? 1 : tok === ')' ? -1 : 0));
   }
   if (toks.every((t) => t === '\n' || t === ';')) refuse('empty');
   let i = 0;
@@ -237,11 +245,14 @@ function parse(code: string, own: ReadonlySet<string>, uses: Set<string>): (vars
     const number = (k: number, end: number) => (end - k === 1 ? Number(toks[k]) : NaN);
     if (Math.round(number(hi, i)) - Math.round(number(lo, loEnd)) + 1 > MAX_STEPS) fail('loop too long', lo);
     if (toks[i++] !== '{') fail('missing {');
-    const body = block(true);
+    const first = i, body = block(true);
+    // a body run costs a step, and one more for each 32 of the body's tokens (line breaks and ; aside, a loop inside
+    // counted), so a run's work stays bounded however long the body
+    const cost = 1 + Math.floor(toks.slice(first, i - 1).filter((t) => t !== '\n' && t !== ';').length / 32);
     return (v) => {
       let x = 0;
       for (let k = Math.round(from(v)), end = Math.round(to(v)); k <= end && v.steps < MAX_STEPS; k++) {
-        v.steps++;
+        v.steps += cost;
         v.locals[slot] = k;
         x = body(v);
       }

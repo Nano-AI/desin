@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { compile, MAX_STEPS, MAX_VARS, NAMES, tokens, validVar, WORDS, wordsFor } from './expr';
+import { compile, MAX_CODE, MAX_STEPS, MAX_VARS, NAMES, tokens, validVar, WORDS, wordsFor } from './expr';
 
 // a node holding the variables a to d
 const ABCD = ['a', 'b', 'c', 'd'];
@@ -207,7 +207,7 @@ test('a script\'s error says its line', () => {
   expect(compile('x = ')).toMatchObject({ ok: false, error: 'unfinished', line: 1 });
   expect(compile('x = 1\ny = 2\nz = sin(')).toMatchObject({ ok: false, error: 'missing bracket', line: 3 });
   expect(compile('x = 1\n\nq')).toMatchObject({ ok: false, error: 'unknown name', line: 3 });
-  expect(compile('x = 1 +\ny')).toMatchObject({ ok: false, error: 'unfinished', line: 1 });
+  expect(compile('x = 1 +\ny')).toMatchObject({ ok: false, error: 'unknown name', line: 2 });   // one statement over two lines
   expect(compile('sin(t)')).not.toHaveProperty('line');
   expect(compile('sin = 2')).toMatchObject({ ok: false, error: "can't set sin", line: 1 });
   for (const name of ['pi', 'if', 'not', 'for', 'in', 'cos'])
@@ -283,4 +283,63 @@ test('tokens: every character of the code in one token, in order', () => {
   ]);
   expect(tokens('a\n\nb').map((k) => k.text)).toEqual(['a', '\n', '\n', 'b']);   // a line break is a token of its own
   expect(tokens('')).toEqual([]);
+});
+
+test('a long loop body costs more steps a run, so a run stays quick however long the body', () => {
+  const fat = `m = 100000\nfor i in 1..m { x = 1${' + sin(x)'.repeat(200)} }\ni`;
+  expect(fat.length).toBeLessThanOrEqual(MAX_CODE);
+  const c = compile(fat);
+  if (!c.ok) throw new Error(c.error);
+  let at = performance.now();
+  expect(c.run({})).toBe(128);   // 1003 tokens in the body: 1 + 31 steps a run
+  expect(performance.now() - at).toBeLessThan(50);
+  at = performance.now();
+  for (let k = 0; k < 241; k++) c.run({});   // the plot's samples
+  expect(performance.now() - at).toBeLessThan(2000);
+  // nested long bodies share the one budget: 33 tokens inside, 44 around it (the inner loop counted), 2 steps a run each
+  const plus = ' + 0'.repeat(15);
+  expect(run(`m = 100\nfor i in 1..m { o += 1\n  for j in 1..m { n += 1${plus} } }\n2 * (n + o)`)).toBe(MAX_STEPS);
+});
+test('a line break goes on with the statement after a sign that wants more, or before a two-sided operator but -', () => {
+  expect(run('sin(t) *\n2', { t: 1 })).toBe(Math.sin(1) * 2);
+  expect(run('sin(t)\n* 2', { t: 1 })).toBe(Math.sin(1) * 2);
+  expect(run('a >\n0.5 ? 1\n: 0', { a: 0.7 })).toBe(1);
+  expect(run('max(1,\n2)')).toBe(2);
+  expect(run('x = 1\n-x')).toBe(-1);              // a - starts a statement of its own
+  expect(run('x =\n  2\nx * 3')).toBe(6);
+  expect(run('kick > 0.5\n  and t > 1', { kick: 1, t: 2 })).toBe(1);
+  expect(run('sin\n(t)', { t: 1 })).toBe(Math.sin(1));   // a function's name and its bracket
+  expect(run('x = 2\n(x + 1) * 3')).toBe(9);       // a bracket after a value starts a statement
+  expect(run('x = 1 +\n\n// a note\n  2\nx')).toBe(3);   // blank lines and comments between
+  // an error's line is the bad token's own, whichever line of its statement that is
+  expect(compile('x = sin(t) *\n  q')).toMatchObject({ ok: false, error: 'unknown name', line: 2 });
+  expect(compile('y = 1 +\n2 +\nfoo')).toMatchObject({ ok: false, error: 'unknown name', line: 3 });
+  expect(compile('kick > 0.5\n? 1\n: q')).toMatchObject({ ok: false, error: 'unknown name', line: 3 });
+  expect(compile('max(1,\n q)')).toMatchObject({ ok: false, error: 'unknown name', line: 2 });
+  expect(compile('x = 1 +\n\n// a note\n')).toMatchObject({ ok: false, error: 'unfinished', line: 1 });
+});
+// single-expression formulas, from the tests above
+const FORMULAS = [
+  '1 + 2 * 3', '(1 + 2) * 3', '-a + 4', '7 % 4', '2 < 3', '2 >= 3 || 1 == 1', '!1', 't > 2 ? 10 : 20', '1 ? 2 ? 3 : 4 : 5',
+  'max(1, min(5, 3))', 'clamp(9, 0, 1)', 'mix(0, 10, 0.5)', 'sin(0) + cos(0)', 'floor(2.7) + fract(2.75)', '10 - 4 - 3', '8 / 2 / 2',
+  '2 * -3', '1 != 2', '1 && 0', '0 || 0', '3 <= 3', '.5 + 1.5 + 1e2', 'abs(-2) + pow(2, 3) + sqrt(9)', 'mod(-1, 3)', 'step(0.5, 0.4)',
+  'smoothstep(0, 1, 0.5)', 'beat + progress + bpm + kick + snare + hat + b + c + d', 'if(t > 1, a, b)', '1 and 0', 'not 1 or 0',
+  'not kick > 0.5', '!kick > 0.5', 'not a and b', 'not a == b', 'not not 3', 'a + (not b)', 'remap(5, 0, 10, 0, 1)', 'bar * 4 + length',
+  'a and not b or if(c, bar, length) + tau', 'pulse(0.1, 0.2) + random(2.9)', 'a * 2 + sin(t)', 'kick * 2',
+];
+test('a formula that read as one before still does, with a line break in any place but before a two-sided minus', () => {
+  const sets = [
+    { a: 1, b: 0, c: 2, d: 3, t: 3, kick: 0.3, beat: 1, bar: 2, length: 30, progress: 0.5, snare: 0.2, hat: 0.1, bpm: 120 },
+    { a: 0, b: 1, c: 0, d: -2, t: 0.5, kick: 0.9, beat: 7, bar: 0.25, length: 10, progress: 0.1, snare: 0, hat: 1, bpm: 90 },
+  ];
+  const valueEnd = (t: { kind: string; text: string }) => t.kind === 'number' || t.text === ')' || (t.kind === 'name' && !['not', 'and', 'or'].includes(t.text));
+  expect(FORMULAS.length).toBeGreaterThanOrEqual(30);
+  for (const f of FORMULAS) {
+    const toks = tokens(f).filter((t) => t.kind !== 'space');
+    for (const [k, t] of toks.entries()) {
+      if (k === 0 || (t.text === '-' && valueEnd(toks[k - 1]))) continue;
+      const broken = `${f.slice(0, t.start)}\n${f.slice(t.start)}`;
+      for (const vars of sets) expect(run(broken, vars), JSON.stringify(broken)).toBe(run(f, vars));
+    }
+  }
 });
