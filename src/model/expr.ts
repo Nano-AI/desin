@@ -5,12 +5,15 @@
 // slot; a value is read only if it is the run's own. A formula is a small script: lines of `name = value`,
 // `name += value`, `for i in 1..8 { ... }` and plain values, the last one's value the result.
 
-// uses: the variables the formula reads. line: where an error is, 1 on; at: the character it starts at
-export type Compiled = { ok: true; run(vars: Record<string, number>): number; uses: ReadonlySet<string> }
+// uses: the variables the formula reads; loops: whether it has a for. run's budget: the steps its loops may take, which
+// they spend from it (so the caller can read what is left); a run handed none has MAX_STEPS of its own.
+// line: where an error is, 1 on; at: the character it starts at
+export type Budget = { left: number };
+export type Compiled = { ok: true; run(vars: Record<string, number>, budget?: Budget): number; uses: ReadonlySet<string>; loops: boolean }
   | { ok: false; error: string; line: number; at: number };
-// a run's own: the values handed in, the script's names by slot, and the loop body runs spent; each run makes its
+// a run's own: the values handed in, the script's names by slot, and the budget its loops spend; each run makes its
 // own, so a run inside another (a variable worked out from another code node) shares nothing with it
-type Run = { vars: Record<string, number>; locals: number[]; steps: number };
+type Run = { vars: Record<string, number>; locals: number[]; budget: Budget };
 type Fn = (v: Run) => number;
 
 export const MAX_CODE = 2000;
@@ -129,11 +132,11 @@ const LEVELS = [['||'], ['&&'], ['==', '!='], ['<', '>', '<=', '>='], ['+', '-']
 const NOT_LEVEL = 2;
 // the signs that set a name, after it: = sets, the others work the name's value with the sign before their =
 const SETS = new Map([['=', ''], ['+=', '+'], ['-=', '-'], ['*=', '*'], ['/=', '/']]);
-// A line break goes on with the statement after a sign that wants more (an operator, a comma, ?, :, a setting sign),
-// or before a two-sided operator other than - (a - may start a statement of its own), so a formula written over
-// several lines before scripts still reads as one.
-const GOES_ON_AFTER = new Set([...LEVELS.flat(), '!', 'not', ',', '?', ':', ...SETS.keys()]);
-const GOES_ON_BEFORE = new Set([...LEVELS.flat().filter((op) => op !== '-'), '?', ':']);
+// A line break goes on with the statement after a sign that wants more (an operator, a comma, ?, :, a setting sign, a
+// loop's in or ..), or before a two-sided operator other than - (a - may start a statement of its own) or a loop's {,
+// so a formula written over several lines before scripts still reads as one, and a loop's head may wrap.
+const GOES_ON_AFTER = new Set([...LEVELS.flat(), '!', 'not', ',', '?', ':', ...SETS.keys(), 'in', '..']);
+const GOES_ON_BEFORE = new Set([...LEVELS.flat().filter((op) => op !== '-'), '?', ':', '{']);
 
 export type Token = { text: string; kind: 'number' | 'name' | 'sign' | 'comment' | 'space' | 'bad'; start: number };
 // One group per kind, in KINDS' order. A number stops before `..`, so 1..8 is 1, .., 8; a line break is a space of its
@@ -148,7 +151,7 @@ export function tokens(code: string): Token[] {
   for (let start = 0; start < code.length;) {
     TOKEN.lastIndex = start;
     const m = TOKEN.exec(code);
-    const text = m ? m[0] : code[start];
+    const text = m ? m[0] : String.fromCodePoint(code.codePointAt(start)!);   // a whole character, even past 65535
     out.push({ text, kind: m ? KINDS[m.findIndex((g, k) => k > 0 && g !== undefined) - 1] : 'bad', start });
     start += text.length;
   }
@@ -183,7 +186,7 @@ const isName = (tok: string | undefined): tok is string => tok !== undefined && 
 // where a statement ends: a line break, a ;, the } of a loop's body, or the end
 const isEnd = (tok: string | undefined): tok is '\n' | ';' | '}' | undefined => tok === undefined || tok === '\n' || tok === ';' || tok === '}';
 
-function parse(code: string, own: ReadonlySet<string>, uses: Set<string>): (vars: Record<string, number>) => number {
+function parse(code: string, own: ReadonlySet<string>, uses: Set<string>): Pick<Compiled & { ok: true }, 'run' | 'loops'> {
   // The tokens the parser reads: no spaces or comments; and/or as the signs they stand for; a line break (one for a run
   // of them) only where it ends a statement: outside round brackets, and not where the statement goes on (GOES_ON_AFTER
   // and GOES_ON_BEFORE, or a function's name before its bracket). Each with its line and where it starts, for an error.
@@ -203,7 +206,7 @@ function parse(code: string, own: ReadonlySet<string>, uses: Set<string>): (vars
     depth = Math.max(0, depth + (tok === '(' ? 1 : tok === ')' ? -1 : 0));
   }
   if (toks.every((t) => t === '\n' || t === ';')) refuse('empty');
-  let i = 0;
+  let i = 0, loops = false;
   // refused at the k-th token, the one just read unless said; past the last, at the end
   const fail = (why: string, k = i - 1): never => refuse(why, lines[k] ?? lines[lines.length - 1], starts[k] ?? code.length);
   // a bare = is out of place wherever something else was wanted
@@ -240,19 +243,20 @@ function parse(code: string, own: ReadonlySet<string>, uses: Set<string>): (vars
     if (toks[i++] !== 'in') fail('missing in');
     const lo = i, from = ternary(), loEnd = i;
     if (toks[i++] !== '..') fail('missing ..');
-    const hi = i, to = ternary();
-    // bounds that are each one number: more runs than a run may make is a mistake, said now (a name is NaN)
-    const number = (k: number, end: number) => (end - k === 1 ? Number(toks[k]) : NaN);
-    if (Math.round(number(hi, i)) - Math.round(number(lo, loEnd)) + 1 > MAX_STEPS) fail('loop too long', lo);
+    const hi = i, to = ternary(), hiEnd = i;
     if (toks[i++] !== '{') fail('missing {');
     const first = i, body = block(true);
+    loops = true;
     // a body run costs a step, and one more for each 32 of the body's tokens (line breaks and ; aside, a loop inside
     // counted), so a run's work stays bounded however long the body
     const cost = 1 + Math.floor(toks.slice(first, i - 1).filter((t) => t !== '\n' && t !== ';').length / 32);
+    // bounds that are each one number: runs costing more than a run's steps are a mistake, said now (a name is NaN)
+    const number = (k: number, end: number) => (end - k === 1 ? Number(toks[k]) : NaN);
+    if ((Math.round(number(hi, hiEnd)) - Math.round(number(lo, loEnd)) + 1) * cost > MAX_STEPS) fail('loop too long', lo);
     return (v) => {
       let x = 0;
-      for (let k = Math.round(from(v)), end = Math.round(to(v)); k <= end && v.steps < MAX_STEPS; k++) {
-        v.steps += cost;
+      for (let k = Math.round(from(v)), end = Math.round(to(v)); k <= end && v.budget.left > 0; k++) {
+        v.budget.left -= cost;
         v.locals[slot] = k;
         x = body(v);
       }
@@ -317,7 +321,7 @@ function parse(code: string, own: ReadonlySet<string>, uses: Set<string>): (vars
 
   try {
     const f = block(false), n = slots.size;
-    return (vars) => f({ vars, locals: new Array<number>(n).fill(0), steps: 0 });
+    return { loops, run: (vars, budget = { left: MAX_STEPS }) => f({ vars, locals: new Array<number>(n).fill(0), budget }) };
   } catch (e) {
     // a stack overflow from a very deeply nested script is refused like any other, where it got to
     if (e instanceof RangeError) fail('too deep', i);
@@ -338,7 +342,7 @@ export function compile(code: string, vars: readonly string[] = []): Compiled {
   try {
     if (code.length > MAX_CODE) refuse('too long');
     const uses = new Set<string>();
-    c = { ok: true, run: parse(code, new Set(own), uses), uses };
+    c = { ok: true, ...parse(code, new Set(own), uses), uses };
   } catch (e) {
     if (!(e instanceof Refused)) throw e;
     c = { ok: false, error: e.message, line: e.line, at: e.at };

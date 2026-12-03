@@ -1,4 +1,4 @@
-import { compile, randomAt } from './expr';
+import { compile, MAX_STEPS, randomAt } from './expr';
 import { running, STEP } from './history';
 import { paramDefs, REGISTRY } from './registry';
 import type { GraphNode, Key, NodeId, Project, Timing } from './types';
@@ -35,6 +35,23 @@ export function keysAt(keys: Key[], x: number): number {
   if (i === keys.length) return keys[i - 1].v;
   const a = keys[i - 1], b = keys[i];   // a.t <= x < b.t
   return a.v + ((b.v - a.v) * (x - a.t)) / (b.t - a.t);
+}
+
+// A code node's loops get an even share of MAX_STEPS each run: the project's loops share one budget a moment, so many
+// code nodes with long loops cannot stall a frame. The share comes from how many code nodes have a loop, never from
+// which nodes are read together, so a node's value is the same however it is read (preview, card traces, export).
+// ponytail: in a project with several loop nodes a long loop stops early, without a message; a share by need if it bites
+const loopNodeCount = new WeakMap<Project, number>();
+function loopShare(p: Project): number {
+  let n = loopNodeCount.get(p);
+  if (n === undefined) {
+    n = Object.values(p.nodes).filter((x) => {
+      const c = x.type === 'code' ? compile(x.code ?? '', x.vars) : null;
+      return c?.ok && c.loops;
+    }).length;
+    loopNodeCount.set(p, n);
+  }
+  return Math.floor(MAX_STEPS / Math.max(1, n));
 }
 
 // `seen` holds every number node evaluated in this call: 0 while it is still being worked out (so a loop reads 0),
@@ -103,7 +120,7 @@ function compute(p: Project, n: GraphNode, t: number, timing: Timing, seen: Seen
         kick: envelope(timing.hits.kick, s, 0.25), snare: envelope(timing.hits.snare, s, 0.25), hat: envelope(timing.hits.hat, s, 0.25),
       });
       for (const name of vars) v[name] = arg(name);
-      return c.run(v);
+      return c.loops ? c.run(v, { left: loopShare(p) }) : c.run(v);
     }
     default: return 0;
   }

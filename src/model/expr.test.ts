@@ -257,21 +257,33 @@ test('hostile scripts are refused or run as plain numbers, never a crash or a ha
     expect(() => compile(bad)).not.toThrow();
     expect(compile(bad)).toMatchObject({ ok: false, error: expect.any(String), line: expect.any(Number) });
   }
-  // random strings of tokens: each compiles or is refused, and runs, in well under 50 ms
-  const VOCAB = ['1', '0', '8', '100000', '.5', 'x', 'n', 'i', 'a', 'kick', 't', 'sin', 'min', 'if', 'not', 'and', 'for', 'in', 'pi',
+  // Random strings of tokens and whole statements: each compiles or is refused, and runs, in well under 50 ms. Enough of
+  // them compile, and enough run a loop, that this stays a check of the parser and the loops.
+  const TOKENS = ['1', '0', '8', '100000', '.5', 'x', 'n', 'i', 'a', 'kick', 't', 'sin', 'min', 'if', 'not', 'and', 'for', 'in', 'pi',
     '__proto__', 'constructor', 'toString', '+', '-', '*', '/', '%', '!', '<', '==', '?', ':', '(', ')', ',', '=', '+=', '*=', '..',
-    '{', '}', ';', '\n', '// c\n', '#', '.', 'for i in 1..x {', 'for j in a..100000 {', 'n += 1', 'x = 100000', '}'];
-  let seed = 7, slowest = 0;
-  const pick = () => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return VOCAB[(seed >>> 8) % VOCAB.length]; };
+    '{', '}', '// c'];
+  const STATEMENTS = ['n += 1', 'x = 100000', 'x = sin(t) * kick', 'n += i * a', 'x + n', 'for i in 1..x {', 'for j in a..100000 {', '}',
+    'for i in 1..x { n += 1 }', 'for j in a..100000 { x += sin(j) * kick }', 'for k in 0..n { for j in 1..3 { n += j } }'];
+  const SEPS = [' ', '\n', '\n', '; '];
+  let seed = 7, slowest = 0, compiled = 0, looped = 0;
+  const next = (n: number) => { seed = (Math.imul(seed, 1103515245) + 12345) >>> 0; return (seed >>> 8) % n; };
+  const piece = () => (next(2) ? TOKENS[next(TOKENS.length)] : STATEMENTS[next(STATEMENTS.length)]);
   for (let k = 0; k < 20000; k++) {
-    const code = Array.from({ length: 1 + (k % 40) }, pick).join(' ');
+    let code = piece();
+    for (let j = k % 8; j > 0; j--) code += SEPS[next(SEPS.length)] + piece();
     const at = performance.now();
     const r = compile(code, ['a', 'kick']);
-    if (r.ok) r.run({ a: 1, kick: 0.5, t: 2 });
-    else if (!(r.line >= 1 && typeof r.error === 'string')) throw new Error(code);
+    if (r.ok) {
+      const budget = { left: MAX_STEPS };
+      r.run({ a: 1, kick: 0.5, t: 2 }, budget);
+      compiled++;
+      if (budget.left < MAX_STEPS) looped++;
+    } else if (!(r.line >= 1 && typeof r.error === 'string')) throw new Error(code);
     slowest = Math.max(slowest, performance.now() - at);
   }
   expect(slowest).toBeLessThan(50);
+  expect(compiled).toBeGreaterThan(1000);
+  expect(looped).toBeGreaterThan(300);
 });
 test('tokens: every character of the code in one token, in order', () => {
   const code = 'x = 1.5 // set\n\n   y\t+= x # 2..8 {}\n';
@@ -311,6 +323,10 @@ test('a line break goes on with the statement after a sign that wants more, or b
   expect(run('sin\n(t)', { t: 1 })).toBe(Math.sin(1));   // a function's name and its bracket
   expect(run('x = 2\n(x + 1) * 3')).toBe(9);       // a bracket after a value starts a statement
   expect(run('x = 1 +\n\n// a note\n  2\nx')).toBe(3);   // blank lines and comments between
+  // a loop's head over lines: a line may start with its {, and end with its in or ..
+  expect(run('for i in 1..3\n{ n += i }\nn')).toBe(6);
+  expect(run('for i in 1..\n3 { n += i }\nn')).toBe(6);
+  expect(run('for i in\n1..3 { n += i }\nn')).toBe(6);
   // an error's line is the bad token's own, whichever line of its statement that is
   expect(compile('x = sin(t) *\n  q')).toMatchObject({ ok: false, error: 'unknown name', line: 2 });
   expect(compile('y = 1 +\n2 +\nfoo')).toMatchObject({ ok: false, error: 'unknown name', line: 3 });
@@ -342,4 +358,30 @@ test('a formula that read as one before still does, with a line break in any pla
       for (const vars of sets) expect(run(broken, vars), JSON.stringify(broken)).toBe(run(f, vars));
     }
   }
+});
+
+test('a run may be handed a budget: its loops spend from it and stop when it runs out', () => {
+  const c = compile('m = 100000\nfor i in 1..m { n += 1 }\nn');
+  if (!c.ok) throw new Error(c.error);
+  expect(c.loops).toBe(true);
+  const ten = { left: 10 };
+  expect(c.run({}, ten)).toBe(10);
+  expect(ten.left).toBe(0);
+  const five = compile('for i in 1..5 { n += 1 }\nn'), budget = { left: 100 };
+  expect(five.ok && five.run({}, budget)).toBe(5);
+  expect(budget.left).toBe(95);
+  expect(c.run({})).toBe(MAX_STEPS);   // with none handed in, a run has MAX_STEPS of its own
+  expect(compile('sin(t)')).toMatchObject({ ok: true, loops: false });
+  expect(compile('x = 1\nfor i in 1..2 { }')).toMatchObject({ ok: true, loops: true });
+});
+test('a loop with number bounds is too long when its runs cost more steps than a run has', () => {
+  const plus = ' + 0'.repeat(15);   // n += 1 + 0 ...: 33 tokens, 2 steps a run
+  expect(compile(`for i in 1..3000 { n += 1${plus} }`)).toMatchObject({ ok: false, error: 'loop too long', line: 1 });
+  expect(run(`for i in 1..2048 { n += 1${plus} }\nn`)).toBe(2048);
+});
+test('a character past the first 65536 is one token, whole', () => {
+  const t = tokens('x 🎵');
+  expect(t.map((k) => [k.kind, k.text])).toEqual([['name', 'x'], ['space', ' '], ['bad', '🎵']]);
+  expect(t.map((k) => k.text).join('')).toBe('x 🎵');
+  expect(compile('x 🎵')).toMatchObject({ ok: false, error: 'bad symbol', line: 1, at: 2 });
 });

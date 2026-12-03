@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { compile } from './expr';
+import { compile, MAX_CODE, MAX_STEPS } from './expr';
 import { addNode, addVar, connectParam, createProject, plugVar, setCode, setParam } from './graph';
 import { beatPosition, drivesOf, keysAt, numberValue, samples, valuesAt } from './params';
 import { onWire } from './fixtures';
@@ -119,13 +119,13 @@ test('samples are a number\'s values over the whole clip, with the lowest and hi
   expect(samples(setCode(n.project, n.id, 'length'), n.id, T, 4)).toEqual({ values: [10, 10, 10, 10, 10], lo: 10, hi: 10 });
   expect(samples({ ...setCode(n.project, n.id, 'length'), duration: 30 }, n.id, T, 1).values).toEqual([30, 30]);
 });
-// a chain of n code nodes, each `a + 1` with its a wired from the one before
-function chain(n: number): { project: Project; ids: NodeId[] } {
+// a chain of n code nodes, each `a + 1` (or `code`) with its a wired from the one before
+function chain(n: number, code = 'a + 1'): { project: Project; ids: NodeId[] } {
   let project = createProject();
   const ids: NodeId[] = [];
   for (let i = 0; i < n; i++) {
     const c = addNode(project, 'code', 0, 0);
-    project = setCode(addVar(c.project, c.id, 'a'), c.id, 'a + 1');
+    project = setCode(addVar(c.project, c.id, 'a'), c.id, code);
     if (ids.length) project = connectParam(project, ids[ids.length - 1], { node: c.id, param: 'a' });
     ids.push(c.id);
   }
@@ -315,4 +315,38 @@ test('RF2/RF3: bad tempo or zero length never produce NaN', () => {
     const n = addNode({ ...createProject(), duration: 0 }, type, 0, 0);
     for (const timing of [bad, { ...T, bpm: 0 }, T]) expect(Number.isFinite(numberValue(n.project, n.id, 3, timing)), type).toBe(true);
   }
+});
+
+// a loop that would run 100000 times: it runs as many times as its budget allows
+const LOOP = 'm = 100000\nfor i in 1..m { n += 1 }\nn';
+test('a project\'s code nodes with a loop share one budget a moment, an even share each', () => {
+  const one = addNode(createProject(), 'code', 0, 0);
+  const p1 = setCode(one.project, one.id, LOOP);
+  expect(numberValue(p1, one.id, 0, T)).toBe(MAX_STEPS);
+  const two = addNode(p1, 'code', 0, 0);
+  const p2 = setCode(two.project, two.id, LOOP);
+  expect([numberValue(p2, one.id, 0, T), numberValue(p2, two.id, 0, T)]).toEqual([MAX_STEPS / 2, MAX_STEPS / 2]);
+  // a code node with no loop, or one that does not compile, takes no share
+  const plain = addNode(p1, 'code', 0, 0);   // sin(t)
+  expect(numberValue(plain.project, one.id, 0, T)).toBe(MAX_STEPS);
+  expect(numberValue(setCode(plain.project, plain.id, 'for i in 1..2 {'), one.id, 0, T)).toBe(MAX_STEPS);
+});
+test('a loop node gives the same value however it is read: alone, among others, or driving an effect', () => {
+  const a = addNode(g.project, 'code', 0, 0), b = addNode(a.project, 'code', 0, 0);
+  const coded = setCode(setCode(b.project, a.id, `${LOOP} / ${MAX_STEPS}`), b.id, LOOP);
+  const p = setParam(connectParam(coded, a.id, { node: g.id, param: 'amount' }), g.id, 'amount', { start: 0, end: 1 });
+  expect(numberValue(p, a.id, 1, T)).toBe(0.5);
+  expect(valuesAt(p, [b.id, a.id, b.id], 1, T)).toEqual([MAX_STEPS / 2, 0.5, MAX_STEPS / 2]);
+  expect(valueOf(p, g.id, 'amount', 1, T)).toBe(0.5);
+});
+test('20 chained code nodes with the longest loops take little time at one moment', () => {
+  const N = 270;
+  const worst = `m = 100000\nfor i in 1..m { x = ${'noise('.repeat(N)}x + a${')'.repeat(N)} }\nx`;
+  expect(worst.length).toBeLessThanOrEqual(MAX_CODE);
+  expect(compile(worst, ['a']).ok).toBe(true);
+  const { project, ids } = chain(20, worst);
+  numberValue(project, ids[19], 2, T);   // compiled, as on every frame after the first
+  const at = performance.now();
+  numberValue(project, ids[19], 2, T);
+  expect(performance.now() - at).toBeLessThan(10);
 });

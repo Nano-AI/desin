@@ -315,7 +315,7 @@ Added on 2 December after the owner asked: "are there any accumulator variables 
 - `normalize` of `time` on a 10 s clip: 0 at the start, 0.5 at 5 s, 1 at the end; of a `value` node (never changes): 0; of a kick: its peaks read 1 and it never leaves 0..1.
 - file round trip with the four new node types; the add menu's group sizes test reflects logic 10 and time 7.
 
-**Browser check (controller):** kick → count → move's `turn` through a code node `count * 30` turns the picture a step on every kick and holds; scrubbing back shows the earlier steps; the export matches.
+**Browser check (controller):** kick → count → move's `turn` through a code node `count / 12` (a wired number is a 0-to-1 share of the slider's range, so this is 30° a kick) turns the picture a step on every kick and holds; scrubbing back shows the earlier steps; the export matches.
 
 ---
 
