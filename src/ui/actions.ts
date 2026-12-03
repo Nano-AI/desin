@@ -10,7 +10,11 @@ import { makeRoom, shownParams, tidy } from '../model/layout';
 import { EFFECTS, MAKERS, NUMBERS, paramDefs, REGISTRY, type NodeDef, type ParamDef } from '../model/registry';
 import { TEMPLATES } from '../model/templates';
 import type { Edge, Key, NodeId, NodeType, Port, Project } from '../model/types';
-import { backend, idOf, kindOf, measure, order, type Item } from './library';
+import {
+  baseName, diskLibrary, isDesktop, pathOf, pick, pickSave, readPath, readRecent, remember, setTitle, typeOf, withExt, writePath,
+  writeRecent, type Choice,
+} from './desktop';
+import { backend, idOf, kindOf, measure, order, setBackend, type Item } from './library';
 import { media, noSong, timing, type SongFrom } from './media';
 import { resultPng } from './preview';
 import { clock, forget, history, store, type AppState } from './store';
@@ -51,6 +55,7 @@ function step(back: boolean): void {
   if (!from.length || store.get().exporting) return;
   const cur = now(), then = from[from.length - 1];
   const project = { ...then, media: {
+    ...then.media,
     source: media.sourceFile ? cur.media.source : then.media.source,
     song: media.songFile ? cur.media.song : then.media.song,
   } };
@@ -435,6 +440,9 @@ export async function exportVideo(given?: ExportDeps): Promise<void> {
     // the exporter, and Mediabunny with it, is fetched on the first export
     const deps = given ?? { ...(await import('../export/exportMp4')), download };
     if (!deps.canExport()) return say('export needs a newer browser');
+    // the desktop app asks where first, so a long export is not followed by a question
+    const to = isDesktop ? await pickSave(named('mp4')) : null;
+    if (isDesktop && !to) return;
     const { project } = store.get();
     // 30 fps until the exporter knows the source's own rate
     store.set({ exporting: { done: 0, total: Math.round(project.duration * 30) }, message: null });
@@ -442,7 +450,7 @@ export async function exportVideo(given?: ExportDeps): Promise<void> {
       project, timing: timing(), sourceFile: media.sourceFile, image: media.image, songBuffer: media.songBuffer,
       onProgress: (done, total) => store.set({ exporting: { done, total } }), signal: controller.signal,
     });
-    deps.download(blob, 'desin.mp4');
+    if (to) await writePath(to, blob); else deps.download(blob, 'desin.mp4');
   } catch {
     if (!controller.signal.aborted) say("export didn't work");
   } finally {
@@ -452,8 +460,13 @@ export async function exportVideo(given?: ExportDeps): Promise<void> {
 }
 export function cancelExport(): void { exportController?.abort(); }
 
-export function savePng(): void {
-  resultPng().then((blob) => { if (blob) download(blob, 'desin.png'); });
+// the frame as it is at the press; the desktop app then asks where
+export async function savePng(): Promise<void> {
+  const blob = await resultPng();
+  if (!blob) return;
+  if (!isDesktop) return download(blob, 'desin.png');
+  const to = await pickSave(named('png'));
+  if (to) await writePath(to, blob).catch(() => say("That file couldn't be saved"));
 }
 
 // still: as loadSource's
@@ -463,8 +476,29 @@ export async function loadSong(file: File, still = () => true): Promise<void> {
   else say("this browser can't play that song");
 }
 
-export function saveProject(): void {
-  download(new Blob([serialise(store.get().project)], { type: 'application/json' }), 'desin.json');
+// The desktop app's project file: Save writes to it, the window is titled with its name, and what is saved or exported
+// is offered its name; null for a project not saved or opened from a file.
+let projectPath: string | null = null;
+const named = (ext: string) => withExt(projectPath ?? 'Untitled', ext);
+function opened(path: string | null): void {
+  projectPath = path;
+  void setTitle(path);
+  if (path) keepRecent(remember(store.get().recent, path));
+}
+function keepRecent(recent: string[]): void { store.set({ recent }); writeRecent(recent); }
+
+// The web build downloads the project. The desktop app writes it to its file, asking where the first time, or every
+// time for Save as; with the paths of the video and song where they were read from disk, so opening it finds them.
+export async function saveProject(as = false): Promise<void> {
+  const p = now();
+  if (!isDesktop) return download(new Blob([serialise(p)], { type: 'application/json' }), 'desin.json');
+  const path = (!as && projectPath) || await pickSave(named('desin'));
+  if (!path) return;
+  // a slot with a file loaded takes that file's path (none for the demo); an empty one keeps the path it had
+  const at = (file: File | null, had?: string) => (file ? pathOf(file) : had);
+  const paths = { sourcePath: at(media.sourceFile, p.media.sourcePath), songPath: at(media.songFile, p.media.songPath) };
+  try { await writePath(path, new Blob([serialise({ ...p, media: { ...p.media, ...paths } })])); } catch { return say("That file couldn't be saved"); }
+  opened(path);
 }
 
 // The project a file holds, to replace the current one; anything unreadable throws before anything changes. With a song
@@ -478,9 +512,10 @@ function adopt(text: string): Project {
   return media.songDuration > 0 ? retime(project, project.bpm, project.firstBeat, project.songOffset) : project;
 }
 
-// its media comes from the library where it is there
+// its media comes from where the project file says (the desktop app), or from the library where it is there
 export async function openProject(file: File): Promise<void> {
   try { commit(adopt(await file.text()), { selected: null, playing: false, ...replaced() }); } catch { return say("that file isn't a desin project"); }
+  if (isDesktop) opened(pathOf(file) ?? null);
   await relink();
 }
 
@@ -505,6 +540,7 @@ export function newProject(template = 'empty'): void {
     ...(song ? { bpm: p.bpm, firstBeat: p.firstBeat } : {}),
     media: { source: source ? p.media.source : null, song: song ? p.media.song : null },
   }, { selected: null, ...replaced() }, 'new');
+  if (isDesktop) opened(null);
   if (!source) loadDemo(demoWanted(now().media, { source, song }), true);
 }
 
@@ -551,6 +587,8 @@ export async function loadDemo(want: { source: boolean; song: boolean }, fresh =
 // library, and the demo wherever the project used it or names nothing. The first visit's project takes the clip's
 // length; an autosave takes it only by the usual rule (a bare graph), as when its video is dropped again.
 export async function start(saved: string | null): Promise<void> {
+  // the desktop app's library leaves its files on disk; its recent projects are in its storage
+  if (isDesktop) { setBackend(diskLibrary()); store.set({ recent: readRecent() }); }
   if (saved === null) {
     store.set({ project: TEMPLATES.find((t) => t.id === 'terminal')!.build(), ...replaced() });
     forget();
@@ -560,10 +598,10 @@ export async function start(saved: string | null): Promise<void> {
 }
 
 // Of several files dropped: the first project file, the first video or picture, the first song. With no video or
-// picture, the first other file is passed on as the source, to be told it is not one.
-export function sortDrop(files: File[]): { project?: File; source?: File; song?: File } {
-  const isProject = (f: File) => f.name.endsWith('.json') || f.type === 'application/json';
-  const isSong = (f: File) => kindOf(f) === 'song';
+// picture, the first other file is passed on as the source, to be told it is not one. Sorted by name and type alone.
+export function sortDrop<F extends { name: string; type: string }>(files: F[]): { project?: F; source?: F; song?: F } {
+  const isProject = (f: F) => f.name.endsWith('.json') || f.name.endsWith('.desin') || f.type === 'application/json';
+  const isSong = (f: F) => kindOf(f) === 'song';
   return {
     project: files.find(isProject),
     source: files.find((f) => kindOf(f) === 'video' || kindOf(f) === 'picture') ?? files.find((f) => !isProject(f) && !isSong(f)),
@@ -577,6 +615,36 @@ export async function openDropped(files: File[]): Promise<void> {
   if (project) await openProject(project);
   if (source) openMedia(source, 'source');
   if (song) openMedia(song, 'song');
+}
+// Files dropped on the desktop app's window, which come with their paths: sorted as a page's drop is, and only those
+// it opens read from disk.
+export async function openDroppedPaths(paths: string[]): Promise<void> {
+  const { project, source, song } = sortDrop(paths.map((path) => ({ name: baseName(path), type: typeOf(path), path })));
+  await openDropped(await fromDisk([project, source, song].flatMap((f) => (f ? [f.path] : []))));
+}
+
+// The desktop app's open dialogs, in place of the page's file inputs: a project, the video or picture, the song, or
+// files for the library (read and kept one at a time, so only one is in memory).
+export async function choose(what: Choice): Promise<void> {
+  const paths = await pick(what);
+  if (what === 'library') { for (const path of paths) await addToLibrary(await fromDisk([path])); return; }
+  const [file] = await fromDisk(paths);
+  if (file) await (what === 'project' ? openProject(file) : openMedia(file, what));
+}
+// files read from disk; one that cannot be read is left out, and said
+async function fromDisk(paths: string[]): Promise<File[]> {
+  const files: File[] = [];
+  for (const path of paths) {
+    try { files.push(await readPath(path)); } catch { say("That file couldn't be opened"); }
+  }
+  return files;
+}
+// a recent project, from where it was; one that has gone is taken off the list
+export async function openRecent(path: string): Promise<void> {
+  const file = await readPath(path).catch(() => null);
+  if (file) return openProject(file);
+  keepRecent(store.get().recent.filter((p) => p !== path));
+  say('That project has moved or been deleted');
 }
 
 // A file the user chose (dropped, or picked in a file dialog) loaded as the video or picture, or as the song; then kept
@@ -632,7 +700,8 @@ export async function useFromLibrary(id: string): Promise<void> {
   if (!file) { say('That item is no longer in the library'); return refreshLibrary(); }
   await (kindOf(file) === 'song' ? loadSong(file) : loadSource(file));
 }
-// The video or picture, and the song, a project names but has not loaded, from the library where it holds a file of that
+// The video or picture, and the song, a project names but has not loaded: in the desktop app first from the path the
+// project file gives, while that path still ends in the name; else from the library where it holds a file of that
 // name (the newest). A song that is the video's own sound comes back with the video; the demo is never in the library
 // (start loads it). Nothing is stored again. The media is loaded and the project stays as it was: the undo steps, the
 // length (a load fits a bare graph to its clip) and the timing are put back. A library that cannot be read leaves the
@@ -640,16 +709,21 @@ export async function useFromLibrary(id: string): Promise<void> {
 // ponytail: undo steps and length or timing changes made while the files load are replaced by those kept (graph edits
 // stay); a video's own sound, analysed after relink is done, clears the undo steps as it does for a dropped video
 export async function relink(): Promise<void> {
-  const { source, song } = now().media;
+  const { source, song, sourcePath, songPath } = now().media;
   const wantSource = source !== null && source !== DEMO.source && source !== media.sourceFile?.name;
   const wantSong = song !== null && song !== DEMO.song && song !== source && song !== media.songFile?.name;
   if (!wantSource && !wantSong) return;
   const had = { source: media.sourceFile, song: media.songFile };
   try {
-    const items = order(await backend.list());
+    let items: Promise<Item[]> | undefined;   // the library, read once, and only if a file is looked for there
     // the newest item of that name: for the video, a video or picture; a song may be any file with sound
-    const newest = (name: string | null, asSong: boolean) => items.find((i) => i.name === name && (asSong || i.kind !== 'song'));
-    const [s, g] = await Promise.all([wantSource && newest(source, false), wantSong && newest(song, true)].map((i) => (i ? backend.file(i.id) : null)));
+    const fromLibrary = async (name: string | null, asSong: boolean) => {
+      const i = order(await (items ??= backend.list())).find((i) => i.name === name && (asSong || i.kind !== 'song'));
+      return i ? backend.file(i.id) : null;
+    };
+    const find = async (name: string | null, path: string | undefined, asSong: boolean) =>
+      (isDesktop && path && baseName(path) === name ? await readPath(path).catch(() => null) : null) ?? fromLibrary(name, asSong);
+    const [s, g] = await Promise.all([wantSource ? find(source, sourcePath, false) : null, wantSong ? find(song, songPath, true) : null]);
     const steps = { undo: history.undo, redo: history.redo }, before = now();
     // A file the user dropped meanwhile wins: each load gives way, just before it would be used, to one that came in
     // since relink began (for the song, one the user chose; the video's own sound does not count).

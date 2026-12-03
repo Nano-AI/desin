@@ -2,10 +2,11 @@ import { Provider as TipProvider } from '@radix-ui/react-tooltip';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { needsVideo } from '../model/graph';
 import {
-  cancelExport, demoWanted, exportVideo, hasOwnUndo, hint, hinted, loadDemo, openDropped, openMedia, openProject, pause, play, redo,
-  saveProject, savePng, showLibrary, spacePlays, undo, useFromLibrary,
+  cancelExport, choose, demoWanted, exportVideo, hasOwnUndo, hint, hinted, loadDemo, openDropped, openDroppedPaths, openMedia, openProject,
+  pause, play, redo, saveProject, savePng, showLibrary, spacePlays, undo, useFromLibrary,
 } from './actions';
 import { Canvas } from './Canvas';
+import { isDesktop, listenDrops } from './desktop';
 import { Icon } from './icons';
 import { Knobs } from './Knobs';
 import { LibraryDrawer } from './LibraryDrawer';
@@ -35,6 +36,8 @@ export function App() {
   const depth = useRef(0);
   const [over, setOver] = useState(false);
   useEffect(() => startPreview(canvas.current!), []);
+  // the desktop app hears of files dragged in from outside itself, with their paths, in place of the page
+  useEffect(() => (isDesktop ? listenDrops(setOver, openDroppedPaths) : undefined), []);
   // Fields you type in keep the browser's own undo, except the formula box (see hasOwnUndo). Nothing is undone under an open menu, list or dialog: the add
   // menu, or a list or right-click menu drawn over the page, may name a node the undo would take away, and the start dialog stands over the editor.
   // Space plays and pauses unless it is meant for what has focus (see spacePlays), a modifier key is held, or the add
@@ -46,6 +49,11 @@ export function App() {
         && !document.querySelector('.radial:not([inert]), dialog[open]') && spacePlays(t.localName, (t as HTMLInputElement).type, (s) => t.closest(s))) {
         e.preventDefault();
         if (!e.repeat) (store.get().playing ? pause : play)();
+      }
+      // the desktop app saves with Cmd+S, and saves as with Cmd+Shift+S
+      if (isDesktop && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && !store.get().exporting) {
+        e.preventDefault();
+        return void saveProject(e.shiftKey);
       }
       if (!(e.metaKey || e.ctrlKey) || (t && hasOwnUndo(t.localName, (t as HTMLInputElement).type, t.getAttribute('aria-label')))
         || t?.closest('[data-radix-popper-content-wrapper]') || document.querySelector('.radial:not([inert]), dialog[open]')) return;
@@ -73,17 +81,17 @@ export function App() {
         {/* each button's word hides on a narrow window, and only then does its tooltip show; its label stays */}
         <Tip label="New" narrow><button ref={newButton} aria-label="new" inert={busy} onClick={() => startDialog.current?.showModal()}
           {...hinted('Start a new project from a template.')}><Icon name="new" /><span>New</span></button></Tip>
-        <Tip label="Open" narrow><button aria-label="open" inert={busy} onClick={() => projectPicker.current?.click()}
+        <Tip label="Open" narrow><button aria-label="open" inert={busy} onClick={() => (isDesktop ? choose('project') : projectPicker.current?.click())}
           {...hinted('Open a saved project file.')}><Icon name="open" /><span>Open</span></button></Tip>
         <input ref={projectPicker} type="file" accept=".json,application/json" hidden
           onChange={(e) => { const f = e.target.files?.[0]; if (f) openProject(f); e.target.value = ''; }} />
-        <Tip label="Save" narrow><button aria-label="save" inert={busy} onClick={saveProject}
+        <Tip label="Save" narrow><button aria-label="save" inert={busy} onClick={() => saveProject()}
           {...hinted('Save this project as a file.')}><Icon name="save" /><span>Save</span></button></Tip>
         <Tip label="Library" narrow><button ref={libraryButton} aria-label="Library" aria-expanded={libraryOpen} aria-controls="library" inert={busy}
           onClick={() => showLibrary(!libraryOpen)}
           {...hinted('Your videos, pictures and songs.')}><Icon name="library" /><span>Library</span></button></Tip>
         <span className="message" role="status">{message}</span>
-        <Tip label="Add song" narrow><button aria-label="Add song" inert={busy} onClick={() => songPicker.current?.click()}
+        <Tip label="Add song" narrow><button aria-label="Add song" inert={busy} onClick={() => (isDesktop ? choose('song') : songPicker.current?.click())}
           {...hinted('Choose the music the visuals follow.')}><Icon name="song" /><span>Add song</span></button></Tip>
         <input ref={songPicker} type="file" accept="audio/*" hidden
           onChange={(e) => { const f = e.target.files?.[0]; if (f) openMedia(f, 'song'); e.target.value = ''; }} />
@@ -101,7 +109,7 @@ export function App() {
         <div className="result">
           <canvas ref={canvas} />
           {!ready && <>
-            <button className="drop" onClick={() => picker.current?.click()}>
+            <button className="drop" onClick={() => (isDesktop ? choose('source') : picker.current?.click())}>
               <Icon name="plus" size={48} />
               {wanted ? `drop ${wanted} again` : 'drop a video'}
             </button>

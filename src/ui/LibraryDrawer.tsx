@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
-import { addToLibrary, removeFromLibrary, useFromLibrary } from './actions';
+import { addToLibrary, choose, removeFromLibrary, useFromLibrary } from './actions';
+import { isDesktop } from './desktop';
 import { Icon, type IconName } from './icons';
 import { MEDIA, type Item, type Kind } from './library';
 import { media } from './media';
@@ -39,7 +40,7 @@ export function LibraryDrawer({ onClose }: { onClose(): void }) {
   return (
     <section id="library" className="library" aria-label="Library"
       onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } }}>
-      <button ref={first} className="add" onClick={() => picker.current?.click()}><Icon name="plus" size={16} /><span>Add files</span></button>
+      <button ref={first} className="add" onClick={() => (isDesktop ? choose('library') : picker.current?.click())}><Icon name="plus" size={16} /><span>Add files</span></button>
       <input ref={picker} type="file" accept="video/*,image/*,audio/*" multiple hidden
         onChange={(e) => { addToLibrary([...(e.target.files ?? [])]); e.target.value = ''; }} />
       {items.every((i) => i.demo) && <p>Drop videos, pictures and songs anywhere to keep them here.</p>}

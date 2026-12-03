@@ -12,11 +12,12 @@ export interface AppState {
   hint: string | null;    // the hint line's sentence about what is pointed at or focused; null: the default
   library: Item[];        // the media library as last read, the demo pair first (see refreshLibrary)
   libraryOpen: boolean;   // the library drawer is open
+  recent: string[];       // the desktop app's recent projects, newest first; none on the web
 }
 
 const initial = (): AppState => ({
   project: createProject(), selected: null, playing: false, message: null, exporting: null, mediaVersion: 0, projectVersion: 0,
-  hint: null, library: [], libraryOpen: false,
+  hint: null, library: [], libraryOpen: false, recent: [],
 });
 
 let state = initial();

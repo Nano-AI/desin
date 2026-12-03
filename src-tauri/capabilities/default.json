@@ -1,11 +1,18 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "enables the default permissions",
+  "description": "What the page may ask of the app: the open and save dialogs; reading, writing and checking the files picked in them or dropped on the window (the dialog and fs plugins add those, and only those, to the fs scope); the window's title; and hearing of files dropped.",
   "windows": [
     "main"
   ],
   "permissions": [
-    "core:default"
+    "dialog:allow-open",
+    "dialog:allow-save",
+    "fs:allow-read-file",
+    "fs:allow-write-file",
+    "fs:allow-exists",
+    "core:window:allow-set-title",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten"
   ]
 }

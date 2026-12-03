@@ -100,9 +100,15 @@ function parse(text: string): Project {
   if (duration < 0.1 || duration > 600 || bpm < 40 || bpm > 240) return fail();
   const media = isObj(raw.media) ? raw.media : {};
   const str = (v: unknown) => (typeof v === 'string' ? v : null);
+  // the desktop app's paths: kept when they are text no longer than 4096, else dropped
+  const path = (v: unknown) => (typeof v === 'string' && v.length <= 4096 ? v : undefined);
+  const sourcePath = path(media.sourcePath), songPath = path(media.songPath);
   return {
     version: 2, nodes, duration, bpm,
     firstBeat: clamp(num(raw.firstBeat), 0, 60 / bpm), songOffset: clamp(num(raw.songOffset), 0, 86400),
-    media: { source: str(media.source), song: str(media.song) },
+    media: {
+      source: str(media.source), song: str(media.song),
+      ...(sourcePath === undefined ? {} : { sourcePath }), ...(songPath === undefined ? {} : { songPath }),
+    },
   };
 }

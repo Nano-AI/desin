@@ -209,3 +209,14 @@ test('a code node keeps the params its vars name, filling those missing and drop
   expect(p.nodes.n7.vars).toEqual(['x', 'y']);
   expect(p.nodes.n7.params).toEqual({ x: { start: 1000, end: null, from: null }, y: { start: 0, end: null, from: null } });
 });
+test('where the desktop app found the video and the song survives a round trip', () => {
+  const p: Project = { ...createProject(), media: { source: 'rose.mp4', song: 'beat.wav', sourcePath: '/Users/me/rose.mp4', songPath: '/Users/me/beat.wav' } };
+  expect(parseProject(serialise(p))).toEqual(p);
+});
+test('a media path longer than 4096 characters, or not text, is dropped and the project still opens', () => {
+  const media = (sourcePath: unknown, songPath: unknown) =>
+    parseProject(JSON.stringify({ ...createProject(), media: { source: 'a.mp4', song: null, sourcePath, songPath } })).media;
+  expect(media(`/${'a'.repeat(4095)}`, 5)).toStrictEqual({ source: 'a.mp4', song: null, sourcePath: `/${'a'.repeat(4095)}` });
+  expect(media(`/${'a'.repeat(4096)}`, ['/b.wav'])).toStrictEqual({ source: 'a.mp4', song: null });
+  expect(media(null, { path: '/b.wav' })).toStrictEqual({ source: 'a.mp4', song: null });
+});

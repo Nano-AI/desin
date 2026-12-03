@@ -738,6 +738,10 @@ test('of several files dropped, the first project, the first video or picture an
   expect([project?.name, source?.name, song?.name]).toEqual(['c.json', 'b.mp4', 'a.mp3']);
   expect(sortDrop([f('notes.txt', 'text/plain')]).source?.name).toBe('notes.txt');   // so it is told it is not a video
 });
+test('a .desin file dropped is a project; paths dropped on the desktop app are sorted by name before any is read', () => {
+  const dropped = [{ name: 'beat.wav', type: 'audio/wav', path: '/m/beat.wav' }, { name: 'rose.desin', type: '', path: '/p/rose.desin' }];
+  expect(sortDrop(dropped)).toEqual({ project: dropped[1], source: undefined, song: dropped[0] });
+});
 test('a picture that will not open says so', async () => {
   await loadSource(new File(['x'], 'a.png', { type: 'image/png' }));
   expect(store.get().message).toBe("can't open that picture");

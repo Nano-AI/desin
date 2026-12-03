@@ -15,7 +15,8 @@ export interface GraphNode {
 export interface Project {
   version: 2; nodes: Record<NodeId, GraphNode>;
   duration: number; bpm: number; firstBeat: number; songOffset: number;
-  media: { source: string | null; song: string | null };
+  // sourcePath, songPath: where the desktop app last found the video and the song (absolute paths); the web never reads them
+  media: { source: string | null; song: string | null; sourcePath?: string; songPath?: string };
 }
 export interface Edge { to: NodeId; index: number }      // a picture input
 export interface Port { node: NodeId; param: string }    // a slider's or a map's input
