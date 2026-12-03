@@ -3,7 +3,7 @@ import {
   add, addFrom, applyAnalysis, canWire, cancelExport, dropOnWire, offerFor, wire, exportVideo, loadSource, pictureFrom, place, remove,
   replacesSong, say, seek, select, setBpm, setCodeText, setDuration, setFirstBeat, setKeyList, setSlider, setSongOffset, shownParams, tidyUp,
   toggleRamp, unwire, usable, openProject, restore, undo, redo, newProject, sortDrop, missingSong, stillSize,
-  wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad, hint, spacePlays,
+  wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad, hint, spacePlays, scrub, snap,
 } from './actions';
 import { PATHS } from './icons';
 import { GROUP, HINT } from './words';
@@ -16,7 +16,7 @@ import type { NodeId, NodeType, PictureType } from '../model/types';
 import { media, timing } from './media';
 import { GROUPS, rings, type Point } from './Picker';
 import { curve } from './Plot';
-import { format, snap } from './Slider';
+import { format } from './Slider';
 import { clockText, lengthText, shouldCommit } from './Timeline';
 import { clock, history, store } from './store';
 
@@ -395,13 +395,13 @@ test('effect tiles start from the loose wire\'s picture, else the selected pictu
   select(c); expect(pictureFrom({ at: { to: 'out', index: 0 } })).toBe(c);
 });
 test('a card dropped on a wire over another card makes room, in one store update', () => {
-  const g = onOut('glitch');   // source 0, glitch 130, out 260
+  const g = onOut('glitch');   // source 0, glitch 130, out 240
   const c = add('crt', 0, 300); place(c, 150, 0);                               // over the glitch and the out
   let updates = 0; const off = store.subscribe(() => updates++);
   dropOnWire(c, { to: 'out', index: 0 });
   off();
   const xs = (ids: string[]) => ids.map((id) => store.get().project.nodes[id].x);
-  expect(xs(['source', g, c, 'out'])).toEqual([0, 130, 150, 500]);
+  expect(xs(['source', g, c, 'out'])).toEqual([0, 130, 150, 480]);   // out moves one column (240) right
   expect(store.get().project.nodes.out.inputs).toEqual([c]);
   expect(updates).toBe(1);
 });
@@ -462,6 +462,34 @@ test('twenty slider moves inside a second are one undo step; a pause of a second
   expect(store.get().project.nodes[g].params.amount).toEqual({ start: 0.5, end: null, from: null });
   undo(); expect(store.get().project.nodes.out.inputs).toEqual(['source']);    // the wire into out
   now.mockRestore();
+});
+test('a card value dragged moves a step a pixel, a tenth of one when fine, and stays in its range', () => {
+  const g = onOut('glitch');   // amount: 0 to 1 in steps of 0.01
+  const amount = () => store.get().project.nodes[g].params.amount.start;
+  scrub(g, 'amount', 0.5, 10, false); expect(amount()).toBe(0.6);
+  scrub(g, 'amount', 0.5, 10, true); expect(amount()).toBe(0.51);
+  scrub(g, 'amount', 0.5, 3, true); expect(amount()).toBe(0.5);   // on its steps
+  scrub(g, 'amount', 0.5, 1000, false); expect(amount()).toBe(1);
+  scrub(g, 'amount', 0.5, -1000, false); expect(amount()).toBe(0);
+  const s = add('shape', 0, 0);   // sides: 0 to 12 in whole steps
+  scrub(s, 'sides', 0, 7, false); expect(store.get().project.nodes[s].params.sides.start).toBe(7);
+});
+test('ten value drags in a row are one undo step', () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(5000);
+  const g = onOut('glitch');
+  for (let dx = 1; dx <= 10; dx++) scrub(g, 'amount', 0.5, dx, false);
+  expect(store.get().project.nodes[g].params.amount.start).toBe(0.6);
+  undo(); expect(store.get().project.nodes[g].params.amount.start).toBe(0.5);
+  undo(); expect(store.get().project.nodes.out.inputs).toEqual(['source']);   // the step before: the wire into out
+  now.mockRestore();
+});
+test('New, Open, an autosave and the first start replace the project as a whole (the canvas fits it); undo does not', async () => {
+  const version = () => store.get().projectVersion, v = version();
+  newProject('neon'); expect(version()).toBe(v + 1);
+  await openProject(new File([serialise(createProject())], 'x.json')); expect(version()).toBe(v + 2);
+  undo(); redo(); expect(version()).toBe(v + 2);
+  restore(serialise(createProject())); expect(version()).toBe(v + 3);
+  void start(null); expect(version()).toBe(v + 4);   // its graph is set at once; the demo it then fetches never comes
 });
 test('tempo, offsets and length are undoable', () => {
   applyAnalysis({ bpm: 120, firstBeat: 0, hits: none }, 30, 's.mp3');

@@ -12,7 +12,7 @@ test('new project is video -> out', () => {
   expect(pictureOrder(p)).toEqual(['source', 'out']);
   expect(p.version).toBe(2);
   expect(p.nodes.source).toMatchObject({ x: 0, y: 0, inputs: [] });
-  expect(p.nodes.out).toMatchObject({ x: 260, y: 0, inputs: ['source'] });
+  expect(p.nodes.out).toMatchObject({ x: 240, y: 0, inputs: ['source'] });
 });
 test('a mix fed one picture twice, with a branch filled, draws each picture once, inputs first', () => {
   const a = onWire(createProject(), { to: 'out', index: 0 }, 'mix');

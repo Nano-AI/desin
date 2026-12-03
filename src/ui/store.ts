@@ -7,11 +7,13 @@ export interface AppState {
   project: Project; selected: NodeId | null; playing: boolean;
   message: string | null; exporting: { done: number; total: number } | null;
   mediaVersion: number;   // bumped whenever media.ts changes, so components re-read it
+  projectVersion: number; // bumped when the project is replaced as a whole (not by undo), so the canvas fits it to the view
   hint: string | null;    // the hint line's sentence about what is pointed at or focused; null: the default
 }
 
 const initial = (): AppState => ({
-  project: createProject(), selected: null, playing: false, message: null, exporting: null, mediaVersion: 0, hint: null,
+  project: createProject(), selected: null, playing: false, message: null, exporting: null, mediaVersion: 0, projectVersion: 0,
+  hint: null,
 });
 
 let state = initial();

@@ -31,20 +31,20 @@ export function App() {
   const depth = useRef(0);
   const [over, setOver] = useState(false);
   useEffect(() => startPreview(canvas.current!), []);
-  // Fields you type in keep the browser's own undo, except the formula box (see hasOwnUndo). Nothing is undone under an open menu or list: the add menu, or a
-  // list or right-click menu drawn over the page, may name a node the undo would take away.
-  // Space plays and pauses unless it is meant for what has focus (see spacePlays), or the add menu or a dialog is open;
-  // held down, it toggles once.
+  // Fields you type in keep the browser's own undo, except the formula box (see hasOwnUndo). Nothing is undone under an open menu, list or dialog: the add
+  // menu, or a list or right-click menu drawn over the page, may name a node the undo would take away, and the start dialog stands over the editor.
+  // Space plays and pauses unless it is meant for what has focus (see spacePlays), a modifier key is held, or the add
+  // menu or a dialog is open; held down, it toggles once.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target instanceof Element ? e.target : null;
-      if (e.key === ' ' && t && !store.get().exporting && !document.querySelector('.radial, dialog[open]')
-        && spacePlays(t.localName, (t as HTMLInputElement).type, (s) => t.closest(s))) {
+      if (e.key === ' ' && !(e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) && t && !store.get().exporting
+        && !document.querySelector('.radial, dialog[open]') && spacePlays(t.localName, (t as HTMLInputElement).type, (s) => t.closest(s))) {
         e.preventDefault();
         if (!e.repeat) (store.get().playing ? pause : play)();
       }
       if (!(e.metaKey || e.ctrlKey) || (t && hasOwnUndo(t.localName, (t as HTMLInputElement).type, t.getAttribute('aria-label')))
-        || t?.closest('[data-radix-popper-content-wrapper]') || document.querySelector('.radial')) return;
+        || t?.closest('[data-radix-popper-content-wrapper]') || document.querySelector('.radial, dialog[open]')) return;
       const k = e.key.toLowerCase();
       if (k === 'z') { e.preventDefault(); (e.shiftKey ? redo : undo)(); }
       else if (k === 'y' && e.ctrlKey) { e.preventDefault(); redo(); }
@@ -64,27 +64,27 @@ export function App() {
         openDropped([...e.dataTransfer.files]);
       }}>
       <div className="top">
-        {/* each button's word hides on a narrow window; its label and tooltip stay */}
-        <Tip label="New"><button ref={newButton} aria-label="new" inert={busy} onClick={() => startDialog.current?.showModal()}
+        {/* each button's word hides on a narrow window, and only then does its tooltip show; its label stays */}
+        <Tip label="New" narrow><button ref={newButton} aria-label="new" inert={busy} onClick={() => startDialog.current?.showModal()}
           {...hinted('Start a new project from a template.')}><Icon name="new" /><span>New</span></button></Tip>
-        <Tip label="Open"><button aria-label="open" inert={busy} onClick={() => projectPicker.current?.click()}
+        <Tip label="Open" narrow><button aria-label="open" inert={busy} onClick={() => projectPicker.current?.click()}
           {...hinted('Open a saved project file.')}><Icon name="open" /><span>Open</span></button></Tip>
         <input ref={projectPicker} type="file" accept=".json,application/json" hidden
           onChange={(e) => { const f = e.target.files?.[0]; if (f) openProject(f); e.target.value = ''; }} />
-        <Tip label="Save"><button aria-label="save" inert={busy} onClick={saveProject}
+        <Tip label="Save" narrow><button aria-label="save" inert={busy} onClick={saveProject}
           {...hinted('Save this project as a file.')}><Icon name="save" /><span>Save</span></button></Tip>
         <span className="message" role="status">{message}</span>
-        <Tip label="Add song"><button aria-label="Add song" inert={busy} onClick={() => songPicker.current?.click()}
+        <Tip label="Add song" narrow><button aria-label="Add song" inert={busy} onClick={() => songPicker.current?.click()}
           {...hinted('Choose the music the visuals follow.')}><Icon name="song" /><span>Add song</span></button></Tip>
         <input ref={songPicker} type="file" accept="audio/*" hidden
           onChange={(e) => { const f = e.target.files?.[0]; if (f) loadSong(f); e.target.value = ''; }} />
-        <Tip label="Snapshot"><button aria-label="Snapshot" inert={busy} disabled={!ready} onClick={savePng}
+        <Tip label="Snapshot" narrow><button aria-label="Snapshot" inert={busy} disabled={!ready} onClick={savePng}
           {...hinted('Save the current frame as a picture.')}><Icon name="camera" /><span>Snapshot</span></button></Tip>
         {/* Export goes while exporting, with no leave or blur to clear its sentence: its press clears it */}
         {exporting ? <>
           <progress aria-label="export" value={exporting.done} max={exporting.total} />
-          <Tip label="Cancel"><button aria-label="cancel" autoFocus onClick={cancelExport}><Icon name="close" /><span>Cancel</span></button></Tip>
-        </> : <Tip label="Export"><button className="primary" aria-label="export" disabled={!ready} onClick={() => { hint(null); exportVideo(); }}
+          <Tip label="Cancel" narrow><button aria-label="cancel" autoFocus onClick={cancelExport}><Icon name="close" /><span>Cancel</span></button></Tip>
+        </> : <Tip label="Export" narrow><button className="primary" aria-label="export" disabled={!ready} onClick={() => { hint(null); exportVideo(); }}
           {...hinted('Make the finished video file.')}><Icon name="export" /><span>Export</span></button></Tip>}
       </div>
       {/* display: contents, so its children are the app grid's own cells */}

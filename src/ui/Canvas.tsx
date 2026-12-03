@@ -1,12 +1,12 @@
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import {
-  Panel, ReactFlow, ReactFlowProvider, useReactFlow,
+  Background, Panel, ReactFlow, ReactFlowProvider, useConnection, useReactFlow,
   type Connection, type Edge as Wire, type EdgeChangeset, type FinalConnectionState, type Node as Card, type NodeChangeset,
 } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
 import { canMove, moveNode } from '../model/graph';
-import { freeSpot } from '../model/layout';
+import { CARD_W, freeSpot, GRID, onGrid } from '../model/layout';
 import { REGISTRY } from '../model/registry';
 import type { Edge, NodeId, NodeType, Port, Project } from '../model/types';
 import {
@@ -29,7 +29,7 @@ type Menu = { node: NodeId } | { at: At };
 
 const nodeTypes = { card: NodeCard };
 const FIT = { padding: '10%' as const, maxZoom: 1 };
-const CARD_W = 148;
+const SNAP: [number, number] = [GRID, GRID];
 // a wire dragged from a round port (a number's output, a slider) is a number's colour; from a square one, a picture's
 const NUMBER_WIRE = { stroke: 'var(--number)' };
 
@@ -54,6 +54,18 @@ function wiresOf(p: Project, chosen: string | null): Wire<{ at: At }>[] {
   return out;
 }
 
+// The hint line: what is pointed at, or what a wire being dragged can do. Its own component, so pointing at things
+// re-renders only it.
+function HintLine() {
+  const hint = useApp((s) => s.hint);
+  const wiring = useConnection((c) => c.inProgress);
+  return (
+    <Panel position="bottom-center" className="hint" aria-live="off">
+      {wiring ? 'Drop on a dot to connect, or on empty canvas to add a node.' : hint ?? DEFAULT_HINT}
+    </Panel>
+  );
+}
+
 function Flow() {
   const project = useApp((s) => s.project);
   const selected = useApp((s) => s.selected);
@@ -65,7 +77,9 @@ function Flow() {
   const [menu, setMenu] = useState<Menu | null>(null);
   const [numberWire, setNumberWire] = useState(false);
   const canUndo = useApp(() => history.undo.length > 0), canRedo = useApp(() => history.redo.length > 0);
-  const hint = useApp((s) => s.hint);
+  // a project replaced as a whole (New, Open, the first start) is fitted to the view, once its cards are measured
+  const projectVersion = useApp((s) => s.projectVersion);
+  useEffect(() => { requestAnimationFrame(() => void flow.fitView(FIT)); }, [projectVersion, flow]);
   // the add menu closes when the node its loose wire hangs from goes (an undo)
   if (spot?.end && !project.nodes[hangsFrom(spot.end)]) setSpot(null);
   // the right-click menu is drawn outside the app, which goes inert while exporting: it closes instead
@@ -160,7 +174,8 @@ function Flow() {
   };
   const pick = (type: NodeType) => {
     if (!spot) return;
-    const asked = { x: spot.x - CARD_W / 2, y: spot.y - 20 };
+    // the pointer at the middle of the new card's header, on the grid
+    const asked = { x: onGrid(spot.x - CARD_W / 2), y: onGrid(spot.y - 14) };
     const { x, y } = spot.clear ? freeSpot(store.get().project, type, asked.x, asked.y) : asked;
     if (spot.end) addFrom(type, x, y, spot.end); else add(type, x, y);
   };
@@ -180,8 +195,11 @@ function Flow() {
             onNodeContextMenu={(_, card) => setMenu({ node: card.id })} onEdgeContextMenu={(_, w) => setMenu({ at: w.data!.at })}
             onPaneContextMenu={(e) => { e.preventDefault(); openAt(e.clientX, e.clientY); }}
             deleteKeyCode={null} selectionKeyCode={null} multiSelectionKeyCode={null} zoomOnDoubleClick={false}
-            elevateEdgesOnSelect fitView fitViewOptions={FIT} minZoom={0.2} maxZoom={2}
+            elevateEdgesOnSelect fitView fitViewOptions={FIT} minZoom={0.2} maxZoom={2} snapToGrid snapGrid={SNAP}
             forceColorMode="dark">
+            {/* a dot on every grid point, on the canvas's black (the library draws its dots half a gap off; offset puts
+                them back) */}
+            <Background gap={GRID} offset={GRID / 2} color="var(--line)" bgColor="var(--bg)" />
             <Panel position="bottom-left" className="tools">
               <button aria-label="add" {...hinted('Add a node. You can also right-click the canvas.')} onClick={() => {
                 const r = box.current!.getBoundingClientRect();
@@ -194,7 +212,7 @@ function Flow() {
               <Tip label="redo"><button aria-label="redo" disabled={!canRedo} onClick={redo}><Icon name="redo" /></button></Tip>
               <Tip label="fit"><button aria-label="fit" onClick={() => void flow.fitView(FIT)}><Icon name="fit" /></button></Tip>
             </Panel>
-            <Panel position="bottom-center" className="hint" aria-live="off">{hint ?? DEFAULT_HINT}</Panel>
+            <HintLine />
           </ReactFlow>
           {spot && <Picker types={offerFor(spot.end)} from={pictureFrom(spot.end)} at={spot.at} box={spot.box}
             onPick={pick} onClose={() => setSpot(null)} />}

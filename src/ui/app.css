@@ -37,7 +37,7 @@ select, textarea { background: var(--bg); border: 1px solid var(--line); }
 select, textarea, input { border-radius: var(--r-field); }
 button { display: inline-flex; align-items: center; justify-content: center; padding: 0; background: var(--bg); border: 1px solid var(--line);
   border-radius: var(--r-control); cursor: pointer; transition: scale 120ms var(--ease); }
-button:hover:not(:disabled), .react-flow__node:hover .card { border-color: var(--text-2); }
+button:hover:not(:disabled) { border-color: var(--text-2); }
 button:disabled { color: var(--text-2); cursor: default; }
 /* pressed: `scale` rather than `transform`, so it adds to a button's own transform (the add menu's tiles) */
 button:active:not(:disabled) { scale: .97; }
@@ -49,13 +49,15 @@ button:active:not(:disabled) { scale: .97; }
 /* a button with a word: its icon, then the word */
 .top button, .tools button { height: 32px; gap: 6px; padding: 0 6px; }
 .top button span, .tools button span { margin-right: 4px; }
-/* on a narrow window the top bar's buttons keep only their icons; label and tooltip still name them */
+/* on a narrow window the top bar's buttons keep only their icons; label and tooltip still name them. On a wide one the
+   word does, so the tooltip would only repeat it. */
 @media (max-width: 899px) {
   .top button { width: 32px; padding: 0; }
   .top button span { display: none; }
 }
-/* the one filled button */
-.top .primary { background: var(--text); border-color: var(--text); color: var(--bg); }
+@media (min-width: 900px) { .tip.narrow { display: none; } }
+/* the one filled button; its white edge stays white when pointed at */
+.top .primary, .top .primary:hover:not(:disabled) { background: var(--text); border-color: var(--text); color: var(--bg); }
 .top .primary:disabled { color: var(--bg); opacity: .4; }
 .top progress { appearance: none; width: 120px; height: 2px; border: 0; background: var(--line); }
 .top progress::-webkit-progress-bar { background: var(--line); }
@@ -97,36 +99,54 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 
 /* the library's base styles sit in a layer, so these win */
 .react-flow { background: var(--bg); }
+/* wires take their pins' colours: white for a picture, pink for a number */
 .react-flow__edge.picture .react-flow__edge-path { stroke: var(--picture); stroke-width: 2px; }
-.react-flow__edge.number .react-flow__edge-path { stroke: var(--number); stroke-width: 1.5px; }
+.react-flow__edge.number .react-flow__edge-path { stroke: var(--number); stroke-width: 2px; }
 .react-flow__edge.selected .react-flow__edge-path, .react-flow__edge:focus-visible .react-flow__edge-path { stroke-width: 4px; }
 .react-flow__connection-path { stroke: var(--picture); stroke-width: 2px; }
-/* the library's credit stays, quiet, bottom right; the tools are bottom left, over the hint line */
+/* the library's credit stays, quiet, bottom right; the tools are bottom left, above the hint line's two lines */
 .react-flow__attribution { margin: 4px 8px; padding: 0; background: transparent; font-size: 10px; }
 .react-flow__attribution a { color: var(--text-2); }
-.tools { display: flex; gap: 2px; padding: 4px; margin: 0 8px 28px; font-size: 13px; }
+.tools { display: flex; gap: 2px; padding: 4px; margin: 0 8px 44px; font-size: 13px; }
 .tools button { background: none; border-color: transparent; }
 .tools button:hover:not(:disabled) { background: var(--raised); border-color: transparent; }
-/* the hint line: what is pointed at, bottom centre, one line, clear of the credit */
-.hint { width: max-content; max-width: calc(100% - 200px); margin: 0 0 6px; transform: translateX(-50%); overflow: hidden;
-  white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: var(--text-2); pointer-events: none; }
+/* the hint line: what is pointed at, bottom centre, wrapping to a second line before it is cut short. Below the tools,
+   only the credit (about 70 px) needs room at its sides. */
+.hint { width: max-content; max-width: calc(100% - 2 * 72px); margin: 0 0 6px; transform: translateX(-50%);
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; text-align: center;
+  font-size: 12px; line-height: 16px; color: var(--text-2); pointer-events: none; }
 
-/* a node: picture nodes show their picture, number nodes their value and its trace; a row per param below.
-   Its size is estimated in src/model/layout.ts (cardHeight); keep the two in step. */
-.card { position: relative; width: 144px; padding: 1px 1px 5px; border: 1px solid var(--line); background: var(--bg); color: var(--text-2); font-size: 12px; }
-.react-flow__node.selected .card { padding: 0 0 4px; border: 2px solid var(--text); }
-.card canvas { display: block; width: 144px; height: 81px; }
-.card .name { position: relative; display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; color: var(--text); font-size: 13px; }
-.card.number .name { color: var(--number); }
-.card .value { color: var(--text); font-variant-numeric: tabular-nums; }
-.card .trace { display: block; width: 132px; height: 24px; margin: 0 6px 4px; }
-.card .row { position: relative; padding: 1px 8px 1px 14px; line-height: 18px; }
-.card .remove { position: absolute; top: -34px; right: -2px; width: 28px; height: 28px; }
-/* ports: square for pictures, round for numbers; a param's port fills with the colour of what is wired in */
-.react-flow__handle.port { width: 8px; height: 8px; min-width: 0; min-height: 0; box-sizing: border-box; border: 0; border-radius: 0; background: var(--picture); }
+/* A node: a 28 px header (its group's bar and mark, its name, a number's value now), a picture's 176 x 99 thumbnail or
+   a number's 32 px trace, a 22 px row per param shown (pin, name, value), and 6 px below. Its size is worked out in
+   src/model/layout.ts (cardHeight, CARD_W); keep the two in step. Its edge is an outline, so it takes no room and
+   selecting it moves nothing. --g is its group's colour. */
+.card { position: relative; width: 176px; padding-bottom: 6px; border-radius: var(--r-card); background: var(--surface);
+  outline: 1px solid var(--line); outline-offset: -1px; color: var(--text-2); font-size: 12px; }
+.react-flow__node-card { border-radius: var(--r-card); }   /* the focus ring follows the corners */
+.react-flow__node:hover .card { outline-color: var(--text-2); }
+.react-flow__node.selected .card { outline: 2px solid var(--text); }
+.card .head { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 10px; border-top-left-radius: var(--r-card);
+  box-shadow: inset 3px 0 var(--g); color: var(--text); font-size: 13px; }
+.card .head svg { flex: none; color: var(--g); }
+.card .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .value { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.card canvas { display: block; width: 176px; height: 99px; }
+.card .trace { width: 160px; height: 32px; margin: 0 8px; }
+.card .row { position: relative; display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 10px 0 14px; }
+.card .row > span { flex: none; }
+/* a value of its own is dragged sideways to change it; a wired one names what drives it, in that wire's colour, cut
+   short if it does not fit */
+.card .row .value { flex: 0 1 auto; margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--text); }
+.card .row .value.nodrag { cursor: ew-resize; touch-action: none; }
+.card .row .value.from-picture { color: var(--picture); }
+.card .row .value.from-number { color: var(--number); }
+.card .remove { position: absolute; top: -34px; right: 0; width: 28px; height: 28px; background: var(--surface); }
+/* pins: a white square takes or gives a picture, a pink circle a number; a param's is a ring (square for a map) that
+   fills with the colour of what is wired in */
+.react-flow__handle.port { width: 10px; height: 10px; min-width: 0; min-height: 0; box-sizing: border-box; border: 0; border-radius: 0; background: var(--picture); }
 .react-flow__handle.port::before { content: ''; position: absolute; inset: -6px; }   /* easier to grab than it looks */
 .port.number { background: var(--number); border-radius: 50%; }
-.port.param { border: 1.5px solid var(--text-2); border-radius: 50%; background: var(--bg); }
+.port.param { border: 1.5px solid var(--text-2); border-radius: 50%; background: var(--surface); }
 .port.param.map { border-radius: 0; }
 .port.from-picture { border-color: var(--picture); background: var(--picture); }
 .port.from-number { border-color: var(--number); background: var(--number); }

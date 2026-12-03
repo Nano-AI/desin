@@ -53,7 +53,7 @@ function reaches(p: Project, start: NodeId, goal: NodeId): boolean {
 export function createProject(): Project {
   return {
     version: 2,
-    nodes: { source: makeNode('source', 'source', [], 0, 0), out: makeNode('out', 'out', ['source'], 260, 0) },
+    nodes: { source: makeNode('source', 'source', [], 0, 0), out: makeNode('out', 'out', ['source'], 240, 0) },
     duration: 10, bpm: 120, firstBeat: 0, songOffset: 0,
     media: { source: null, song: null },
   };

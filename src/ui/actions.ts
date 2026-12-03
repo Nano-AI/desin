@@ -1,15 +1,15 @@
 import { analyse, type Analysis } from '../audio/analyse';
 import type * as Exporter from '../export/exportMp4';
-import { compile, MAX_CODE } from '../model/expr';
+import { MAX_CODE } from '../model/expr';
 import { parseProject, serialise } from '../model/file';
 import {
   addNode, connectParam, connectPicture, disconnect, MAX_NODES, moveNode, needsVideo, removeNode, setCode, setKeys, setParam,
   setPosition,
 } from '../model/graph';
-import { makeRoom, tidy } from '../model/layout';
+import { forgetUses, makeRoom, shownParams, tidy } from '../model/layout';
 import { EFFECTS, MAKERS, NUMBERS, REGISTRY, type NodeDef, type ParamDef } from '../model/registry';
 import { TEMPLATES } from '../model/templates';
-import type { Edge, GraphNode, Key, NodeId, NodeType, Port, Project } from '../model/types';
+import type { Edge, Key, NodeId, NodeType, Port, Project } from '../model/types';
 import { media, noSong, timing, type SongFrom } from './media';
 import { resultPng } from './preview';
 import { clock, forget, history, store, type AppState } from './store';
@@ -54,7 +54,7 @@ function step(back: boolean): void {
   history.undo = back ? history.undo.slice(0, -1) : [...history.undo, cur];
   history.redo = back ? [...history.redo, cur] : history.redo.slice(0, -1);
   history.key = '';
-  lastUses.clear();   // its node ids may name other nodes now
+  forgetUses();   // its node ids may name other nodes now
   clock.t = Math.min(clock.t, project.duration);
   const { selected } = store.get();
   store.set({ project, selected: selected && project.nodes[selected] ? selected : null, message: null });
@@ -155,18 +155,8 @@ export function pictureFrom(end?: End): NodeId {
   const loose = end && 'from' in end ? end.from : null;
   return picture(loose) ? loose : picture(selected) ? selected : 'source';
 }
-// The params a node shows, on its card and in the panel: all of them, except that a code node shows only the inputs its
-// formula reads and those wired (so a wire never goes out of sight). While its formula does not compile, a code node
-// keeps the inputs of the last one that did, so rows do not come and go while typing.
-const lastUses = new Map<NodeId, ReadonlySet<string>>();
-export function shownParams(node: GraphNode): ParamDef[] {
-  const defs = REGISTRY[node.type].params;
-  if (node.type !== 'code') return defs;
-  const c = compile(node.code ?? '');
-  if (c.ok) lastUses.set(node.id, c.uses);
-  const uses = lastUses.get(node.id);
-  return defs.filter((d) => node.params[d.name].from !== null || !!uses?.has(d.name));
-}
+// the params a node shows, on its card and in the panel (the model decides, so the layout sizes cards to match)
+export { shownParams };
 export function unwire(at: Edge | Port): void { commit(disconnect(now(), at)); }
 // every wire into and out of a node, in one step; the node stays where it is
 export function disconnectNode(id: NodeId): void {
@@ -210,6 +200,19 @@ export function tidyUp(): void { commit(tidy(now())); }
 export function select(node: NodeId | null): void { store.set({ selected: node, message: null }); }
 export function setSlider(node: NodeId, name: string, patch: { start?: number; end?: number }): void {
   commit(setParam(now(), node, name, patch), {}, `slider:${node}:${name}`);
+}
+// a typed or dragged value, kept in the param's range and put on its nearest step
+export function snap(v: number, d: Pick<ParamDef, 'min' | 'max' | 'step'>): number {
+  const k = Math.round((Math.min(d.max, Math.max(d.min, v)) - d.min) / d.step);
+  const decimals = (String(d.step).split('.')[1] ?? '').length;
+  return Math.min(d.max, Number((d.min + k * d.step).toFixed(decimals)));
+}
+// A card's value dragged dx pixels from where it was (`from`): a step a pixel, a tenth of one when fine. Through
+// setSlider, so one drag is one undo step.
+export function scrub(node: NodeId, name: string, from: number, dx: number, fine: boolean): void {
+  const n = now().nodes[node];
+  const d = n && REGISTRY[n.type].params.find((x) => x.name === name);
+  if (d) setSlider(node, name, { start: snap(from + dx * d.step * (fine ? 0.1 : 1), d) });
 }
 export function toggleRamp(node: NodeId, name: string): void {
   const { start, end } = now().nodes[node].params[name];
@@ -416,15 +419,18 @@ export function saveProject(): void {
 
 // The project a file holds, to replace the current one; anything unreadable throws before anything changes. With a song
 // loaded its offset is kept inside the song; without one it waits, as the parser left it, for the song to come back.
+// the store's patch for a project replaced as a whole: the canvas fits it to the view
+const replaced = (): Partial<AppState> => ({ projectVersion: store.get().projectVersion + 1 });
+
 function adopt(text: string): Project {
   const project = parseProject(text);
   clock.t = 0;
-  lastUses.clear();   // its node ids may name other nodes now
+  forgetUses();   // its node ids may name other nodes now
   return media.songDuration > 0 ? retime(project, project.bpm, project.firstBeat, project.songOffset) : project;
 }
 
 export async function openProject(file: File): Promise<void> {
-  try { commit(adopt(await file.text()), { selected: null, playing: false }); } catch { say("that file isn't a desin project"); }
+  try { commit(adopt(await file.text()), { selected: null, playing: false, ...replaced() }); } catch { say("that file isn't a desin project"); }
 }
 
 // the autosaved text at startup, where the history begins; a missing or unreadable one is dropped silently
@@ -433,7 +439,7 @@ export function restore(text: string | null): void {
   try {
     const project = adopt(text);
     forget();
-    store.set({ project, selected: null, playing: false, message: null });
+    store.set({ project, selected: null, playing: false, message: null, ...replaced() });
   } catch { /* discarded */ }
 }
 
@@ -442,13 +448,13 @@ export function restore(text: string | null): void {
 export function newProject(template = 'empty'): void {
   const p = now(), source = media.sourceFile !== null, song = media.songFile !== null;
   clock.t = 0;
-  lastUses.clear();
+  forgetUses();
   commit({
     ...(TEMPLATES.find((t) => t.id === template) ?? TEMPLATES[0]).build(),
     ...(source ? { duration: p.duration } : {}),
     ...(song ? { bpm: p.bpm, firstBeat: p.firstBeat } : {}),
     media: { source: source ? p.media.source : null, song: song ? p.media.song : null },
-  }, { selected: null }, 'new');
+  }, { selected: null, ...replaced() }, 'new');
   if (!source) loadDemo(demoWanted(now().media, { source, song }), true);
 }
 
@@ -493,7 +499,7 @@ export async function loadDemo(want: { source: boolean; song: boolean }, fresh =
 // the usual rule (a bare graph), as when its video is dropped again.
 export async function start(saved: string | null): Promise<void> {
   if (saved === null) {
-    store.set({ project: TEMPLATES.find((t) => t.id === 'terminal')!.build() });
+    store.set({ project: TEMPLATES.find((t) => t.id === 'terminal')!.build(), ...replaced() });
     forget();
   } else restore(saved);
   await loadDemo(demoWanted(now().media, { source: media.sourceFile !== null, song: media.songFile !== null }), saved === null);

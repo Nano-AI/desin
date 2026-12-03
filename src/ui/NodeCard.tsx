@@ -1,13 +1,43 @@
 import { Handle, Position, type NodeProps } from '@xyflow/react';
+import type { CSSProperties, PointerEvent } from 'react';
+import { HEAD, THUMB } from '../model/layout';
 import { REGISTRY } from '../model/registry';
-import { nameOf, remove, shownParams } from './actions';
+import type { NodeId } from '../model/types';
+import { hinted, nameOf, remove, scrub, shownParams } from './actions';
 import { Icon } from './icons';
 import { registerThumb, registerTrace, registerValue } from './preview';
-import { useApp } from './store';
+import { format } from './Slider';
+import { store, useApp } from './store';
 import { Tip } from './Tip';
+import { GROUP, HINT } from './words';
 
-const THUMB_H = 81;
+const OUT = hinted("Drag to another node's dot to connect.");
+const PICTURE_IN = hinted('Takes a picture.');
+const NUMBER_IN = hinted('Takes a number, so it changes over time.');
+const MAP_IN = hinted('Takes a picture, used as a map.');
 
+// A value dragged sideways. It changes once the pointer has moved 3 px, so a click still selects the card; pressing or
+// letting go of Shift carries on from the value reached, at the new speed.
+function startScrub(e: PointerEvent<HTMLElement>, node: NodeId, name: string, start: number): void {
+  if (e.button !== 0) return;
+  const el = e.currentTarget;
+  let x0 = e.clientX, from = start, fine = e.shiftKey, moved = false;
+  el.setPointerCapture(e.pointerId);
+  const move = (m: globalThis.PointerEvent) => {
+    if (!moved && Math.abs(m.clientX - x0) < 3) return;
+    moved = true;
+    if (m.shiftKey !== fine) {
+      fine = m.shiftKey; x0 = m.clientX;
+      from = store.get().project.nodes[node]?.params[name]?.start ?? from;
+    }
+    scrub(node, name, from, m.clientX - x0, fine);
+  };
+  el.addEventListener('pointermove', move);
+  el.addEventListener('lostpointercapture', () => el.removeEventListener('pointermove', move), { once: true });
+}
+
+// A node, top to bottom: a header with its group's mark, its name and, for a number, its value now; its picture or
+// its trace; then a row per param it shows, with the param's pin, name and value.
 export function NodeCard({ id }: NodeProps) {
   const project = useApp((s) => s.project);
   const selected = useApp((s) => s.selected === id);
@@ -15,31 +45,39 @@ export function NodeCard({ id }: NodeProps) {
   if (!node) return null;   // removed; the canvas drops it on its next render
   const def = REGISTRY[node.type];
   const picture = def.family === 'picture';
-  const name = nameOf(project, id);
-  const out = node.type !== 'out' &&
-    <Handle id="out" type="source" position={Position.Right} className={`port ${def.family}`}
-      style={picture ? { top: 1 + THUMB_H / 2 } : undefined} />;
+  const group = node.type === 'source' || node.type === 'out' ? null : def.group;   // in no group of the add menu
+  const style = { '--g': group ? `var(--g-${group})` : 'var(--text-2)' } as CSSProperties;
   return (
-    <div className={`card ${def.family}`}>
-      {picture ? <>
-        <canvas ref={(c) => registerThumb(id, c)} width={288} height={162} />
-        <div className="name">{name}</div>
-        {node.inputs.map((_, i) => (
-          <Handle key={i} id={`in${i}`} type="target" position={Position.Left} className="port picture"
-            style={{ top: 1 + (THUMB_H * (i + 1)) / (node.inputs.length + 1) }} />
-        ))}
-        {out}
-      </> : <>
-        <div className="name">{name}<span className="value" ref={(el) => registerValue(id, el)} />{out}</div>
-        <canvas className="trace" ref={(c) => registerTrace(id, c)} width={264} height={48} />
-      </>}
+    <div className={`card ${def.family}`} style={style}>
+      <div className="head" {...hinted(HINT[node.type])}>
+        <Icon name={group ? GROUP[group].icon : 'film'} size={14} />
+        <span className="name">{nameOf(project, id)}</span>
+        {!picture && <span className="value" ref={(el) => registerValue(id, el)} />}
+      </div>
+      {picture
+        ? <canvas ref={(c) => registerThumb(id, c)} width={352} height={198} />
+        : <canvas className="trace" ref={(c) => registerTrace(id, c)} width={320} height={64} />}
+      {node.inputs.map((_, i) => (
+        <Handle key={i} id={`in${i}`} type="target" position={Position.Left} className="port picture" {...PICTURE_IN}
+          style={{ top: HEAD + (THUMB * (i + 1)) / (node.inputs.length + 1) }} />
+      ))}
+      {node.type !== 'out' && <Handle id="out" type="source" position={Position.Right} className={`port ${def.family}`} {...OUT}
+        style={{ top: picture ? HEAD + THUMB / 2 : HEAD / 2 }} />}
       {shownParams(node).map((d) => {
-        const from = node.params[d.name].from;
+        const { start, end, from } = node.params[d.name];
         const kind = from === null ? '' : ` from-${REGISTRY[project.nodes[from].type].family}`;
+        // only a value of its own, not moving between two marks, is dragged
+        const free = from === null && end === null && !d.map;
         return (
           <div key={d.name} className="row">
-            <Handle id={`p:${d.name}`} type="target" position={Position.Left} className={`port param${d.map ? ' map' : ''}${kind}`} />
-            {d.name}
+            <Handle id={`p:${d.name}`} type="target" position={Position.Left} className={`port param${d.map ? ' map' : ''}${kind}`}
+              {...(d.map ? MAP_IN : NUMBER_IN)} />
+            <span>{d.name}</span>
+            <span className={`value${kind}${free ? ' nodrag nopan' : ''}`}
+              onPointerDown={free ? (e) => startScrub(e, id, d.name, start) : undefined}>
+              {from !== null ? nameOf(project, from)
+                : d.map ? '' : end === null ? format(start, d.step) : `${format(start, d.step)} → ${format(end, d.step)}`}
+            </span>
           </div>
         );
       })}

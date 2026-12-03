@@ -22,7 +22,7 @@ test('every template saves and opens unchanged, shows a picture, names no media,
     const nodes = Object.values(p.nodes);
     for (const a of nodes) for (const b of nodes) {
       if (a === b) continue;
-      const overlap = a.x < b.x + CARD_W && b.x < a.x + CARD_W && a.y < b.y + cardHeight(b.type) && b.y < a.y + cardHeight(a.type);
+      const overlap = a.x < b.x + CARD_W && b.x < a.x + CARD_W && a.y < b.y + cardHeight(b) && b.y < a.y + cardHeight(a);
       expect(overlap, `${t.id}: ${a.id} and ${b.id}`).toBe(false);
     }
   }

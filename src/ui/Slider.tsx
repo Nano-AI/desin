@@ -1,7 +1,7 @@
 import { useEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import type { ParamDef } from '../model/registry';
 import type { NodeId, Param } from '../model/types';
-import { setSlider, toggleRamp } from './actions';
+import { setSlider, snap, toggleRamp } from './actions';
 import { Icon } from './icons';
 import { shouldCommit } from './Timeline';
 import { Tip } from './Tip';
@@ -10,13 +10,6 @@ type Range = Pick<ParamDef, 'min' | 'max' | 'step'>;
 
 // a slider's value as shown: integers for whole steps, two decimals otherwise
 export const format = (v: number, step: number) => (step >= 1 ? String(Math.round(v)) : v.toFixed(2));
-
-// a typed value, kept in the param's range and put on its nearest step
-export function snap(v: number, d: Range): number {
-  const k = Math.round((Math.min(d.max, Math.max(d.min, v)) - d.min) / d.step);
-  const decimals = (String(d.step).split('.')[1] ?? '').length;
-  return Math.min(d.max, Number((d.min + k * d.step).toFixed(decimals)));
-}
 
 // The value, typed: committed on Enter or on leaving the box, put back on Escape. It follows the slider.
 function ValueBox({ value, def, label, onCommit }: { value: number; def: Range; label: string; onCommit(v: number): void }) {
