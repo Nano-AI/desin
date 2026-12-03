@@ -1,4 +1,4 @@
-import { MAX_CODE, MAX_VARS, renameIn, validVar } from './expr';
+import { MAX_CODE, MAX_VARS, renameIn, tokens, validVar } from './expr';
 import { paramDefs, REGISTRY, type ParamDef } from './registry';
 import type { Edge, GraphNode, Key, NodeId, NodeType, Param, Port, Project } from './types';
 
@@ -184,13 +184,19 @@ export function addVar(p: Project, node: NodeId, name?: string): Project {
   return withNode(p, { ...n, vars: [...vars, v], params: { ...n.params, [v]: { start: 0, end: null, from: null } } });
 }
 
-// keeps its place, value and wire, and the formula reads it by its new name
+// Keeps its place, value and wire, and the formula reads it by its new name. Refused: a name the formula already
+// reads (a built-in, or a name the script sets; any name in it, while it is being typed), which would become this
+// variable too; and a formula made longer than MAX_CODE, which no file could hold.
 export function renameVar(p: Project, node: NodeId, from: string, to: string): Project {
   const n = p.nodes[node];
   const vars = n?.vars ?? [];
   if (n?.type !== 'code' || !vars.includes(from) || !validVar(to) || vars.includes(to)) return p;
+  const old = n.code ?? '';
+  if (tokens(old).some((t) => t.kind === 'name' && t.text === to)) return p;
+  const code = renameIn(old, from, to);
+  if (code.length > MAX_CODE) return p;
   const params = Object.fromEntries(Object.entries(n.params).map(([k, v]) => [k === from ? to : k, v]));
-  return withNode(p, { ...n, vars: vars.map((v) => (v === from ? to : v)), params, code: renameIn(n.code ?? '', from, to) });
+  return withNode(p, { ...n, vars: vars.map((v) => (v === from ? to : v)), params, code });
 }
 
 // the formula is left as written: where it still reads the name, it says so

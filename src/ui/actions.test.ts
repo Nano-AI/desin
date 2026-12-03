@@ -275,6 +275,15 @@ test('a name that is taken or not a valid name is refused with a message, and no
     expect(store.get().project).toBe(before);
   }
   expect(history.undo).toHaveLength(steps);
+  // a formula the new name would make too long for a file, and a name the formula already reads
+  setCodeText(c, `${Array(400).fill('a').join('+')}+t`);
+  const long = store.get().project;
+  for (const to of ['abcdefghijkl', 't']) {
+    say(null);
+    expect(renameVariable(c, 'a', to), to).toBe(false);
+    expect(store.get().message).toBe("That name can't be used");
+    expect(store.get().project).toBe(long);
+  }
 });
 test('a number wire dropped on a code node\'s + pin makes a variable named after it, in one undo step', () => {
   const c = add('code', 0, 0); const k = add('kick', 0, 0); const g = onOut('glitch');

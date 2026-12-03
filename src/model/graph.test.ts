@@ -3,6 +3,7 @@ import {
   addNode, addVar, allPictures, canMove, connectParam, connectPicture, createProject, disconnect, MAX_NODES, moveNode,
   needsVideo, pictureOrder, plugVar, removeNode, removeVar, renameVar, setCode, setKeys, setParam, setPosition, validId,
 } from './graph';
+import { MAX_CODE } from './expr';
 import { onWire } from './fixtures';
 import { parseProject, serialise } from './file';
 import { MAKERS, REGISTRY } from './registry';
@@ -329,6 +330,27 @@ test('renameVar keeps the value and the wire, and renames the whole name whereve
   for (const to of ['b', 'a', 'sin', 'not', '', 'Speed', '1x', 'thirteenchars']) expect(renameVar(two, c.id, 'a', to), to).toBe(two);
   expect(renameVar(two, c.id, 'nope', 'x')).toBe(two);
   expect(renameVar(two, k.id, 'decay', 'x')).toBe(two);
+});
+test('renameVar refuses a name the formula already reads, which the rename would merge with the variable', () => {
+  const c = addNode(createProject(), 'code', 0, 0);
+  const p = setCode(addVar(c.project, c.id), c.id, 'a + t');
+  expect(renameVar(p, c.id, 'a', 't')).toBe(p);                                          // the built-in t
+  expect(renameVar(p, c.id, 'a', 'speed').nodes[c.id].code).toBe('speed + t');
+  const script = setCode(p, c.id, 'x = a * 2\nfor i in 1..3 { x += i }\nx');
+  for (const to of ['x', 'i']) expect(renameVar(script, c.id, 'a', to), to).toBe(script);   // names the script sets
+  const typing = setCode(p, c.id, 'a + y +');                                             // not compiling yet
+  expect(renameVar(typing, c.id, 'a', 'y')).toBe(typing);
+});
+test('renameVar refuses a rename that would make the formula longer than MAX_CODE, which no file could hold', () => {
+  const c = addNode(createProject(), 'code', 0, 0);
+  const uses = (n: number) => setCode(addVar(c.project, c.id), c.id, Array(n).fill('a').join('+'));
+  const probe = uses(400);                                                                // 799 characters
+  expect(renameVar(probe, c.id, 'a', 'abcdefghijkl')).toBe(probe);                       // would be 5199
+  expect(renameVar(uses(667), c.id, 'a', 'ab').nodes[c.id].code).toHaveLength(MAX_CODE);  // exactly full still fits
+  const over = uses(668);
+  expect(renameVar(over, c.id, 'a', 'ab')).toBe(over);
+  const renamed = renameVar(uses(667), c.id, 'a', 'ab');
+  expect(parseProject(serialise(renamed))).toEqual(renamed);
 });
 test('removeVar drops the variable, its value and its wire, and leaves the formula as written', () => {
   const c = addNode(createProject(), 'code', 0, 0); const k = addNode(c.project, 'kick', 0, 0);

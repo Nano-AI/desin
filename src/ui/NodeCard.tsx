@@ -1,5 +1,5 @@
-import { Handle, Position, type NodeProps } from '@xyflow/react';
-import type { CSSProperties, PointerEvent } from 'react';
+import { Handle, Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
+import { useEffect, useRef, type CSSProperties, type PointerEvent } from 'react';
 import { HEAD, THUMB } from '../model/layout';
 import { REGISTRY } from '../model/registry';
 import type { NodeId } from '../model/types';
@@ -44,6 +44,14 @@ export function NodeCard({ id }: NodeProps) {
   const project = useApp((s) => s.project);
   const selected = useApp((s) => s.selected === id);
   const node = project.nodes[id];
+  // The library finds a card's pins again only when the card changes size. A renamed variable's pin keeps its place
+  // under a new id (and an undo can do the same), so it is told, or the wire into that pin would be lost from view.
+  const update = useUpdateNodeInternals();
+  const pins = node ? shownParams(node).map((d) => d.name).join(' ') : '';
+  const was = useRef(pins);
+  useEffect(() => {
+    if (was.current !== pins) { was.current = pins; update(id); }
+  }, [pins, id, update]);
   if (!node) return null;   // removed; the canvas drops it on its next render
   const def = REGISTRY[node.type];
   const picture = def.family === 'picture';
