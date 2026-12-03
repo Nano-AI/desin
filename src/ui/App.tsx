@@ -39,12 +39,12 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target instanceof Element ? e.target : null;
       if (e.key === ' ' && !(e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) && t && !store.get().exporting
-        && !document.querySelector('.radial, dialog[open]') && spacePlays(t.localName, (t as HTMLInputElement).type, (s) => t.closest(s))) {
+        && !document.querySelector('.radial:not([inert]), dialog[open]') && spacePlays(t.localName, (t as HTMLInputElement).type, (s) => t.closest(s))) {
         e.preventDefault();
         if (!e.repeat) (store.get().playing ? pause : play)();
       }
       if (!(e.metaKey || e.ctrlKey) || (t && hasOwnUndo(t.localName, (t as HTMLInputElement).type, t.getAttribute('aria-label')))
-        || t?.closest('[data-radix-popper-content-wrapper]') || document.querySelector('.radial, dialog[open]')) return;
+        || t?.closest('[data-radix-popper-content-wrapper]') || document.querySelector('.radial:not([inert]), dialog[open]')) return;
       const k = e.key.toLowerCase();
       if (k === 'z') { e.preventDefault(); (e.shiftKey ? redo : undo)(); }
       else if (k === 'y' && e.ctrlKey) { e.preventDefault(); redo(); }

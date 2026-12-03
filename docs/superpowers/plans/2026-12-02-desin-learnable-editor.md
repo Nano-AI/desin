@@ -275,3 +275,43 @@ comment   := '//' to the end of the line
 **Tests** (plain node): the recent list (adding an existing path moves it to the front; the ninth drops the oldest); project round trip keeps `sourcePath` and `songPath`; a path longer than 4096 characters or not a string is dropped; file-name helpers.
 
 **Check (controller):** `cargo` builds without warnings promoted to errors; the app starts; the web build's output does not contain the Tauri packages.
+
+---
+
+### Task 8: A value node, and counting, totalling and normalising over time
+
+Added on 2 December after the owner asked: "are there any accumulator variables or ways we can accumulate inside the code blocks? do we have variable blocks we can use?" They then asked: "is there a normalize function as well ... like taking the max or something and dividing it so you get a percentage of total". Runs after Task 6 and before Task 7.
+
+**Files:**
+- Create: `src/model/history.ts`, `src/model/history.test.ts`
+- Modify: `src/model/types.ts`, `src/model/registry.ts`, `src/model/params.ts` (+ test), `src/model/file.test.ts`, `src/ui/words.ts`, `src/ui/actions.test.ts` (the menu's group sizes), `src/model/templates.ts` only if a test needs it
+
+**Interfaces:**
+- `NumberType` gains `'value' | 'count' | 'total' | 'normalize'`. Registry entries (labels are the type names):
+  `value`: group `logic`, params `[wide('value', 0)]`. Its output is that number (a wired number passes through).
+  `count`: group `time`, params `[wide('a', 0)]`. Its output is how many times `a` has risen from below 0.5 to 0.5 or more between time 0 and now.
+  `total`: group `time`, params `[wide('a', 0), p('rate', -100, 100, 0.01, 1)]`. Its output is `rate` times the sum of `a` over time from 0 to now, in units of `a` per second (a constant 2 gives 6 after three seconds at rate 1).
+  `normalize`: group `logic`, params `[wide('a', 0)]`. Its output is `(a - lowest) / (highest - lowest)`, where lowest and highest are `a`'s lowest and highest values over the whole clip; 0 when `a` never changes.
+- `NUMBERS` order: `value` first in the logic run (before `add`) and `normalize` after `between`; `count` and `total` after `keys` in the time run.
+- `HINT`: value "One number you set here and use in many places." · count "Counts how many times a number has jumped above 0.5." · total "Adds a number up over time, so it keeps growing." · normalize "Rescales a number so its lowest is 0 and its highest is 1."
+- Produces `src/model/history.ts`: `export const STEP = 1 / 30` and `export function running(p: Project, id: NodeId, timing: Timing, input: (t: number) => number): { count: Float64Array; total: Float64Array; lo: number; hi: number }`: for each k from 0 to `ceil(p.duration / STEP)`, `count[k]` is the rises seen in samples 0..k and `total[k]` is the trapezoid sum of the input up to `k * STEP`; `lo` and `hi` are the lowest and highest samples. The result is remembered per project object, node and timing (a `WeakMap` keyed by the project; the timing compared by `bpm`, `firstBeat`, `songOffset` and the identity of `hits`), so a second call with the same three does no work.
+
+**Requirements:**
+- The picture stays a pure function of time: `count` and `total` at time t depend only on the project, the timing and t. They are worked out from the start of the clip, never from the frame before. Reading t = 5 then t = 1 gives the same as reading t = 1 first.
+- `params.ts` evaluates the node's input at each sample time with a fresh memo per sample (as `numberValue` does), then reads the arrays: `count` at `floor(t / STEP)`; `total` interpolated between the two samples round t. Times past the clip's end read the last sample.
+- An edit anywhere in the project makes a new project object, so the arrays are worked out again; nothing else invalidates them.
+- Loops stay impossible: these nodes are wired like any number node, and the existing loop refusal covers them.
+- `// ponytail:` the whole clip is sampled on the first read after each edit (18,001 samples of the upstream graph for a ten-minute clip); sample lazily up to the time asked for if dragging a slider upstream ever stutters.
+
+**Tests** (plain node):
+- `value`: 0.3 gives 0.3; wired from a `time` node it follows time.
+- `count` of a kick node with hits at 1, 2 and 3 s: 0 at 0.5 s, 1 at 1.5 s, 2 at 2.5 s, 3 at 3.5 s and at the clip's end.
+- `total` of a `value` node at 2: 6 at 3 s within 1e-6; with `rate` 0.5: 3; of `time` itself at 2 s: 2 within 1e-3.
+- order: reading 5 s then 1 s equals reading 1 s on a fresh project; changing the value node to 4 doubles the total; new `hits` (a new timing) change the count.
+- cost: the second read at another time on the same project calls the input zero more times (count the calls).
+- a 600 s clip with a ten-node chain upstream: the first read returns in under 500 ms.
+- a `total` whose input is another `total` works (a parabola for a constant input).
+- `normalize` of `time` on a 10 s clip: 0 at the start, 0.5 at 5 s, 1 at the end; of a `value` node (never changes): 0; of a kick: its peaks read 1 and it never leaves 0..1.
+- file round trip with the four new node types; the add menu's group sizes test reflects logic 10 and time 7.
+
+**Browser check (controller):** kick → count → move's `turn` through a code node `count * 30` turns the picture a step on every kick and holds; scrubbing back shows the earlier steps; the export matches.

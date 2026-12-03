@@ -13,6 +13,7 @@ import type { Edge, Key, NodeId, NodeType, Port, Project } from '../model/types'
 import { media, noSong, timing, type SongFrom } from './media';
 import { resultPng } from './preview';
 import { clock, forget, history, store, type AppState } from './store';
+import { GROUP } from './words';
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const finite = (v: number, fallback: number) => (Number.isFinite(v) ? v : fallback);
@@ -147,6 +148,15 @@ export function offerFor(end?: End): NodeType[] {
   if (end && !now().nodes[hangsFrom(end)]) return [];
   const full = Object.keys(now().nodes).length >= MAX_NODES;
   return end && !full ? OFFER.filter((type) => addJoined(now(), type, 0, 0, end).project !== now()) : OFFER;
+}
+// What typing in the add menu finds among `types`: those whose name, kind or group holds the words, in any case; names
+// that start with them first, otherwise in the order given (the menu's). At most ten, one ring's worth.
+export function searchNodes(types: NodeType[], query: string): NodeType[] {
+  const q = query.toLowerCase();
+  if (!q) return [];
+  const starts = (t: NodeType) => REGISTRY[t].label.toLowerCase().startsWith(q);
+  const found = types.filter((t) => [REGISTRY[t].label, t, GROUP[REGISTRY[t].group].label].some((w) => w.toLowerCase().includes(q)));
+  return [...found.filter(starts), ...found.filter((t) => !starts(t))].slice(0, 10);
 }
 // the picture a new effect would be wired from: the loose wire's picture, else the selected picture, else the video
 export function pictureFrom(end?: End): NodeId {

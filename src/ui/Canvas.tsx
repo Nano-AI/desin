@@ -22,8 +22,9 @@ import { DEFAULT_HINT } from './words';
 
 type At = Edge | Port;
 // where the picker puts the new node (x, y on the canvas) and stands (at, in the canvas box), the loose wire the node
-// should join, if any, and whether the node should move to the nearest place clear of other cards
-type Spot = { x: number; y: number; at: Point; box: Box; end?: End; clear?: boolean };
+// should join, if any, and whether the node should move to the nearest place clear of other cards; n counts the
+// openings, so a menu opened while the last one folds away replaces it
+type Spot = { x: number; y: number; at: Point; box: Box; end?: End; clear?: boolean; n: number };
 // what a right-click menu is open on: a card, or a wire
 type Menu = { node: NodeId } | { at: At };
 
@@ -114,10 +115,10 @@ function Flow() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target instanceof Element ? e.target : null;
-      // fields, lists, the panel, the open picker and the lists and menus drawn over the page handle their own keys; the
-      // interface is inert while exporting, and the canvas while the start dialog is open
-      if (spot || e.defaultPrevented || t?.closest('input, textarea, select, .knobs, [data-radix-popper-content-wrapper]') || store.get().exporting
-        || document.querySelector('dialog[open]')) return;
+      // fields, lists, the panel, the open picker (not one folding away) and the lists and menus drawn over the page
+      // handle their own keys; the interface is inert while exporting, and the canvas while the start dialog is open
+      if (e.defaultPrevented || t?.closest('input, textarea, select, .knobs, [data-radix-popper-content-wrapper]') || store.get().exporting
+        || document.querySelector('.radial:not([inert]), dialog[open]')) return;
       const wired = chosen === null ? undefined : edges.find((w) => w.id === chosen);
       if (e.key === 'Escape') { setChosen(null); select(null); }
       // only from the canvas (not its tool buttons), or with nothing focused: a key meant for a button removes nothing
@@ -128,7 +129,7 @@ function Flow() {
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
-  }, [chosen, edges, spot]);
+  }, [chosen, edges]);
 
   const onNodesChange = (changes: NodeChangeset<Card>) => {
     for (const c of changes) {
@@ -166,7 +167,8 @@ function Flow() {
   };
   const openAt = (x: number, y: number, end?: End, clear = false) => {
     const r = box.current!.getBoundingClientRect();
-    setSpot({ ...flow.screenToFlowPosition({ x, y }), at: { x: x - r.left, y: y - r.top }, box: { width: r.width, height: r.height }, end, clear });
+    setSpot({ ...flow.screenToFlowPosition({ x, y }), at: { x: x - r.left, y: y - r.top }, box: { width: r.width, height: r.height }, end, clear,
+      n: (spot?.n ?? 0) + 1 });
   };
   const onDoubleClick = (e: ReactMouseEvent) => {
     const t = e.target as Element;
@@ -214,7 +216,7 @@ function Flow() {
             </Panel>
             <HintLine />
           </ReactFlow>
-          {spot && <Picker types={offerFor(spot.end)} from={pictureFrom(spot.end)} at={spot.at} box={spot.box}
+          {spot && <Picker key={spot.n} types={offerFor(spot.end)} from={pictureFrom(spot.end)} at={spot.at} box={spot.box}
             onPick={pick} onClose={() => setSpot(null)} />}
         </div>
       </ContextMenu.Trigger>

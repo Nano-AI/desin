@@ -3,7 +3,7 @@ import {
   add, addFrom, applyAnalysis, canWire, cancelExport, dropOnWire, offerFor, wire, exportVideo, loadSource, pictureFrom, place, remove,
   replacesSong, say, seek, select, setBpm, setCodeText, setDuration, setFirstBeat, setKeyList, setSlider, setSongOffset, shownParams, tidyUp,
   toggleRamp, unwire, usable, openProject, restore, undo, redo, newProject, sortDrop, missingSong, stillSize,
-  wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad, hint, spacePlays, scrub, snap,
+  wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad, hint, spacePlays, scrub, snap, searchNodes,
 } from './actions';
 import { PATHS } from './icons';
 import { GROUP, HINT } from './words';
@@ -14,7 +14,7 @@ import { REGISTRY } from '../model/registry';
 import { TEMPLATES } from '../model/templates';
 import type { NodeId, NodeType, PictureType } from '../model/types';
 import { media, timing } from './media';
-import { GROUPS, rings, type Point } from './Picker';
+import { GROUPS, movedFrom, rings, type Point } from './Picker';
 import { curve } from './Plot';
 import { format } from './Slider';
 import { clockText, lengthText, shouldCommit } from './Timeline';
@@ -327,48 +327,72 @@ test('a picture let go offers the look, tone, warp and blend groups\' types', ()
   expect(new Set(offer.map((t) => REGISTRY[t].group))).toEqual(new Set(['look', 'tone', 'warp', 'blend']));
   expect(inGroups(offer).slice(0, 4).flat()).toEqual(offer);   // every type, in its group's place
 });
-const SIZE = 86;
-const apart = (ps: Point[], why: string) => {
-  for (let i = 0; i < ps.length; i++) for (let j = i + 1; j < ps.length; j++)
-    expect(Math.hypot(ps[i].x - ps[j].x, ps[i].y - ps[j].y), `${why}: ${i} and ${j}`).toBeGreaterThanOrEqual(SIZE - 1e-9);
-};
-const inside = (ps: Point[], box: { width: number; height: number }, why: string) => {
-  for (const p of ps) {
-    expect(p.x - SIZE / 2, why).toBeGreaterThanOrEqual(-1e-9); expect(p.x + SIZE / 2, why).toBeLessThanOrEqual(box.width + 1e-9);
-    expect(p.y - SIZE / 2, why).toBeGreaterThanOrEqual(-1e-9); expect(p.y + SIZE / 2, why).toBeLessThanOrEqual(box.height + 1e-9);
-  }
-};
+// the menu's tiles as boxes round their centres: a group's 76 x 60, an item's 92 x 78
+type Tile = Point & { w: number; h: number };
+const tilesOf = ({ inner, outer }: { inner: Point[]; outer: Point[] }): Tile[] =>
+  [...inner.map((p) => ({ ...p, w: 76, h: 60 })), ...outer.map((p) => ({ ...p, w: 92, h: 78 }))];
+const overlap = (a: Tile, b: Tile) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
+// how far a tile's nearest point is from p
+const gap = (p: Point, t: Tile) => Math.hypot(Math.max(0, Math.abs(t.x - p.x) - t.w / 2), Math.max(0, Math.abs(t.y - p.y) - t.h / 2));
 // every group of the full menu open in turn (look's 7 and logic's 8 the largest), and the four groups a picture wire offers
 const PICTURE_SIZES = GROUP_SIZES.slice(0, 4);
 const cases: [number[], number | null][] = [...GROUP_SIZES.map((_, i): [number[], number] => [GROUP_SIZES, i]), [GROUP_SIZES, null],
-  [PICTURE_SIZES, 0], [PICTURE_SIZES, null], [[10], 0], [[5, 8], 1], [[4], 0]];
-test('the menu keeps every item apart and inside the canvas, even from a corner', () => {
-  for (const box of [{ width: 800, height: 600 }, { width: 1000, height: 800 }]) {
-    for (const at of [{ x: 0, y: 0 }, { x: box.width, y: box.height }, { x: box.width, y: 0 }, { x: box.width / 2, y: box.height / 2 }]) {
+  [PICTURE_SIZES, 0], [PICTURE_SIZES, null], [[10], 0], [[5, 8], 1], [[4], 0], [[1], 0], [[0], 0]];
+test('the menu\'s tiles never overlap each other or the hub, and stay inside a canvas at least 620 across, even from a corner', () => {
+  for (const box of [{ width: 800, height: 600 }, { width: 1000, height: 800 }, { width: 1400, height: 700 }, { width: 900, height: 500 },
+    { width: 300, height: 300 }]) {
+    const { width: w, height: h } = box;
+    for (const at of [{ x: 0, y: 0 }, { x: w, y: 0 }, { x: 0, y: h }, { x: w, y: h }, { x: w / 2, y: h / 2 }]) {
       for (const [sizes, open] of cases) {
-        const { inner, outer } = rings(at, box, sizes, open);
-        const why = `${box.width}x${box.height} ${sizes} open ${open} at ${at.x},${at.y}`;
-        expect(inner, why).toHaveLength(sizes.length > 1 ? sizes.length : 0);
-        expect(outer, why).toHaveLength(sizes.length === 1 ? sizes[0] : open === null ? 0 : sizes[open]);
-        apart([...inner, ...outer], why); inside([...inner, ...outer], box, why);
+        const r = rings(at, box, sizes, open);
+        const why = `${w}x${h} ${sizes} open ${open} at ${at.x},${at.y}`;
+        expect(r.inner, why).toHaveLength(sizes.length > 1 ? sizes.length : 0);
+        expect(r.outer, why).toHaveLength(sizes.length === 1 ? sizes[0] : open === null ? 0 : sizes[open]);
+        expect(r.hub, `${why}: room in the hub for its words`).toBeGreaterThanOrEqual(80);
+        const tiles = tilesOf(r);
+        for (let i = 0; i < tiles.length; i++) {
+          for (let j = i + 1; j < tiles.length; j++) expect(overlap(tiles[i], tiles[j]), `${why}: ${i} and ${j}`).toBe(false);
+          expect(gap(r.c, tiles[i]), `${why}: ${i} and the hub`).toBeGreaterThan(r.hub);
+          // as drawn, scaled by k about c: inside once the canvas is 620 across, or whenever it needed scaling less than 0.7
+          if (Math.min(w, h) < 620 && r.k === 0.7) continue;
+          const { k, c } = r, t = { x: c.x + k * (tiles[i].x - c.x), y: c.y + k * (tiles[i].y - c.y), w: k * tiles[i].w, h: k * tiles[i].h };
+          const e = 1e-9;
+          expect(t.x - t.w / 2 >= -e && t.x + t.w / 2 <= w + e && t.y - t.h / 2 >= -e && t.y + t.h / 2 <= h + e, `${why}: ${i} inside`).toBe(true);
+        }
       }
     }
   }
 });
-test('on a short canvas the rings shrink to fit, and never overlap even when they cannot', () => {
-  for (const box of [{ width: 800, height: 420 }, { width: 800, height: 390 }, { width: 800, height: 360 }, { width: 800, height: 200 }, { width: 300, height: 300 }]) {
-    for (const [sizes, open] of cases) {
-      const { inner, outer } = rings({ x: 400, y: 0 }, box, sizes, open);
-      apart([...inner, ...outer], `${box.width}x${box.height} ${sizes} open ${open}`);
-    }
-  }
-  // too short for the picture wire's full menu, tall enough for a smaller one
-  const box = { width: 800, height: 420 };
-  const { inner, outer } = rings({ x: 400, y: 0 }, box, PICTURE_SIZES, 0);
-  inside([...inner, ...outer], box, 'shrunk');
-  // eight groups need a ring of at least 112 for their own size: the whole menu fits a canvas 490 high
-  const tall = { width: 800, height: 490 };
-  for (const open of [0, 7]) { const r = rings({ x: 400, y: 0 }, tall, GROUP_SIZES, open); inside([...r.inner, ...r.outer], tall, `8 groups open ${open}`); }
+test('pointing in the add menu counts once the pointer has moved 6 px from where the menu opened', () => {
+  // opened at 100, 50 in a canvas whose corner is at 300, 40 on the page: the spot is 400, 90 there
+  const at = { x: 100, y: 50 }, rect = { left: 300, top: 40 };
+  expect(movedFrom(at, rect, 400, 90)).toBe(false);
+  expect(movedFrom(at, rect, 405, 90)).toBe(false);
+  expect(movedFrom(at, rect, 404, 94)).toBe(false);   // 5.7 px
+  expect(movedFrom(at, rect, 406, 90)).toBe(true);
+  expect(movedFrom(at, rect, 400, 84)).toBe(true);
+  expect(movedFrom(at, rect, 100, 50)).toBe(true);   // the canvas's own frame is not the page's
+});
+test('a canvas shorter than the menu draws it smaller, down to 0.7', () => {
+  const k = (side: number) => rings({ x: 0, y: 0 }, { width: 1000, height: side }, GROUP_SIZES, 0).k;
+  expect(k(800)).toBe(1);
+  expect(k(603)).toBe(1);
+  expect(k(500)).toBeCloseTo(0.83, 2);
+  expect(k(300)).toBe(0.7);
+  expect(rings({ x: 0, y: 0 }, { width: 1000, height: 500 }, [4], 0).k).toBe(1);   // a smaller menu needs less
+});
+test('typing in the add menu finds a type by its name, its kind or its group, names that start with the words first', () => {
+  const all = offerFor();
+  expect(searchNodes(all, 'gl')).toEqual(['glitch', 'glow']);
+  expect(searchNodes(all, 'GL')).toEqual(['glitch', 'glow']);
+  expect(searchNodes(all, 'bend')).toEqual(['mirror', 'move', 'wave', 'displace']);   // the warp group's label
+  expect(searchNodes(all, 'pixelate')).toEqual(['pixelate']);                         // its kind, shown as "pixels"
+  expect(searchNodes(all, 'colour')).toEqual(['colour', 'edge', 'glow', 'rgbsplit', 'palette', 'blur']);
+  expect(searchNodes(all, '')).toEqual([]);
+  expect(searchNodes(all, 'zzz')).toEqual([]);
+  expect(searchNodes(all, 'e')).toHaveLength(10);
+  for (const q of 'abcdefghijklmnopqrstuvwxyz0123456789') expect(searchNodes(all, q).length, q).toBeLessThanOrEqual(10);
+  expect(searchNodes(offerFor({ from: 'source' }), 'time')).toEqual([]);   // only what is offered
 });
 test('the clock reads position / length', () => {
   expect(clockText(4, 12.2)).toBe('0:04 / 0:12');
