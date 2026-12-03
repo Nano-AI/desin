@@ -1,7 +1,7 @@
 import type { RefObject } from 'react';
 import { TEMPLATES } from '../model/templates';
 import { DEMO_CREDIT, DEMO_CREDIT_URL, newProject, openRecent } from './actions';
-import { baseName, folderOf } from './desktop';
+import { baseName, folderOf, isDesktop } from './desktop';
 import { useApp } from './store';
 
 // The starting points New offers, in a native modal dialog: it keeps focus inside while open, and Escape or a click on
@@ -27,7 +27,8 @@ export function StartDialog({ ref, onClose }: { ref: RefObject<HTMLDialogElement
           ))}
         </div>
         <button className="cancel" onClick={close}>Cancel</button>
-        <a href={DEMO_CREDIT_URL} target="_blank" rel="noreferrer">{DEMO_CREDIT}</a>
+        {/* the app opens no other windows, so there the credit is plain text (an anchor with no link) */}
+        {isDesktop ? <a>{DEMO_CREDIT}</a> : <a href={DEMO_CREDIT_URL} target="_blank" rel="noreferrer">{DEMO_CREDIT}</a>}
       </div>
     </dialog>
   );

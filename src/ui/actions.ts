@@ -11,10 +11,10 @@ import { EFFECTS, MAKERS, NUMBERS, paramDefs, REGISTRY, type NodeDef, type Param
 import { TEMPLATES } from '../model/templates';
 import type { Edge, Key, NodeId, NodeType, Port, Project } from '../model/types';
 import {
-  baseName, diskLibrary, isDesktop, pathOf, pick, pickSave, readPath, readRecent, remember, setTitle, typeOf, withExt, writePath,
-  writeRecent, type Choice,
+  baseName, diskLibrary, isDesktop, pathOf, pick, pickSave, readPath, readRecent, remember, setTitle, withExt, writePath, writeRecent,
+  type Choice,
 } from './desktop';
-import { backend, idOf, kindOf, measure, order, setBackend, type Item } from './library';
+import { backend, idOf, kindOf, measure, order, setBackend, typeOf, type Item } from './library';
 import { media, noSong, timing, type SongFrom } from './media';
 import { resultPng } from './preview';
 import { clock, forget, history, store, type AppState } from './store';
@@ -33,6 +33,16 @@ export const hinted = (text: string) => ({
 export function play(): void { store.set({ playing: true, message: null }); }
 export function pause(): void { store.set({ playing: false, message: null }); }
 
+// The desktop app's project file: the one the project on screen was opened from or last saved to, which Save writes
+// to; null when there is none, and then Save asks. It follows the project through undo and redo: each project put in
+// the history keeps the file it had then. The window is titled with its name.
+let projectPath: string | null = null;
+const projectFiles = new WeakMap<Project, string | null>();
+function follow(path: string | null): void {
+  projectPath = path;
+  if (isDesktop) void setTitle(path);
+}
+
 // A graph function that refuses, or changes nothing, returns the same project: then the store is left untouched.
 // Every change is recorded for undo, at most 100 steps back. `key` names what an edit changes: the same key again within
 // a second of the last (one slider drag, one burst of typing) is folded into that step; '' is never folded.
@@ -40,6 +50,7 @@ function commit(project: Project, patch: Partial<AppState> = {}, key = ''): bool
   const before = now();
   if (project === before) return false;
   const t = Date.now();
+  projectFiles.set(before, projectPath);
   if (!key || key !== history.key || t - history.at > 1000) history.undo = [...history.undo, before].slice(-100);
   Object.assign(history, { redo: [], key, at: t });
   store.set({ ...patch, project, message: null });
@@ -62,9 +73,11 @@ function step(back: boolean): void {
   history.undo = back ? history.undo.slice(0, -1) : [...history.undo, cur];
   history.redo = back ? [...history.redo, cur] : history.redo.slice(0, -1);
   history.key = '';
+  projectFiles.set(cur, projectPath);
   clock.t = Math.min(clock.t, project.duration);
   const { selected } = store.get();
   store.set({ project, selected: selected && project.nodes[selected] ? selected : null, message: null });
+  follow(projectFiles.get(then) ?? null);
   void relink();
 }
 export const undo = () => step(true);
@@ -476,13 +489,10 @@ export async function loadSong(file: File, still = () => true): Promise<void> {
   else say("this browser can't play that song");
 }
 
-// The desktop app's project file: Save writes to it, the window is titled with its name, and what is saved or exported
-// is offered its name; null for a project not saved or opened from a file.
-let projectPath: string | null = null;
+// what is saved or exported is offered the project file's name; a file opened or saved goes to the top of the recents
 const named = (ext: string) => withExt(projectPath ?? 'Untitled', ext);
 function opened(path: string | null): void {
-  projectPath = path;
-  void setTitle(path);
+  follow(path);
   if (path) keepRecent(remember(store.get().recent, path));
 }
 function keepRecent(recent: string[]): void { store.set({ recent }); writeRecent(recent); }
@@ -700,12 +710,29 @@ export async function useFromLibrary(id: string): Promise<void> {
   if (!file) { say('That item is no longer in the library'); return refreshLibrary(); }
   await (kindOf(file) === 'song' ? loadSong(file) : loadSource(file));
 }
+// The library item being dragged out of the drawer. In the app the window, not the page, may hear it dropped (as a drop
+// with no files): whichever hears the drop first takes the item, so it is used once. It is let go when the drag leaves
+// the window or is cancelled; not at dragend, which the page may hear before the window's drop reaches it.
+let dragged: string | null = null;
+export function dragItem(id: string): void { dragged = id; }
+const taken = () => { const id = dragged; dragged = null; return id; };
+// a library item dropped on the page: on the web as ever, in the app only if the window has not taken it already
+export function dropItem(id: string): void { if (!isDesktop || taken()) void useFromLibrary(id); }
+// What the desktop app's window hears of a drag: files from outside, with their paths, or, with none, a library item
+// dragged out of the drawer. Returns whether something it takes is over the window (the drop frame shows).
+export function windowDrag(type: 'enter' | 'drop' | 'leave', paths: string[]): boolean {
+  if (type === 'enter') return paths.length > 0 || dragged !== null;
+  if (type === 'leave') dragged = null;
+  else if (paths.length) void openDroppedPaths(paths);
+  else { const id = taken(); if (id) void useFromLibrary(id); }
+  return false;
+}
 // The video or picture, and the song, a project names but has not loaded: in the desktop app first from the path the
 // project file gives, while that path still ends in the name; else from the library where it holds a file of that
 // name (the newest). A song that is the video's own sound comes back with the video; the demo is never in the library
 // (start loads it). Nothing is stored again. The media is loaded and the project stays as it was: the undo steps, the
-// length (a load fits a bare graph to its clip) and the timing are put back. A library that cannot be read leaves the
-// prompts.
+// length (a load fits a bare graph to its clip) and the timing are put back. A file that cannot be read, or a library
+// that cannot be, leaves its prompt.
 // ponytail: undo steps and length or timing changes made while the files load are replaced by those kept (graph edits
 // stay); a video's own sound, analysed after relink is done, clears the undo steps as it does for a dropped video
 export async function relink(): Promise<void> {
@@ -721,8 +748,12 @@ export async function relink(): Promise<void> {
       const i = order(await (items ??= backend.list())).find((i) => i.name === name && (asSong || i.kind !== 'song'));
       return i ? backend.file(i.id) : null;
     };
-    const find = async (name: string | null, path: string | undefined, asSong: boolean) =>
-      (isDesktop && path && baseName(path) === name ? await readPath(path).catch(() => null) : null) ?? fromLibrary(name, asSong);
+    // each file stands alone: one that cannot be found or read is left to its prompt, and the other still loads
+    const find = async (name: string | null, path: string | undefined, asSong: boolean): Promise<File | null> => {
+      try {
+        return (isDesktop && path && baseName(path) === name ? await readPath(path).catch(() => null) : null) ?? await fromLibrary(name, asSong);
+      } catch { return null; }
+    };
     const [s, g] = await Promise.all([wantSource ? find(source, sourcePath, false) : null, wantSong ? find(song, songPath, true) : null]);
     const steps = { undo: history.undo, redo: history.redo }, before = now();
     // A file the user dropped meanwhile wins: each load gives way, just before it would be used, to one that came in

@@ -5,8 +5,9 @@ import {
   setSlider, setSongOffset, shownParams, tidyUp,
   toggleRamp, unwire, usable, openProject, restore, undo, redo, newProject, sortDrop, missingSong, stillSize,
   wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad, hint, spacePlays, scrub, snap, searchNodes,
-  wireTargets, addToLibrary, removeFromLibrary, relink, openMedia, useFromLibrary,
+  wireTargets, addToLibrary, removeFromLibrary, relink, openMedia, useFromLibrary, saveProject, dragItem, dropItem, windowDrag,
 } from './actions';
+import { readPath } from './desktop';
 import { idOf, setBackend, type Backend, type Item, type Kind } from './library';
 import { PATHS } from './icons';
 import { GROUP, HINT } from './words';
@@ -16,13 +17,25 @@ import { createProject, MAX_NODES } from '../model/graph';
 import { serialise } from '../model/file';
 import { REGISTRY } from '../model/registry';
 import { TEMPLATES } from '../model/templates';
-import type { NodeId, NodeType, PictureType } from '../model/types';
+import type { NodeId, NodeType, PictureType, Project } from '../model/types';
 import { media, timing } from './media';
 import { GROUPS, movedFrom, rings, type Point } from './Picker';
 import { curve } from './Plot';
 import { format } from './Slider';
 import { clockText, lengthText, shouldCommit } from './Timeline';
 import { clock, history, store } from './store';
+
+// The desktop app, where a test turns it on: its save dialog (answering `answer`), its writes and its window title are
+// recorded here; reading a file by path is the real code, over a stub disk.
+const desktop = vi.hoisted(() => ({ on: false, title: null as string | null, asked: [] as string[], answer: null as string | null, written: [] as string[][] }));
+vi.mock('./desktop', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./desktop')>()),
+  get isDesktop() { return desktop.on; },
+  pickSave: async (path: string) => { desktop.asked.push(path); return desktop.answer; },
+  writePath: async (path: string, blob: Blob) => { desktop.written.push([path, await blob.text()]); },
+  setTitle: async (path: string | null) => { desktop.title = path; },
+  writeRecent: () => {},
+}));
 
 // The media library in memory, as IndexedDB is not in node; `put` rejects when the browser's space is used up.
 function memory(full = false): Backend {
@@ -42,6 +55,7 @@ beforeEach(() => {
   store.reset(); Object.assign(media, { sourceFile: null, video: null });
   vi.unstubAllGlobals(); vi.stubGlobal('fetch', () => new Promise(() => {}));
   setBackend(memory());
+  Object.assign(desktop, { on: false, title: null, asked: [], answer: null, written: [] });
 });
 
 // a song decoded, as a browser would: three seconds of silence
@@ -1115,4 +1129,71 @@ test('a file with no type is sorted by its name, as the library sorts it', async
   expect(sortDrop([new File([], 'notes.txt', { type: 'text/plain' }), mp3, webm])).toEqual({ project: undefined, source: webm, song: mp3 });
   await loadSource(webm);
   expect(store.get().message).toBe("this browser can't play that video");   // node plays none; not "not a video"
+});
+
+// the desktop app: a project file on disk, read by the real code; and what Save wrote, as [path, length]
+const onDisk = (path: string, p: Project) =>
+  readPath(path, async () => ({ exists: async () => true, readFile: async () => new TextEncoder().encode(serialise(p)) }));
+const lasting = (duration: number): Project => ({ ...createProject(), duration });
+const writes = () => desktop.written.map(([path, text]) => [path, JSON.parse(text).duration]);
+test('in the app, Save writes the project on screen to the file it came from, through undo and redo', async () => {
+  desktop.on = true;
+  await openProject(await onDisk('/p/A.desin', lasting(11)));
+  await openProject(await onDisk('/p/B.desin', lasting(22)));
+  expect(desktop.title).toBe('/p/B.desin');
+  undo();
+  expect(desktop.title).toBe('/p/A.desin');
+  await saveProject();
+  redo();
+  expect(desktop.title).toBe('/p/B.desin');
+  await saveProject();
+  expect(desktop.asked).toEqual([]);
+  expect(writes()).toEqual([['/p/A.desin', 11], ['/p/B.desin', 22]]);
+  expect(store.get().recent).toEqual(['/p/B.desin', '/p/A.desin']);   // undo and redo do not reorder it
+});
+test('in the app, New leaves the project with no file, so Save asks; undoing New brings the file back', async () => {
+  desktop.on = true;
+  await openProject(await onDisk('/p/A.desin', lasting(11)));
+  newProject();
+  expect(desktop.title).toBeNull();
+  await saveProject();   // asked, and cancelled: nothing written
+  expect([desktop.asked, desktop.written]).toEqual([['Untitled.desin'], []]);
+  undo();
+  await saveProject();
+  expect(writes()).toEqual([['/p/A.desin', 11]]);
+  // Save as asks, offering the file's own place, and the project moves to the file chosen
+  desktop.answer = '/p/C.desin';
+  await saveProject(true);
+  expect(desktop.asked.at(-1)).toBe('/p/A.desin');
+  expect(desktop.title).toBe('/p/C.desin');
+});
+test('in the app, a library item dragged out of the drawer is used once, whether the window or the page hears the drop', async () => {
+  decodesSongs();
+  const lib = memory();
+  let reads = 0;
+  setBackend({ ...lib, file: (id) => { reads++; return lib.file(id); } });
+  await addToLibrary([new File(['beat'], 'beat.wav', { type: 'audio/wav' })], measured);
+  const id = idOf('beat.wav', 4);
+  desktop.on = true;
+  dragItem(id); windowDrag('drop', []); dropItem(id);           // the window hears it first
+  dragItem(id); dropItem(id); windowDrag('drop', []);           // the page does
+  dragItem(id); windowDrag('leave', []); windowDrag('drop', []);   // dragged out of the window, or cancelled
+  expect(reads).toBe(2);
+  desktop.on = false;
+  dropItem(id);   // the web uses the drop the page hears, as before
+  expect(reads).toBe(3);
+  await vi.waitFor(() => expect(media.songFile?.name).toBe('beat.wav'));
+  await new Promise((r) => setTimeout(r));
+});
+test('each file relink looks for stands alone: a song that cannot be read leaves the video to load', async () => {
+  const waiting = playsVideos(12);
+  const lib = memory();
+  setBackend({ ...lib, file: async (id) => { if (id.endsWith('beat.wav')) throw new Error('unreadable'); return lib.file(id); } });
+  await addToLibrary([new File(['clip'], 'clip.mp4', { type: 'video/mp4' }), new File(['beat'], 'beat.wav', { type: 'audio/wav' })], measured);
+  restore(serialise({ ...createProject(), media: { source: 'clip.mp4', song: 'beat.wav' } }));
+  const run = relink();
+  await vi.waitFor(() => expect(waiting).toHaveLength(1));
+  waiting[0](); await run;
+  expect(media.sourceFile?.name).toBe('clip.mp4');
+  expect(missingSong()).toBe('beat.wav');
 });

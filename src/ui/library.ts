@@ -4,12 +4,23 @@ export type Kind = 'video' | 'picture' | 'song';
 // seconds: 0 for a picture; thumb: a small JPEG data URL for a video or picture, null for a song
 export interface Item { id: string; name: string; kind: Kind; size: number; added: number; seconds: number; thumb: string | null; demo?: true }
 
-// what a file is: by its type, or by its name when it has none (a browser gives some .webm files no type)
-const EXT: [RegExp, Kind][] = [[/\.(mp4|m4v|mov|webm|mkv)$/i, 'video'], [/\.(png|jpe?g|gif|webp|avif)$/i, 'picture'], [/\.(mp3|wav|m4a|aac|ogg|opus|flac)$/i, 'song']];
+// The type of a file by its extension, for the videos, pictures and songs the app takes: what a file with no type is
+// taken for, the type the desktop app gives a file it reads from disk (WebKit plays a video only with its type), and
+// what its open dialogs offer.
+const MIME = new Map([
+  ['mp4', 'video/mp4'], ['m4v', 'video/mp4'], ['mov', 'video/quicktime'], ['webm', 'video/webm'], ['mkv', 'video/x-matroska'],
+  ['png', 'image/png'], ['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'], ['gif', 'image/gif'], ['webp', 'image/webp'], ['avif', 'image/avif'],
+  ['mp3', 'audio/mpeg'], ['wav', 'audio/wav'], ['m4a', 'audio/mp4'], ['aac', 'audio/aac'], ['ogg', 'audio/ogg'], ['opus', 'audio/ogg'],
+  ['flac', 'audio/flac'],
+]);
+export const typeOf = (name: string): string => MIME.get(/\.([^./\\]+)$/.exec(name)?.[1].toLowerCase() ?? '') ?? '';
 const TYPE = new Map<string, Kind>([['video', 'video'], ['image', 'picture'], ['audio', 'song']]);
+// what a file is: by its type, or by its name when it has none (a browser gives some .webm files no type)
 export function kindOf(file: { name: string; type: string }): Kind | null {
-  return file.type ? TYPE.get(file.type.split('/')[0]) ?? null : EXT.find(([ext]) => ext.test(file.name))?.[1] ?? null;
+  return TYPE.get((file.type || typeOf(file.name)).split('/')[0]) ?? null;
 }
+// the extensions of the files of these kinds
+export const extensions = (...kinds: Kind[]): string[] => [...MIME].filter(([, t]) => kinds.includes(TYPE.get(t.split('/')[0])!)).map(([e]) => e);
 // two files with the same name and size are the same item; a demo item's id starts with a letter, so never one of these
 export const idOf = (name: string, size: number): string => `${size}:${name}`;
 // the demo items first, then the newest first

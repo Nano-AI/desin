@@ -1,6 +1,6 @@
 // The desktop app (Tauri): the system's file dialogs, files read and written where they are on disk, the window's
 // title, files dropped on the window, recent projects, and a library that leaves its files where they are.
-import type { Backend, Item } from './library';
+import { extensions, typeOf, type Backend, type Item } from './library';
 
 // A desktop build (Tauri sets TAURI_ENV_PLATFORM for the commands that build it) running in the app. A web build has
 // it unset: every branch below that loads a Tauri module is dead there, and the build leaves the modules out.
@@ -21,22 +21,13 @@ export const folderOf = (path: string): string => path.slice(0, Math.max(1, cut(
 // a file name or path with its extension (the last) replaced by ext, or ext added where it has none
 export const withExt = (path: string, ext: string): string => path.replace(/(\.[^./\\]*)?$/, `.${ext}`);
 
-// The type a file read from disk is given, by its extension, as a browser gives a dropped file one (WebKit plays a
-// video only with its type); and what the open dialogs offer.
-const TYPE = new Map([
-  ['mp4', 'video/mp4'], ['m4v', 'video/mp4'], ['mov', 'video/quicktime'], ['webm', 'video/webm'], ['mkv', 'video/x-matroska'],
-  ['png', 'image/png'], ['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'], ['gif', 'image/gif'], ['webp', 'image/webp'], ['avif', 'image/avif'],
-  ['mp3', 'audio/mpeg'], ['wav', 'audio/wav'], ['m4a', 'audio/mp4'], ['aac', 'audio/aac'], ['ogg', 'audio/ogg'], ['opus', 'audio/ogg'],
-  ['flac', 'audio/flac'], ['json', 'application/json'],
-]);
-export const typeOf = (path: string): string => TYPE.get(path.slice(path.lastIndexOf('.') + 1).toLowerCase()) ?? '';
-const media = (...kinds: string[]) => [...TYPE].filter(([, t]) => kinds.some((k) => t.startsWith(k))).map(([ext]) => ext);
+// what the open dialogs offer
 export type Choice = 'project' | 'source' | 'song' | 'library';
 const OPEN: Record<Choice, { name: string; extensions: string[] }> = {
   project: { name: 'Projects', extensions: ['desin', 'json'] },
-  source: { name: 'Videos and pictures', extensions: media('video/', 'image/') },
-  song: { name: 'Songs', extensions: media('audio/') },
-  library: { name: 'Videos, pictures and songs', extensions: media('video/', 'image/', 'audio/') },
+  source: { name: 'Videos and pictures', extensions: extensions('video', 'picture') },
+  song: { name: 'Songs', extensions: extensions('song') },
+  library: { name: 'Videos, pictures and songs', extensions: extensions('video', 'picture', 'song') },
 };
 
 // the paths picked in the system's open dialog: several for the library, else at most one; none when cancelled
@@ -75,13 +66,12 @@ export async function setTitle(path: string | null): Promise<void> {
   await (await tauri()).window.getCurrentWindow().setTitle(path ? baseName(path) : 'desin');
 }
 
-// Files dragged in from outside the app: the app hears of them, with their paths, in place of the page (which would
-// get them without paths). over: whether such files are over the window. Returns the function that stops listening.
-export function listenDrops(over: (on: boolean) => void, drop: (paths: string[]) => void): () => void {
+// What the window hears of a drag, in place of the page: its enter, drop and leave, with the paths of the files dragged
+// in from outside (which the page would get without paths); a drag inside the page comes with none. Returns the
+// function that stops listening.
+export function listenDrops(heard: (type: 'enter' | 'drop' | 'leave', paths: string[]) => void): () => void {
   const listening = tauri().then(({ webview }) => webview.getCurrentWebview().onDragDropEvent(({ payload: e }) => {
-    if (e.type === 'over') return;
-    over(e.type === 'enter' && e.paths.length > 0);
-    if (e.type === 'drop' && e.paths.length) drop(e.paths);
+    if (e.type !== 'over') heard(e.type, e.type === 'leave' ? [] : e.paths);
   }));
   return () => { void listening.then((stop) => stop()); };
 }
@@ -112,16 +102,16 @@ function kept(): OnDisk[] {
   } catch { return []; }
 }
 const keep = (items: OnDisk[]) => localStorage.setItem('desin.library', JSON.stringify(items));   // throws when full
-// Only a file the app read from disk can be kept (its path is known); listing drops an item whose file has gone, or
-// can no longer be read.
+// Only a file the app read from disk can be kept (its path is known). Listing drops for good an item whose file has
+// gone; one that cannot be checked (the app's access to it lost) is left out of the list but kept.
 export function diskLibrary(fs = disk): Backend {
   return {
     async list() {
       const all = kept(), f = await fs();
-      const here = await Promise.all(all.map((i) => f.exists(i.path).catch(() => false)));
-      const items = all.filter((_, k) => here[k]);
-      if (items.length < all.length) try { keep(items); } catch { /* dropped again next time */ }
-      return items;
+      const here = await Promise.all(all.map((i) => f.exists(i.path).catch(() => null)));
+      const left = all.filter((_, k) => here[k] !== false);
+      if (left.length < all.length) try { keep(left); } catch { /* dropped again next time */ }
+      return all.filter((_, k) => here[k]);
     },
     async put(item, file) {
       const path = pathOf(file);

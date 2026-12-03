@@ -2,8 +2,8 @@ import { Provider as TipProvider } from '@radix-ui/react-tooltip';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { needsVideo } from '../model/graph';
 import {
-  cancelExport, choose, demoWanted, exportVideo, hasOwnUndo, hint, hinted, loadDemo, openDropped, openDroppedPaths, openMedia, openProject,
-  pause, play, redo, saveProject, savePng, showLibrary, spacePlays, undo, useFromLibrary,
+  cancelExport, choose, demoWanted, dropItem, exportVideo, hasOwnUndo, hint, hinted, loadDemo, openDropped, openMedia, openProject, pause,
+  play, redo, saveProject, savePng, showLibrary, spacePlays, undo, windowDrag,
 } from './actions';
 import { Canvas } from './Canvas';
 import { isDesktop, listenDrops } from './desktop';
@@ -36,8 +36,8 @@ export function App() {
   const depth = useRef(0);
   const [over, setOver] = useState(false);
   useEffect(() => startPreview(canvas.current!), []);
-  // the desktop app hears of files dragged in from outside itself, with their paths, in place of the page
-  useEffect(() => (isDesktop ? listenDrops(setOver, openDroppedPaths) : undefined), []);
+  // the desktop app's window hears of drags in place of the page: files from outside, with their paths, and library items
+  useEffect(() => (isDesktop ? listenDrops((type, paths) => setOver(windowDrag(type, paths))) : undefined), []);
   // Fields you type in keep the browser's own undo, except the formula box (see hasOwnUndo). Nothing is undone under an open menu, list or dialog: the add
   // menu, or a list or right-click menu drawn over the page, may name a node the undo would take away, and the start dialog stands over the editor.
   // Space plays and pauses unless it is meant for what has focus (see spacePlays), a modifier key is held, or the add
@@ -53,7 +53,8 @@ export function App() {
       // the desktop app saves with Cmd+S, and saves as with Cmd+Shift+S
       if (isDesktop && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && !store.get().exporting) {
         e.preventDefault();
-        return void saveProject(e.shiftKey);
+        if (!e.repeat) void saveProject(e.shiftKey);
+        return;
       }
       if (!(e.metaKey || e.ctrlKey) || (t && hasOwnUndo(t.localName, (t as HTMLInputElement).type, t.getAttribute('aria-label')))
         || t?.closest('[data-radix-popper-content-wrapper]') || document.querySelector('.radial:not([inert]), dialog[open]')) return;
@@ -75,7 +76,7 @@ export function App() {
         e.preventDefault();
         depth.current = 0; setOver(false);
         const id = e.dataTransfer.getData(MEDIA);
-        if (id) useFromLibrary(id); else openDropped([...e.dataTransfer.files]);
+        if (id) dropItem(id); else openDropped([...e.dataTransfer.files]);
       }}>
       <div className="top">
         {/* each button's word hides on a narrow window, and only then does its tooltip show; its label stays */}
@@ -86,7 +87,8 @@ export function App() {
         <input ref={projectPicker} type="file" accept=".json,application/json" hidden
           onChange={(e) => { const f = e.target.files?.[0]; if (f) openProject(f); e.target.value = ''; }} />
         <Tip label="Save" narrow><button aria-label="save" inert={busy} onClick={() => saveProject()}
-          {...hinted('Save this project as a file.')}><Icon name="save" /><span>Save</span></button></Tip>
+          {...hinted(isDesktop ? 'Save the project. Shift-Command-S saves it under a new name.' : 'Save this project as a file.')}>
+          <Icon name="save" /><span>Save</span></button></Tip>
         <Tip label="Library" narrow><button ref={libraryButton} aria-label="Library" aria-expanded={libraryOpen} aria-controls="library" inert={busy}
           onClick={() => showLibrary(!libraryOpen)}
           {...hinted('Your videos, pictures and songs.')}><Icon name="library" /><span>Library</span></button></Tip>

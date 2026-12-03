@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { baseName, diskLibrary, folderOf, isDesktop, readPath, readRecent, remember, typeOf, withExt } from './desktop';
-import type { Item } from './library';
+import { baseName, diskLibrary, folderOf, isDesktop, readPath, readRecent, remember, withExt } from './desktop';
+import { extensions, kindOf, typeOf, type Item } from './library';
 
 // the app's storage, in memory
 beforeEach(() => {
@@ -35,6 +35,11 @@ test('a file read from disk is typed by its extension, as a browser types a drop
   expect(typeOf('/a/p.desin')).toBe('');
   expect(typeOf('/a.mp4/readme')).toBe('');
   expect(typeOf('/a/x.constructor')).toBe('');   // looked up, never an object's own keys
+  expect(typeOf('mp4')).toBe('');                 // a name with no extension
+  // one table: what the dialogs offer is what the library takes, by kind
+  expect(extensions('song').every((e) => kindOf({ name: `a.${e}`, type: '' }) === 'song')).toBe(true);
+  expect(extensions('video', 'picture')).toEqual(expect.arrayContaining(['mp4', 'mov', 'webm', 'png', 'jpg']));
+  expect(extensions('video', 'picture', 'song')).toHaveLength(18);
 });
 
 // a disk holding `files`, each path with its bytes
@@ -69,4 +74,17 @@ test('the desktop library refuses a file whose path it does not know', async () 
 test('the desktop code is a build-time choice: a test (or a web build) is not the desktop app', () => {
   expect(import.meta.env.TAURI_ENV_PLATFORM).toBeUndefined();
   expect(isDesktop).toBe(false);
+});
+test('an item whose file cannot be checked (its access lost) is hidden but kept; only one that has gone is dropped', async () => {
+  const files: Record<string, string> = { '/m/a.mp4': 'a', '/m/b.mp4': 'b' };
+  const lib = diskLibrary(disk(files));
+  for (const name of ['a.mp4', 'b.mp4']) await lib.put(item(name), await readPath(`/m/${name}`, disk(files)));
+  delete files['/m/b.mp4'];
+  const lost = async () => ({ ...(await disk(files)()), exists: async (path: string) => {
+    if (path === '/m/a.mp4') throw new Error('forbidden path');
+    return Object.hasOwn(files, path);
+  } });
+  expect(await diskLibrary(lost).list()).toEqual([]);
+  expect(JSON.parse(localStorage.getItem('desin.library')!).map((i: Item) => i.name)).toEqual(['a.mp4']);
+  expect((await lib.list()).map((i) => i.name)).toEqual(['a.mp4']);   // and back once it can be checked
 });

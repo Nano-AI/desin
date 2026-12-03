@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { addToLibrary, choose, removeFromLibrary, useFromLibrary } from './actions';
+import { addToLibrary, choose, dragItem, removeFromLibrary, useFromLibrary } from './actions';
 import { isDesktop } from './desktop';
 import { Icon, type IconName } from './icons';
 import { MEDIA, type Item, type Kind } from './library';
@@ -20,7 +20,7 @@ export function LibraryDrawer({ onClose }: { onClose(): void }) {
   const picker = useRef<HTMLInputElement>(null), first = useRef<HTMLButtonElement>(null);
   useEffect(() => first.current?.focus(), []);
   const row = (item: Item) => (
-    <li key={item.id} draggable onDragStart={(e) => { e.dataTransfer.setData(MEDIA, item.id); e.dataTransfer.effectAllowed = 'copy'; }}>
+    <li key={item.id} draggable onDragStart={(e) => { e.dataTransfer.setData(MEDIA, item.id); e.dataTransfer.effectAllowed = 'copy'; dragItem(item.id); }}>
       {item.thumb ? <img className="thumb" src={item.thumb} alt="" draggable={false} /> : <span className="thumb"><Icon name={ICON[item.kind]} /></span>}
       <span className="about">
         <span className="name">{item.name}</span>
