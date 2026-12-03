@@ -8,6 +8,7 @@ import { Plot } from './Plot';
 import { Slider } from './Slider';
 import { useApp } from './store';
 import { WireList } from './WireList';
+import { HINT } from './words';
 
 // Every wire can be made and removed here, without dragging: the list holds what the graph accepts at this spot.
 const wireList = (at: Edge | Port, label: string, value: NodeId | null) => (
@@ -19,20 +20,27 @@ export function Knobs() {
   const selected = useApp((s) => s.selected);
   const formula = useRef<HTMLTextAreaElement>(null);   // a code node's formula box, which its word list types into
   const node = selected ? project.nodes[selected] : null;
-  if (!node) return null;
+  if (!node) return (
+    <div className="knobs">
+      <div className="title">
+        <h2>Nothing selected</h2>
+        <p>Click a node to change its settings.</p>
+        <p>Drag from a dot on one node to a dot on another to connect them.</p>
+        <p>Right-click the canvas, or press Add, to add a node.</p>
+      </div>
+    </div>
+  );
   const def = REGISTRY[node.type];
   const name = nameOf(project, node.id);
   return (
     <div className="knobs" role="group" aria-label={name}>
-      <h2>{name}</h2>
+      <div className="title"><h2>{name}</h2><p>{HINT[node.type]}</p></div>
       {def.family === 'number' && node.type !== 'keys' && <Plot key={node.id} node={node} />}
-      {node.inputs.map((from, i) => (
-        <div key={i} className="slider input">
-          <div className="head">
-            {wireList({ to: node.id, index: i }, `input ${i + 1}`, from)}
-          </div>
-        </div>
-      ))}
+      {/* a picture input's row reads like a slider's: its name, then what is wired in; the list is named as it reads */}
+      {node.inputs.map((from, i) => {
+        const label = node.inputs.length > 1 ? `picture ${i + 1}` : 'picture';
+        return <div key={i} className="slider"><div className="head"><span>{label}</span>{wireList({ to: node.id, index: i }, label, from)}</div></div>;
+      })}
       {node.type === 'keys' && <KeysEditor key={node.id} node={node} />}
       {node.type === 'code' && <CodeEditor ref={formula} node={node} />}
       {shownParams(node).map((d) => {

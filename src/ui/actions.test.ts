@@ -3,8 +3,10 @@ import {
   add, addFrom, applyAnalysis, canWire, cancelExport, dropOnWire, offerFor, wire, exportVideo, loadSource, pictureFrom, place, remove,
   replacesSong, say, seek, select, setBpm, setCodeText, setDuration, setFirstBeat, setKeyList, setSlider, setSongOffset, shownParams, tidyUp,
   toggleRamp, unwire, usable, openProject, restore, undo, redo, newProject, sortDrop, missingSong, stillSize,
-  wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad,
+  wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad, hint, spacePlays,
 } from './actions';
+import { PATHS } from './icons';
+import { GROUP, HINT } from './words';
 import { MAX_CODE } from '../model/expr';
 import { createProject, MAX_NODES } from '../model/graph';
 import { serialise } from '../model/file';
@@ -16,7 +18,7 @@ import { GROUPS, rings, type Point } from './Picker';
 import { curve } from './Plot';
 import { format, snap } from './Slider';
 import { clockText, lengthText, shouldCommit } from './Timeline';
-import { clock, store } from './store';
+import { clock, history, store } from './store';
 
 // reset keeps the video, as the app does; no test here loads one for real. Nor the demo, unless a test says so: a new
 // project with no video asks for it, and this fetch never answers, so nothing changes after a test.
@@ -649,6 +651,42 @@ test('R4: undo keys are left to the fields you type in', () => {
   for (const type of ['range', 'checkbox', 'button']) expect(hasOwnUndo('input', type), type).toBe(false);
   expect(hasOwnUndo('button', 'submit')).toBe(false);
   expect(hasOwnUndo('div', '')).toBe(false);
+});
+test('every node says what it does in one short sentence; every group has a name, a sentence and an icon', () => {
+  expect(Object.keys(HINT).sort()).toEqual(Object.keys(REGISTRY).sort());
+  for (const [type, text] of Object.entries(HINT)) {
+    expect(text, type).toMatch(/\.$/);
+    expect(text.length, type).toBeLessThanOrEqual(60);
+  }
+  expect(Object.keys(GROUP).sort()).toEqual([...new Set(Object.values(REGISTRY).map((d) => d.group))].sort());
+  for (const [group, { icon }] of Object.entries(GROUP)) expect(Object.keys(PATHS), group).toContain(icon);
+});
+test('a hint changes neither the project nor the undo history', () => {
+  add('kick', 0, 0);
+  const { project } = store.get(), steps = history.undo.length;
+  expect(store.get().hint).toBeNull();
+  hint('x');
+  expect(store.get().hint).toBe('x');
+  expect(store.get().project).toBe(project); expect(history.undo).toHaveLength(steps);
+  hint(null);
+  expect(store.get().hint).toBeNull();
+});
+// a focused element's closest(), for an element inside the given selectors
+const around = (...found: string[]) => (selector: string) => selector.split(',').some((s) => found.includes(s.trim()));
+test('Space plays from the page, the canvas and the timeline; a field, a button, a card, a wire, the panel, a menu or a dialog keeps it', () => {
+  expect(spacePlays('body', '', around())).toBe(true);
+  expect(spacePlays('div', '', around('.react-flow__pane'))).toBe(true);
+  expect(spacePlays('input', 'range', around('.timeline'))).toBe(true);           // the scrub bar
+  expect(spacePlays('div', '', around('.react-flow__node'))).toBe(false);         // a card: the canvas selects it with Space
+  expect(spacePlays('path', '', around('.react-flow__edge'))).toBe(false);        // a wire, likewise
+  expect(spacePlays('input', 'text', around())).toBe(false);
+  expect(spacePlays('input', 'number', around())).toBe(false);
+  expect(spacePlays('textarea', 'textarea', around())).toBe(false);
+  expect(spacePlays('button', 'submit', around())).toBe(false);                   // Space presses it
+  expect(spacePlays('input', 'range', around('.knobs'))).toBe(false);             // a slider in the panel
+  expect(spacePlays('div', '', around('[data-radix-popper-content-wrapper]'))).toBe(false);   // a list or right-click menu
+  expect(spacePlays('div', '', around('.radial'))).toBe(false);                   // the add menu
+  expect(spacePlays('a', '', around('dialog'))).toBe(false);
 });
 test('R5: undo brings back the names of files not dropped again yet', () => {
   restore(serialise({ ...createProject(), media: { source: 'a.mp4', song: 'beat.wav' } }));

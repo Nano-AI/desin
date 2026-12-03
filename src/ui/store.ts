@@ -7,10 +7,11 @@ export interface AppState {
   project: Project; selected: NodeId | null; playing: boolean;
   message: string | null; exporting: { done: number; total: number } | null;
   mediaVersion: number;   // bumped whenever media.ts changes, so components re-read it
+  hint: string | null;    // the hint line's sentence about what is pointed at or focused; null: the default
 }
 
 const initial = (): AppState => ({
-  project: createProject(), selected: null, playing: false, message: null, exporting: null, mediaVersion: 0,
+  project: createProject(), selected: null, playing: false, message: null, exporting: null, mediaVersion: 0, hint: null,
 });
 
 let state = initial();

@@ -18,6 +18,12 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 const finite = (v: number, fallback: number) => (Number.isFinite(v) ? v : fallback);
 
 export function say(message: string | null): void { store.set({ message }); }
+// the hint line's sentence; not part of the project, so neither undone nor saved
+export function hint(text: string | null): void { store.set({ hint: text }); }
+// a button's props that put its sentence in the hint line while it is pointed at or focused
+export const hinted = (text: string) => ({
+  onPointerEnter: () => hint(text), onFocus: () => hint(text), onPointerLeave: () => hint(null), onBlur: () => hint(null),
+});
 export function play(): void { store.set({ playing: true, message: null }); }
 export function pause(): void { store.set({ playing: false, message: null }); }
 
@@ -59,6 +65,12 @@ export const redo = () => step(false);
 // the formula box: the word list puts text in it that the browser never saw typed, so there undo is the app's.
 export const hasOwnUndo = (tag: string, type: string, label: string | null = null): boolean =>
   (tag === 'textarea' && label !== 'formula') || (tag === 'input' && !['range', 'checkbox', 'button'].includes(type));
+// Space plays and pauses from the page, the canvas pane and the timeline, whose scrub bar is a range input. A field, a
+// button (Space presses it), a card or a wire (the canvas selects them with Space), the panel, a menu and a dialog keep
+// the key. closest: the focused element's own, to look round it.
+export const spacePlays = (tag: string, type: string, closest: (selector: string) => unknown): boolean =>
+  !closest('.knobs, .react-flow__node, .react-flow__edge, .radial, [data-radix-popper-content-wrapper], dialog')
+  && !['button', 'select', 'textarea'].includes(tag) && (tag !== 'input' || type === 'range');
 
 // a node's name on screen: its label, numbered from the second node of the same type on ("kick", "kick 2")
 const names = new WeakMap<Project['nodes'], Record<NodeId, string>>();

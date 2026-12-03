@@ -10,14 +10,15 @@ import { freeSpot } from '../model/layout';
 import { REGISTRY } from '../model/registry';
 import type { Edge, NodeId, NodeType, Port, Project } from '../model/types';
 import {
-  add, addFrom, canWire, disconnectNode, dropOnWire, hangsFrom, nameOf, offerFor, pictureFrom, place, redo, remove, select, tidyUp, undo, unwire,
-  wire, type End,
+  add, addFrom, canWire, disconnectNode, dropOnWire, hangsFrom, hinted, nameOf, offerFor, pictureFrom, place, redo, remove, select, tidyUp, undo,
+  unwire, wire, type End,
 } from './actions';
 import { Icon } from './icons';
 import { NodeCard } from './NodeCard';
 import { Picker, type Box, type Point } from './Picker';
 import { history, store, useApp } from './store';
 import { Tip } from './Tip';
+import { DEFAULT_HINT } from './words';
 
 type At = Edge | Port;
 // where the picker puts the new node (x, y on the canvas) and stands (at, in the canvas box), the loose wire the node
@@ -30,7 +31,7 @@ const nodeTypes = { card: NodeCard };
 const FIT = { padding: '10%' as const, maxZoom: 1 };
 const CARD_W = 148;
 // a wire dragged from a round port (a number's output, a slider) is a number's colour; from a square one, a picture's
-const NUMBER_WIRE = { stroke: '#ff3ea5' };
+const NUMBER_WIRE = { stroke: 'var(--number)' };
 
 // handle ids: in0, in1 for picture inputs, p:<name> for params, out for the output
 const atOf = (node: NodeId, handle: string): At =>
@@ -64,6 +65,7 @@ function Flow() {
   const [menu, setMenu] = useState<Menu | null>(null);
   const [numberWire, setNumberWire] = useState(false);
   const canUndo = useApp(() => history.undo.length > 0), canRedo = useApp(() => history.redo.length > 0);
+  const hint = useApp((s) => s.hint);
   // the add menu closes when the node its loose wire hangs from goes (an undo)
   if (spot?.end && !project.nodes[hangsFrom(spot.end)]) setSpot(null);
   // the right-click menu is drawn outside the app, which goes inert while exporting: it closes instead
@@ -99,8 +101,9 @@ function Flow() {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target instanceof Element ? e.target : null;
       // fields, lists, the panel, the open picker and the lists and menus drawn over the page handle their own keys; the
-      // interface is inert while exporting
-      if (spot || e.defaultPrevented || t?.closest('input, textarea, select, .knobs, [data-radix-popper-content-wrapper]') || store.get().exporting) return;
+      // interface is inert while exporting, and the canvas while the start dialog is open
+      if (spot || e.defaultPrevented || t?.closest('input, textarea, select, .knobs, [data-radix-popper-content-wrapper]') || store.get().exporting
+        || document.querySelector('dialog[open]')) return;
       const wired = chosen === null ? undefined : edges.find((w) => w.id === chosen);
       if (e.key === 'Escape') { setChosen(null); select(null); }
       // only from the canvas (not its tool buttons), or with nothing focused: a key meant for a button removes nothing
@@ -180,15 +183,18 @@ function Flow() {
             elevateEdgesOnSelect fitView fitViewOptions={FIT} minZoom={0.2} maxZoom={2}
             forceColorMode="dark">
             <Panel position="bottom-left" className="tools">
-              <Tip label="add"><button aria-label="add" onClick={() => {
+              <button aria-label="add" {...hinted('Add a node. You can also right-click the canvas.')} onClick={() => {
                 const r = box.current!.getBoundingClientRect();
                 // the middle of the view is where the graph usually is: the new card moves clear of the others
                 openAt(r.left + r.width / 2, r.top + r.height / 2, undefined, true);
-              }}><Icon name="plus" /></button></Tip>
-              <Tip label="tidy"><button aria-label="tidy" onClick={() => { tidyUp(); requestAnimationFrame(() => void flow.fitView(FIT)); }}><Icon name="tidy" /></button></Tip>
+              }}><Icon name="plus" /><span>Add</span></button>
+              <button aria-label="Tidy up" {...hinted('Line the nodes up neatly.')}
+                onClick={() => { tidyUp(); requestAnimationFrame(() => void flow.fitView(FIT)); }}><Icon name="tidy" /><span>Tidy up</span></button>
               <Tip label="undo"><button aria-label="undo" disabled={!canUndo} onClick={undo}><Icon name="undo" /></button></Tip>
               <Tip label="redo"><button aria-label="redo" disabled={!canRedo} onClick={redo}><Icon name="redo" /></button></Tip>
+              <Tip label="fit"><button aria-label="fit" onClick={() => void flow.fitView(FIT)}><Icon name="fit" /></button></Tip>
             </Panel>
+            <Panel position="bottom-center" className="hint" aria-live="off">{hint ?? DEFAULT_HINT}</Panel>
           </ReactFlow>
           {spot && <Picker types={offerFor(spot.end)} from={pictureFrom(spot.end)} at={spot.at} box={spot.box}
             onPick={pick} onClose={() => setSpot(null)} />}

@@ -1,5 +1,5 @@
 // Line icons on a 24-unit grid, drawn in the text colour with a 1.5 px stroke at any size.
-const PATHS = {
+export const PATHS = {
   play: 'M8 5v14l11-7z',
   pause: 'M9 5v14M15 5v14',
   plus: 'M12 5v14M5 12h14',
@@ -19,6 +19,15 @@ const PATHS = {
   undo: 'M9 15L4 10l5-5M4 10h11a5 5 0 0 1 0 10h-3',
   redo: 'M15 15l5-5-5-5M20 10H9a5 5 0 0 0 0 10h3',
   check: 'M5 12l5 5L19 7',
+  // the groups of nodes: a brush, a drop, a warped frame, two rings, three shapes, four signs
+  style: 'M19 3l2 2-9 9-2-2zM10 12c-3 0-5 2-5 4.5 0 1.5-1 2.5-2 3.5 3 0 5.5-.5 7-2s2-2.5 2-4',
+  drop: 'M12 3c-4 5-6 8-6 11a6 6 0 0 0 12 0c0-3-2-6-6-11z',
+  bend: 'M4 6c5 3 11-3 16 0v12c-5-3-11 3-16 0z',
+  combine: 'M3 12a6 6 0 1 0 12 0a6 6 0 1 0-12 0M9 12a6 6 0 1 0 12 0a6 6 0 1 0-12 0',
+  shapes: 'M3 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0M13 3h8v8h-8zM7 13l4 8H3z',
+  maths: 'M7 4v6M4 7h6M14 7h6M4.5 14.5l5 5M9.5 14.5l-5 5M14 15h6M14 19h6',
+  fit: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
+  film: 'M4 3h16v18H4zM8 3v18M16 3v18M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4',
 };
 export type IconName = keyof typeof PATHS;
 

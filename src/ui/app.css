@@ -1,19 +1,27 @@
-:root { color-scheme: dark; }
+/* The interface's colours, corners and motion curve; the rules below use these, never a colour of their own. Group
+   colours are for node headers and menu tiles. */
+:root {
+  color-scheme: dark;
+  --bg: #000; --surface: #131316; --raised: #1c1c20; --line: #2c2c31; --text: #fff; --text-2: #a1a1a8; --number: #ff3ea5; --picture: #fff;
+  --g-look: #b28cff; --g-tone: #ffb340; --g-warp: #4cc9f0; --g-blend: #58d68d; --g-make: #ff6b6b; --g-music: #ff3ea5; --g-time: #5b8cff; --g-logic: #ffe14d;
+  --r-card: 10px; --r-control: 8px; --r-field: 4px; --ease: cubic-bezier(.22, 1, .36, 1);
+}
+@media (prefers-contrast: more) { :root { --line: #8a8a8a; } }
 
 /* the canvas is the workspace; the result and the selected node's panel stand in a column on the right */
 .app {
-  display: grid; height: 100%; background: #000; color: #fff;
+  display: grid; height: 100%; background: var(--bg); color: var(--text);
   grid-template: "top top" 48px "canvas result" auto "canvas panel" minmax(0, 1fr) "time time" auto / minmax(0, 1fr) clamp(360px, 40vw, 640px);
 }
 .body { display: contents; }
-.top { grid-area: top; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-bottom: 1px solid #2a2a2a; }
-.message { flex: 1; text-align: center; color: #8a8a8a; }
-.result { grid-area: result; position: relative; aspect-ratio: 16 / 9; border-bottom: 1px solid #2a2a2a; }
+.top { grid-area: top; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-bottom: 1px solid var(--line); font-size: 13px; }
+.message { flex: 1; text-align: center; color: var(--text-2); }
+.result { grid-area: result; position: relative; aspect-ratio: 16 / 9; border-bottom: 1px solid var(--line); }
 .result canvas { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; }
 .drop { position: absolute; inset: 0; flex-direction: column; gap: 12px; font-size: 20px; }
 /* under the drop prompt, centred, over its lower edge */
 .demo { position: absolute; inset: auto 0 16px; width: fit-content; height: 32px; margin: auto; padding: 0 12px; }
-.canvas { grid-area: canvas; min-width: 0; min-height: 0; border-right: 1px solid #2a2a2a; }
+.canvas { grid-area: canvas; min-width: 0; min-height: 0; border-right: 1px solid var(--line); }
 .knobs { grid-area: panel; min-height: 0; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
 .timeline { grid-area: time; }
 @media (max-width: 899px) {
@@ -22,77 +30,107 @@
   .knobs { max-height: 30vh; }
   .canvas { border-right: 0; }
 }
-.dropframe { position: fixed; inset: 0; z-index: 10; border: 2px solid #fff; pointer-events: none; }
+.dropframe { position: fixed; inset: 0; z-index: 10; border: 2px solid var(--text); pointer-events: none; }
 
-button, input, select, textarea { font: inherit; color: #fff; }
-select, textarea { background: #000; border: 1px solid #2a2a2a; }
-button { display: inline-flex; align-items: center; justify-content: center; padding: 0; background: #000; border: 1px solid #2a2a2a; cursor: pointer; }
-button:hover:not(:disabled), .react-flow__node:hover .card { border-color: #8a8a8a; }
-button:disabled { color: #8a8a8a; cursor: default; }
-:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-.top button { width: 32px; height: 32px; }
-.top progress { appearance: none; width: 120px; height: 2px; border: 0; background: #2a2a2a; }
-.top progress::-webkit-progress-bar { background: #2a2a2a; }
-.top progress::-webkit-progress-value { background: #fff; }
-.top progress::-moz-progress-bar { background: #fff; }
+button, input, select, textarea { font: inherit; color: var(--text); }
+select, textarea { background: var(--bg); border: 1px solid var(--line); }
+select, textarea, input { border-radius: var(--r-field); }
+button { display: inline-flex; align-items: center; justify-content: center; padding: 0; background: var(--bg); border: 1px solid var(--line);
+  border-radius: var(--r-control); cursor: pointer; transition: scale 120ms var(--ease); }
+button:hover:not(:disabled), .react-flow__node:hover .card { border-color: var(--text-2); }
+button:disabled { color: var(--text-2); cursor: default; }
+/* pressed: `scale` rather than `transform`, so it adds to a button's own transform (the add menu's tiles) */
+button:active:not(:disabled) { scale: .97; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  button { transition: opacity 120ms var(--ease); }
+  button:active:not(:disabled) { scale: none; opacity: .7; }
+}
+/* a button with a word: its icon, then the word */
+.top button, .tools button { height: 32px; gap: 6px; padding: 0 6px; }
+.top button span, .tools button span { margin-right: 4px; }
+/* on a narrow window the top bar's buttons keep only their icons; label and tooltip still name them */
+@media (max-width: 899px) {
+  .top button { width: 32px; padding: 0; }
+  .top button span { display: none; }
+}
+/* the one filled button */
+.top .primary { background: var(--text); border-color: var(--text); color: var(--bg); }
+.top .primary:disabled { color: var(--bg); opacity: .4; }
+.top progress { appearance: none; width: 120px; height: 2px; border: 0; background: var(--line); }
+.top progress::-webkit-progress-bar { background: var(--line); }
+.top progress::-webkit-progress-value { background: var(--text); }
+.top progress::-moz-progress-bar { background: var(--text); }
+
+/* Floating layers, over the canvas or the page: the canvas tools and the start dialog. They are the only things with a
+   shadow; asked for less transparency, they are solid. */
+.tools, .start { background: rgb(19 19 22 / .72); backdrop-filter: blur(20px) saturate(160%); border: 1px solid var(--line);
+  border-radius: var(--r-card); box-shadow: 0 8px 24px rgb(0 0 0 / .5); }
+@media (prefers-reduced-transparency: reduce) {
+  .tools, .start { background: var(--surface); backdrop-filter: none; }
+}
 
 /* sliders: a 4 px track, white up to a round white thumb; --f is how far along it is filled */
 input[type=range] { appearance: none; flex: 1; min-width: 0; height: 24px; margin: 0; background: none; cursor: pointer; }
-input[type=range]::-webkit-slider-runnable-track { height: 4px; background: linear-gradient(#fff, #fff) 0 / calc(8px + (100% - 16px) * var(--f, 0)) 100% no-repeat, #2a2a2a; }
-input[type=range]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -6px; border: 0; border-radius: 50%; background: #fff; }
-input[type=range]::-moz-range-track { height: 4px; background: #2a2a2a; }
-input[type=range]::-moz-range-progress { height: 4px; background: #fff; }
-input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: #fff; }
+input[type=range]::-webkit-slider-runnable-track { height: 4px; background: linear-gradient(var(--text), var(--text)) 0 / calc(8px + (100% - 16px) * var(--f, 0)) 100% no-repeat, var(--line); }
+input[type=range]::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -6px; border: 0; border-radius: 50%; background: var(--text); }
+input[type=range]::-moz-range-track { height: 4px; background: var(--line); }
+input[type=range]::-moz-range-progress { height: 4px; background: var(--text); }
+input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--text); }
 
-.timeline { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 4px 12px; padding: 8px 16px; border-top: 1px solid #2a2a2a; }
-.time, .timeline label { color: #8a8a8a; font-variant-numeric: tabular-nums; }
-.timeline input[type=number] { width: 4em; background: #000; border: 1px solid #2a2a2a; padding: 2px 4px; }
+.timeline { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 4px 12px; padding: 8px 16px; border-top: 1px solid var(--line); }
+.time, .timeline label { color: var(--text-2); font-variant-numeric: tabular-nums; }
+.timeline input[type=number] { width: 4em; background: var(--bg); border: 1px solid var(--line); padding: 2px 4px; }
 .play { width: 36px; height: 36px; }
 /* the scrub track is not filled; its thumb is the playhead. Two classes, to outrank input[type=range]::… above */
-.timeline .scrub::-webkit-slider-runnable-track { background: #2a2a2a; }
-.timeline .scrub::-webkit-slider-thumb { width: 2px; border-radius: 0; background: #ff3ea5; }
+.timeline .scrub::-webkit-slider-runnable-track { background: var(--line); }
+.timeline .scrub::-webkit-slider-thumb { width: 2px; border-radius: 0; background: var(--number); }
 .timeline .scrub::-moz-range-progress { background: none; }
-.timeline .scrub::-moz-range-thumb { width: 2px; border-radius: 0; background: #ff3ea5; }
+.timeline .scrub::-moz-range-thumb { width: 2px; border-radius: 0; background: var(--number); }
 /* the song strip shares the scrub bar's column, so both span the project's time */
 .song { grid-column: 2; height: 16px; cursor: ew-resize; touch-action: none; }
 .song svg { display: block; width: 100%; height: 100%; }
-.song path { stroke: #ff3ea5; stroke-width: 1px; vector-effect: non-scaling-stroke; }
-.beat { grid-column: 3 / -1; display: flex; align-items: center; gap: 4px; color: #8a8a8a; }
+.song path { stroke: var(--number); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.beat { grid-column: 3 / -1; display: flex; align-items: center; gap: 4px; color: var(--text-2); }
 .beat span { margin-left: 8px; }
 .beat button { width: 24px; height: 24px; }
 
 /* the library's base styles sit in a layer, so these win */
-.react-flow { background: #000; }
-.react-flow__edge.picture .react-flow__edge-path { stroke: #fff; stroke-width: 2px; }
-.react-flow__edge.number .react-flow__edge-path { stroke: #ff3ea5; stroke-width: 1.5px; }
+.react-flow { background: var(--bg); }
+.react-flow__edge.picture .react-flow__edge-path { stroke: var(--picture); stroke-width: 2px; }
+.react-flow__edge.number .react-flow__edge-path { stroke: var(--number); stroke-width: 1.5px; }
 .react-flow__edge.selected .react-flow__edge-path, .react-flow__edge:focus-visible .react-flow__edge-path { stroke-width: 4px; }
-.react-flow__connection-path { stroke: #fff; stroke-width: 2px; }
-/* the library's credit stays, quiet, bottom right; the tools are bottom left */
+.react-flow__connection-path { stroke: var(--picture); stroke-width: 2px; }
+/* the library's credit stays, quiet, bottom right; the tools are bottom left, over the hint line */
 .react-flow__attribution { margin: 4px 8px; padding: 0; background: transparent; font-size: 10px; }
-.react-flow__attribution a { color: #8a8a8a; }
-.tools { display: flex; gap: 4px; margin: 8px; }
-.tools button { width: 32px; height: 32px; }
+.react-flow__attribution a { color: var(--text-2); }
+.tools { display: flex; gap: 2px; padding: 4px; margin: 0 8px 28px; font-size: 13px; }
+.tools button { background: none; border-color: transparent; }
+.tools button:hover:not(:disabled) { background: var(--raised); border-color: transparent; }
+/* the hint line: what is pointed at, bottom centre, one line, clear of the credit */
+.hint { width: max-content; max-width: calc(100% - 200px); margin: 0 0 6px; transform: translateX(-50%); overflow: hidden;
+  white-space: nowrap; text-overflow: ellipsis; font-size: 12px; color: var(--text-2); pointer-events: none; }
 
 /* a node: picture nodes show their picture, number nodes their value and its trace; a row per param below.
    Its size is estimated in src/model/layout.ts (cardHeight); keep the two in step. */
-.card { position: relative; width: 144px; padding: 1px 1px 5px; border: 1px solid #2a2a2a; background: #000; color: #8a8a8a; font-size: 12px; }
-.react-flow__node.selected .card { padding: 0 0 4px; border: 2px solid #fff; }
+.card { position: relative; width: 144px; padding: 1px 1px 5px; border: 1px solid var(--line); background: var(--bg); color: var(--text-2); font-size: 12px; }
+.react-flow__node.selected .card { padding: 0 0 4px; border: 2px solid var(--text); }
 .card canvas { display: block; width: 144px; height: 81px; }
-.card .name { position: relative; display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; color: #fff; font-size: 13px; }
-.card.number .name { color: #ff3ea5; }
-.card .value { color: #fff; font-variant-numeric: tabular-nums; }
+.card .name { position: relative; display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; color: var(--text); font-size: 13px; }
+.card.number .name { color: var(--number); }
+.card .value { color: var(--text); font-variant-numeric: tabular-nums; }
 .card .trace { display: block; width: 132px; height: 24px; margin: 0 6px 4px; }
 .card .row { position: relative; padding: 1px 8px 1px 14px; line-height: 18px; }
 .card .remove { position: absolute; top: -34px; right: -2px; width: 28px; height: 28px; }
 /* ports: square for pictures, round for numbers; a param's port fills with the colour of what is wired in */
-.react-flow__handle.port { width: 8px; height: 8px; min-width: 0; min-height: 0; box-sizing: border-box; border: 0; border-radius: 0; background: #fff; }
+.react-flow__handle.port { width: 8px; height: 8px; min-width: 0; min-height: 0; box-sizing: border-box; border: 0; border-radius: 0; background: var(--picture); }
 .react-flow__handle.port::before { content: ''; position: absolute; inset: -6px; }   /* easier to grab than it looks */
-.port.number { background: #ff3ea5; border-radius: 50%; }
-.port.param { border: 1.5px solid #8a8a8a; border-radius: 50%; background: #000; }
+.port.number { background: var(--number); border-radius: 50%; }
+.port.param { border: 1.5px solid var(--text-2); border-radius: 50%; background: var(--bg); }
 .port.param.map { border-radius: 0; }
-.port.from-picture { border-color: #fff; background: #fff; }
-.port.from-number { border-color: #ff3ea5; background: #ff3ea5; }
-.react-flow__handle.port:hover, .react-flow__handle.port.valid { outline: 2px solid #fff; outline-offset: 2px; }
+.port.from-picture { border-color: var(--picture); background: var(--picture); }
+.port.from-number { border-color: var(--number); background: var(--number); }
+.react-flow__handle.port:hover, .react-flow__handle.port.valid { outline: 2px solid var(--text); outline-offset: 2px; }
 
 /* the add menu: rings of items round the spot, over the canvas, which stays in view; nothing in it moves */
 .canvas { position: relative; }
@@ -100,62 +138,77 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .radial:focus { outline: none; }
 .radial button { position: absolute; width: 64px; height: 56px; transform: translate(-50%, -50%); flex-direction: column; gap: 4px;
   font-size: 11px; pointer-events: auto; }
-.radial button.number:not(:disabled) { color: #ff3ea5; }
-.radial button[aria-expanded=true] { border-color: #fff; }
+.radial button.number:not(:disabled) { color: var(--number); }
+.radial button[aria-expanded=true] { border-color: var(--text); }
 .radial canvas { display: block; width: 56px; height: 32px; }
 .radial .number canvas { height: 16px; }
 
-/* the panel: the selected node's name, then a picture input or a slider per row */
-.knobs h2 { margin: 0; font-size: 16px; font-weight: normal; }
-.slider { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: #8a8a8a; }
+/* the panel: the selected node's name and what it does, then a picture input or a slider per row; with nothing
+   selected, how to begin */
+.knobs .title { display: flex; flex-direction: column; gap: 4px; }
+.knobs h2 { margin: 0; font-size: 15px; font-weight: normal; }
+.knobs .title p { margin: 0; font-size: 13px; color: var(--text-2); }
+.slider { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-2); }
 .slider .head, .slider .row { display: flex; align-items: center; gap: 8px; }
 .slider .head > span { flex: 1; }
 .slider .row > span:first-child { width: 3.5em; }
 /* a wire list's button: the wired node's mark and name, or none */
-.slider .wire { width: auto; max-width: 132px; justify-content: flex-start; padding: 0 6px; color: #fff; }
-.slider.input .wire { flex: 1; max-width: none; }
+.slider .wire { width: auto; max-width: 132px; justify-content: flex-start; padding: 0 6px; color: var(--text); }
 .wire > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wire .glyph, .list .glyph { margin-right: 6px; vertical-align: middle; }
 /* a slider's value, typed; arrow keys step it, so the spin buttons go */
-.exact { width: 5em; padding: 2px 4px; text-align: right; background: #000; border: 1px solid #2a2a2a; font-variant-numeric: tabular-nums;
+.exact { width: 5em; padding: 2px 4px; text-align: right; background: var(--bg); border: 1px solid var(--line); font-variant-numeric: tabular-nums;
   appearance: textfield; }
 .exact::-webkit-inner-spin-button, .exact::-webkit-outer-spin-button { appearance: none; margin: 0; }
-.slider button { width: 24px; height: 24px; color: #8a8a8a; }
-.slider button[aria-pressed=true] { color: #fff; }
+.slider button { width: 24px; height: 24px; color: var(--text-2); }
+.slider button[aria-pressed=true] { color: var(--text); }
 .glyph { display: inline-block; width: 8px; height: 8px; }
-.glyph.picture { background: #fff; }
-.glyph.number { background: #ff3ea5; border-radius: 50%; }
+.glyph.picture { background: var(--picture); }
+.glyph.number { background: var(--number); border-radius: 50%; }
 .keys { display: block; cursor: crosshair; touch-action: none; }
-.keys:not(:focus-visible) { outline: 1px solid #2a2a2a; outline-offset: -1px; }
-.keys polyline { fill: none; stroke: #fff; stroke-width: 1.5px; }
-.keys .head { stroke: #ff3ea5; stroke-width: 1px; }
-.keys circle { fill: #000; stroke: #fff; stroke-width: 1.5px; cursor: grab; }
-.keys circle.on { fill: #fff; }
+.keys:not(:focus-visible) { outline: 1px solid var(--line); outline-offset: -1px; }
+.keys polyline { fill: none; stroke: var(--text); stroke-width: 1.5px; }
+.keys .head { stroke: var(--number); stroke-width: 1px; }
+.keys circle { fill: var(--bg); stroke: var(--text); stroke-width: 1.5px; cursor: grab; }
+.keys circle.on { fill: var(--text); }
 /* a number's value over the clip; the playhead is the white line */
-.plot { display: block; flex: none; outline: 1px solid #2a2a2a; outline-offset: -1px; }
+.plot { display: block; flex: none; outline: 1px solid var(--line); outline-offset: -1px; }
 .plot svg { overflow: visible; }
-.plot polyline { fill: none; stroke: #ff3ea5; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
-.plot.broken polyline { stroke: #8a8a8a; }
-.plot text { fill: #8a8a8a; font-size: 10px; text-anchor: end; font-variant-numeric: tabular-nums; }
-.plot .head { stroke: #fff; stroke-width: 1px; }
+.plot polyline { fill: none; stroke: var(--number); stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.plot.broken polyline { stroke: var(--text-2); }
+.plot text { fill: var(--text-2); font-size: 10px; text-anchor: end; font-variant-numeric: tabular-nums; }
+.plot .head { stroke: var(--text); stroke-width: 1px; }
 .code textarea { display: block; width: 100%; box-sizing: border-box; padding: 6px; font: 13px ui-monospace, Menlo, Consolas, monospace; resize: vertical; }
-.code .error { display: block; margin-top: 4px; font-size: 12px; color: #8a8a8a; }
+.code .error { display: block; margin-top: 4px; font-size: 12px; color: var(--text-2); }
 /* the words a formula may use, a row of buttons per group under its name; last in a code node's panel */
 .words { display: flex; flex-direction: column; gap: 8px; }
 .words > div { display: flex; flex-wrap: wrap; gap: 4px; }
-.words span { flex-basis: 100%; font-size: 12px; color: #8a8a8a; }
+.words span { flex-basis: 100%; font-size: 12px; color: var(--text-2); }
 .words button { height: 24px; padding: 0 6px; font-size: 12px; }
 /* a song the project names that is not loaded yet, asked for where its strip goes */
 .missing { grid-column: 2; }
 
+/* the start dialog: a floating layer (above) whose content fills it, so a click on the dialog itself is on its backdrop */
+.start { width: min(560px, calc(100vw - 32px)); padding: 0; color: var(--text); font-size: 13px; }
+/* the editor behind it dims, flat, so it does not compete; less transparency asked for leaves this as it is */
+dialog::backdrop { background: rgb(0 0 0 / .5); }
+.start > div { display: flex; flex-direction: column; gap: 16px; padding: 20px; }
+.start h2 { margin: 0; font-size: 15px; font-weight: normal; }
+.templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+.templates button { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 4px; padding: 12px; text-align: left;
+  background: var(--raised); }
+.templates span + span { font-size: 12px; color: var(--text-2); }
+.start .cancel { align-self: flex-end; height: 32px; padding: 0 12px; }
+.start a { font-size: 12px; color: var(--text-2); }
+
 /* Wire lists, right-click menus and tooltips are drawn on the page's body, outside .app: each is styled by its own
    class. They take the body's font; none of them moves. */
-.list, .menu, .tip { background: #000; color: #fff; border: 1px solid #2a2a2a; }
+.list, .menu, .tip { background: var(--bg); color: var(--text); border: 1px solid var(--line); }
 .list, .menu { font-size: 13px; }
 .list { min-width: var(--radix-select-trigger-width); max-height: var(--radix-select-content-available-height); }
 .item { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; cursor: pointer; }
 /* pointed at as a button is; reached by keyboard, the focus ring, inside the item */
-.item[data-highlighted] { outline: 1px solid #8a8a8a; outline-offset: -1px; }
-.item:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.item[data-highlighted] { outline: 1px solid var(--text-2); outline-offset: -1px; }
+.item:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .item .check { display: flex; margin-left: auto; }
 .tip { padding: 2px 6px; font-size: 12px; }

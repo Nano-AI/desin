@@ -1,0 +1,65 @@
+import type { NodeDef } from '../model/registry';
+import type { NodeType } from '../model/types';
+import type { IconName } from './icons';
+
+// what each group of nodes is called on screen, what it holds, and its icon
+export const GROUP: Record<NodeDef['group'], { label: string; hint: string; icon: IconName }> = {
+  look: { label: 'Style', hint: 'Change how the picture is drawn.', icon: 'style' },
+  tone: { label: 'Colour', hint: 'Change colours and light.', icon: 'drop' },
+  warp: { label: 'Bend', hint: 'Move, mirror and bend the picture.', icon: 'bend' },
+  blend: { label: 'Combine', hint: 'Put two pictures together.', icon: 'combine' },
+  make: { label: 'Create', hint: 'Make a picture from nothing.', icon: 'shapes' },
+  music: { label: 'Music', hint: 'Numbers that follow the song.', icon: 'song' },
+  time: { label: 'Time', hint: 'Numbers that change as the clip plays.', icon: 'clock' },
+  logic: { label: 'Maths', hint: 'Combine and compare numbers.', icon: 'maths' },
+};
+
+// what each node does, in one short sentence
+export const HINT: Record<NodeType, string> = {
+  source: 'Your video or picture.',
+  out: 'What gets exported. Wire the last node here.',
+  ascii: 'Turns the picture into text characters.',
+  crt: 'An old TV screen: scanlines and glow.',
+  pixelate: 'Big square pixels.',
+  halftone: 'Newspaper print dots.',
+  dither: 'A few flat tones in a dot pattern, like an old game.',
+  vhs: 'Worn video tape: tracking lines, colour bleed, grain.',
+  glitch: 'Digital tearing and colour breaks.',
+  colour: 'Shifts the hue, the strength and the number of colours.',
+  palette: "Recolours the picture with another picture's colours.",
+  glow: 'Bright parts shine and spill light.',
+  rgbsplit: 'Pulls the red, green and blue apart.',
+  edge: 'Keeps only the outlines, like neon.',
+  blur: 'Softens the picture.',
+  mirror: 'Mirrors the picture into a kaleidoscope.',
+  move: 'Zooms, turns, slides and tiles the picture.',
+  wave: 'Bends the picture in rolling waves.',
+  displace: 'Pushes pixels around using another picture.',
+  mix: 'Blends two pictures together.',
+  switch: 'Shows one picture or the other.',
+  fill: 'A plain colour.',
+  gradient: 'A fade between two tones or colours.',
+  shape: 'A circle, a polygon or a ring.',
+  noise: 'Moving clouds of random texture.',
+  beat: 'Jumps to 1 on every beat, then fades.',
+  kick: 'Jumps on every kick drum in the song.',
+  snare: 'Jumps on every snare hit.',
+  hat: 'Jumps on every hi-hat.',
+  wobble: 'Swings smoothly up and down with the beat.',
+  time: 'Seconds since the start.',
+  progress: 'Goes from 0 at the start to 1 at the end.',
+  beatcount: 'Counts the beats: 0, 1, 2, 3.',
+  random: 'A new random number every few beats.',
+  keys: 'A curve you draw over the clip.',
+  add: 'Adds two numbers.',
+  multiply: 'Multiplies two numbers.',
+  invert: 'Flips a number: 1 becomes 0, 0 becomes 1.',
+  greater: '1 when a is bigger than b, otherwise 0.',
+  pick: 'Chooses a or b.',
+  every: '1 on every nth beat.',
+  between: '1 between two times, otherwise 0.',
+  code: 'Your own maths, with variables and loops.',
+};
+
+// the hint line's text while nothing is pointed at
+export const DEFAULT_HINT = 'Right-click the canvas to add a node. Drag from a dot to connect. Click a node to change it.';
