@@ -151,6 +151,23 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .port.from-picture { border-color: var(--picture); background: var(--picture); }
 .port.from-number { border-color: var(--number); background: var(--number); }
 .react-flow__handle.port:hover, .react-flow__handle.port.valid { outline: 2px solid var(--text); outline-offset: 2px; }
+/* A wire being dragged (.wiring on the canvas): a pin it may be dropped on (.fits) is drawn 1.3 times its size, ringed
+   in its own colour (a picture's white, a number's pink), and keeps its outline when pointed at; every other pin, card
+   and wire fades, but for the pin the wire comes from (.connectingfrom, the library's) and that pin's card. `scale`
+   comes after the library's translate, so the origin is set where that translate puts the pin's middle. A pin shrinks
+   back at once: the library measures a card's pins when the card changes size (a drop on + adds a row), and one
+   measured while still large would leave its wire off its middle. */
+.react-flow__handle.port { transition: opacity 120ms var(--ease); }
+.react-flow__handle-left.port { transform-origin: 0 0; }
+.react-flow__handle-right.port { transform-origin: 100% 0; }
+.react-flow__handle.port.fits { scale: 1.3; box-shadow: 0 0 0 2px var(--picture);
+  transition: opacity 120ms var(--ease), scale 120ms var(--ease); }
+.react-flow__handle.port.fits:is(.number, .param:not(.map)) { box-shadow: 0 0 0 2px var(--number); }
+.wiring .react-flow__handle.port:not(.fits) { outline: none; }
+.wiring .react-flow__handle.port:not(.fits, .connectingfrom) { opacity: .25; }
+.card, .react-flow__edge { transition: opacity 120ms var(--ease); }
+.wiring .card:not(.fits, :has(.connectingfrom)), .wiring .react-flow__edge { opacity: .4; }
+@media (prefers-reduced-motion: reduce) { .react-flow__handle.port.fits { transition: opacity 120ms var(--ease); } }
 
 /* The add menu, over the canvas, which dims behind it so its tiles stand out from the cards: the hub (a floating
    circle saying what is pointed at), groups round it, the open group's types round them. Each tile stands at the menu's
@@ -234,6 +251,8 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .vars p { margin: 0; font-size: 13px; color: var(--text-2); }
 .vars .name { flex: 1; min-width: 0; padding: 2px 4px; background: var(--bg); border: 1px solid var(--line); }
 .vars .add { align-self: flex-start; height: 32px; gap: 6px; padding: 0 10px 0 6px; }
+/* Add variable at eight (aria-disabled, so still focusable): drawn as a disabled button is */
+.vars .add[aria-disabled=true] { color: var(--text-2); cursor: default; border-color: var(--line); scale: none; opacity: 1; }
 /* the formula box: a textarea whose own text is clear (its caret shows), over a coloured copy of the text that lays it
    out alike and scrolls with it; both keep a scrollbar's gutter, so they wrap at the same width with a scrollbar or not */
 .code .box { position: relative; }

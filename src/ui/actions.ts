@@ -121,6 +121,29 @@ export const OFFER: NodeType[] = [...EFFECTS, ...MAKERS, ...NUMBERS];
 export type End = { from: NodeId } | { at: Edge | Port };
 // the node a loose end hangs from
 export const hangsFrom = (end: End): NodeId => ('from' in end ? end.from : 'to' in end.at ? end.at.to : end.at.node);
+// A pin's handle id on the canvas: in0, in1 for picture inputs, p:<name> for params (p:+ a code node's + variable pin),
+// out for the output. What an input or param handle wires into:
+export const atOf = (node: NodeId, handle: string): Edge | Port =>
+  handle.startsWith('p:') ? { node, param: handle.slice(2) } : { to: node, index: Number(handle.slice(2)) };
+
+// The pins a dragged wire's loose end may be dropped on, as "<node id> <handle id>": from an output, every input and
+// param that takes it; from an input or param, every output it takes. An output meets only inputs and an input only
+// outputs, so never the pin it started from.
+// ponytail: asks the graph about every pin, O(nodes^2) once per drag start (about 25 ms at 500 nodes); cache per project if it shows
+export function wireTargets(end: End): Set<string> {
+  const fits = new Set<string>();
+  for (const n of Object.values(now().nodes)) {
+    if ('at' in end) {
+      if (canWire(n.id, end.at)) fits.add(`${n.id} out`);
+      continue;
+    }
+    // every node is asked about a + pin; canWire refuses it on any but a code node
+    for (const pin of [...n.inputs.map((_, i) => `in${i}`), ...shownParams(n).map((d) => `p:${d.name}`), 'p:+']) {
+      if (canWire(end.from, atOf(n.id, pin))) fits.add(`${n.id} ${pin}`);
+    }
+  }
+  return fits;
+}
 
 // A new node of `type` joined to a loose end: it feeds a dragged input, or takes a dragged output, a picture into
 // its first input and a number into its first slider (a code node's + pin). Returns p and '' when the model refuses

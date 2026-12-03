@@ -5,6 +5,7 @@ import {
   setSlider, setSongOffset, shownParams, tidyUp,
   toggleRamp, unwire, usable, openProject, restore, undo, redo, newProject, sortDrop, missingSong, stillSize,
   wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad, hint, spacePlays, scrub, snap, searchNodes,
+  wireTargets,
 } from './actions';
 import { PATHS } from './icons';
 import { GROUP, HINT } from './words';
@@ -853,4 +854,51 @@ test('disconnect clears every wire into and out of a node, in one store update a
   const t = add('time', 0, 0); const before = store.get();
   disconnectNode(t);
   expect(store.get()).toBe(before);
+});
+
+// The terminal template (video -> ascii -> glitch -> out, kick on glitch's amount), with ascii also on a mix node's
+// amount, and a code node with two variables.
+function wiringScene() {
+  store.set({ project: template('terminal') });
+  const p = store.get().project;
+  const [ascii, glitch, k] = (['ascii', 'glitch', 'kick'] as const).map((t) => Object.keys(p.nodes).find((id) => p.nodes[id].type === t)!);
+  const mix = add('mix', 0, 0), c = add('code', 0, 0);
+  addVariable(c); addVariable(c);
+  wire(ascii, { node: mix, param: 'amount' });
+  return { ascii, glitch, k, mix, c };
+}
+test('a number dragged out lights every number param it can drive and a code node\'s + pin, and no picture input', () => {
+  const { ascii, k, mix, c } = wiringScene();
+  // not glitch's amount: that is kick's already, and a drop there changes nothing; nor kick's own decay
+  expect(wireTargets({ from: k })).toEqual(new Set([
+    `${ascii} p:size`, `${ascii} p:green`, `${mix} p:amount`, `${mix} p:mode`, `${c} p:a`, `${c} p:b`, `${c} p:+`,
+  ]));
+});
+test('the video dragged out lights every picture input and every param that takes a picture, and nothing on a number node', () => {
+  const { ascii, glitch, mix } = wiringScene();
+  // not ascii's input: the video is wired there already
+  expect(wireTargets({ from: 'source' })).toEqual(new Set([
+    `${glitch} in0`, 'out in0', `${mix} in0`, `${mix} in1`,
+    `${ascii} p:size`, `${ascii} p:green`, `${ascii} p:colour`, `${glitch} p:amount`, `${mix} p:amount`, `${mix} p:mode`,
+  ]));
+});
+test('an input dragged out lights the outputs of pictures that would not make a loop, never its own node\'s or out', () => {
+  const { glitch, mix } = wiringScene();
+  // not ascii's: it is wired there already
+  expect(wireTargets({ at: { to: glitch, index: 0 } })).toEqual(new Set(['source out', `${mix} out`]));
+});
+test('a code node with eight variables does not light its + pin', () => {
+  const { k, c } = wiringScene();
+  for (let i = 0; i < 6; i++) addVariable(c);
+  const fits = wireTargets({ from: k });
+  expect(fits).toContain(`${c} p:h`);
+  expect(fits).not.toContain(`${c} p:+`);
+});
+test('a dragged wire never lights a pin that would make a loop', () => {
+  const { ascii, glitch, k, mix, c } = wiringScene();
+  // glitch and mix read ascii (mix through a param), so neither may feed it
+  expect(wireTargets({ at: { node: ascii, param: 'size' } })).toEqual(new Set(['source out', `${k} out`, `${c} out`]));
+  // and glitch's output may not go back into ascii, which feeds it
+  expect([...wireTargets({ from: glitch })].filter((pin) => pin.startsWith(`${ascii} `))).toEqual([]);
+  expect(wireTargets({ from: glitch })).toContain(`${mix} in0`);
 });

@@ -1,7 +1,7 @@
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import {
-  Background, Panel, ReactFlow, ReactFlowProvider, useConnection, useReactFlow,
-  type Connection, type Edge as Wire, type EdgeChangeset, type FinalConnectionState, type Node as Card, type NodeChangeset,
+  Background, Panel, ReactFlow, ReactFlowProvider, useConnection, useReactFlow, useReactFlowStoreApi,
+  type Connection, type Edge as Wire, type EdgeChangeset, type FinalConnectionState, type HandleBounds, type Node as Card, type NodeChangeset,
 } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
@@ -10,11 +10,11 @@ import { CARD_W, freeSpot, GRID, onGrid } from '../model/layout';
 import { REGISTRY } from '../model/registry';
 import type { Edge, NodeId, NodeType, Port, Project } from '../model/types';
 import {
-  add, addFrom, canWire, disconnectNode, dropOnWire, hangsFrom, hinted, nameOf, offerFor, pictureFrom, place, redo, remove, select, tidyUp, undo,
-  unwire, wire, type End,
+  add, addFrom, atOf, canWire, disconnectNode, dropOnWire, hangsFrom, hinted, nameOf, offerFor, pictureFrom, place, redo, remove, select, tidyUp,
+  undo, unwire, wire, wireTargets, type End,
 } from './actions';
 import { Icon } from './icons';
-import { NodeCard } from './NodeCard';
+import { Fits, NodeCard } from './NodeCard';
 import { Picker, type Box, type Point } from './Picker';
 import { history, store, useApp } from './store';
 import { Tip } from './Tip';
@@ -34,9 +34,8 @@ const SNAP: [number, number] = [GRID, GRID];
 // a wire dragged from a round port (a number's output, a slider) is a number's colour; from a square one, a picture's
 const NUMBER_WIRE = { stroke: 'var(--number)' };
 
-// handle ids: in0, in1 for picture inputs, p:<name> for params (p:+ a code node's + variable pin), out for the output
-const atOf = (node: NodeId, handle: string): At =>
-  handle.startsWith('p:') ? { node, param: handle.slice(2) } : { to: node, index: Number(handle.slice(2)) };
+// the loose end of a wire dragged from a pin: out of an output, or out of an input or param
+const endOf = (pin: HandleBounds): End => (pin.type === 'source' ? { from: pin.nodeId } : { at: atOf(pin.nodeId, pin.id ?? '') });
 const pointer = (e: MouseEvent | TouchEvent) => ('changedTouches' in e ? e.changedTouches[0] : e);
 
 function wiresOf(p: Project, chosen: string | null): Wire<{ at: At }>[] {
@@ -62,7 +61,7 @@ function HintLine() {
   const wiring = useConnection((c) => c.inProgress);
   return (
     <Panel position="bottom-center" className="hint" aria-live="off">
-      {wiring ? 'Drop on a dot to connect, or on empty canvas to add a node.' : hint ?? DEFAULT_HINT}
+      {wiring ? 'Drop on a glowing dot to connect, or on empty canvas to add a node.' : hint ?? DEFAULT_HINT}
     </Panel>
   );
 }
@@ -77,6 +76,13 @@ function Flow() {
   const [spot, setSpot] = useState<Spot | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [numberWire, setNumberWire] = useState(false);
+  // The pin a wire is being dragged from (the same all through one drag), and the pins it may be dropped on, worked out
+  // once when the drag starts. Escape lets the wire go: the library has no key for that, and still ends the drag on the
+  // next pointer move or release, which `escaped` makes do nothing.
+  const from = useConnection((c) => (c.inProgress ? c.fromHandle : null));
+  const fits = useMemo(() => (from ? wireTargets(endOf(from)) : null), [from]);
+  const stores = useReactFlowStoreApi();
+  const escaped = useRef(false);
   const canUndo = useApp(() => history.undo.length > 0), canRedo = useApp(() => history.redo.length > 0);
   // a project replaced as a whole (New, Open, the first start) is fitted to the view, once its cards are measured
   const projectVersion = useApp((s) => s.projectVersion);
@@ -114,6 +120,10 @@ function Flow() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && stores.connectionStore.getState().connection.inProgress) {
+        escaped.current = true;
+        return stores.optionsStore.getState().cancelConnection();
+      }
       const t = e.target instanceof Element ? e.target : null;
       // fields, lists, the panel, the open picker (not one folding away) and the lists and menus drawn over the page
       // handle their own keys; the interface is inert while exporting, and the canvas while the start dialog is open
@@ -129,7 +139,7 @@ function Flow() {
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);
-  }, [chosen, edges]);
+  }, [chosen, edges, stores]);
 
   const onNodesChange = (changes: NodeChangeset<Card>) => {
     for (const c of changes) {
@@ -149,10 +159,11 @@ function Flow() {
   const isValidConnection = (c: Wire | Connection) => !!c.targetHandle && canWire(c.source, atOf(c.target, c.targetHandle));
   // a wire let go over empty canvas opens the picker with what can take it
   const onConnectEnd = (e: MouseEvent | TouchEvent, s: FinalConnectionState) => {
-    if (s.isValid || s.toHandle || !s.fromNode || !s.fromHandle) return;
+    if (escaped.current) { escaped.current = false; return; }
+    if (s.isValid || s.toHandle || !s.fromHandle) return;
     const { clientX, clientY } = pointer(e);
     if (document.elementFromPoint(clientX, clientY)?.closest('.react-flow__node')) return;
-    openAt(clientX, clientY, s.fromHandle.type === 'source' ? { from: s.fromNode.id } : { at: atOf(s.fromNode.id, s.fromHandle.id ?? '') });
+    openAt(clientX, clientY, endOf(s.fromHandle));
   };
   // a picture node with one input, let go over a picture wire, goes into that wire
   const onNodeDragStop = (e: MouseEvent | TouchEvent, card: Card) => {
@@ -188,34 +199,37 @@ function Flow() {
   return (
     <ContextMenu.Root open={menu !== null} onOpenChange={(open) => { if (!open) setMenu(null); }}>
       <ContextMenu.Trigger asChild>
-        <div className="canvas" ref={box}>
-          <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
-            onConnect={(c) => { if (c.targetHandle) wire(c.source, atOf(c.target, c.targetHandle)); }} isValidConnection={isValidConnection}
-            onConnectStart={(e) => setNumberWire(!!(e.target as Element).closest('.port.number, .port.param:not(.map)'))}
-            connectionLineStyle={numberWire ? NUMBER_WIRE : undefined}
-            onConnectEnd={onConnectEnd} onNodeDragStop={onNodeDragStop} onDoubleClick={onDoubleClick}
-            onNodeContextMenu={(_, card) => setMenu({ node: card.id })} onEdgeContextMenu={(_, w) => setMenu({ at: w.data!.at })}
-            onPaneContextMenu={(e) => { e.preventDefault(); openAt(e.clientX, e.clientY); }}
-            deleteKeyCode={null} selectionKeyCode={null} multiSelectionKeyCode={null} zoomOnDoubleClick={false}
-            elevateEdgesOnSelect fitView fitViewOptions={FIT} minZoom={0.2} maxZoom={2} snapToGrid snapGrid={SNAP}
-            forceColorMode="dark">
-            {/* a dot on every grid point, on the canvas's black (the library draws its dots half a gap off; offset puts
-                them back) */}
-            <Background gap={GRID} offset={GRID / 2} color="var(--line)" bgColor="var(--bg)" />
-            <Panel position="bottom-left" className="tools">
-              <button aria-label="add" {...hinted('Add a node. You can also right-click the canvas.')} onClick={() => {
-                const r = box.current!.getBoundingClientRect();
-                // the middle of the view is where the graph usually is: the new card moves clear of the others
-                openAt(r.left + r.width / 2, r.top + r.height / 2, undefined, true);
-              }}><Icon name="plus" /><span>Add</span></button>
-              <button aria-label="Tidy up" {...hinted('Line the nodes up neatly.')}
-                onClick={() => { tidyUp(); requestAnimationFrame(() => void flow.fitView(FIT)); }}><Icon name="tidy" /><span>Tidy up</span></button>
-              <Tip label="undo"><button aria-label="undo" disabled={!canUndo} onClick={undo}><Icon name="undo" /></button></Tip>
-              <Tip label="redo"><button aria-label="redo" disabled={!canRedo} onClick={redo}><Icon name="redo" /></button></Tip>
-              <Tip label="fit"><button aria-label="fit" onClick={() => void flow.fitView(FIT)}><Icon name="fit" /></button></Tip>
-            </Panel>
-            <HintLine />
-          </ReactFlow>
+        <div className={fits ? 'canvas wiring' : 'canvas'} ref={box}>
+          <Fits value={fits}>
+            <ReactFlow nodes={nodes} edges={edges} nodeTypes={nodeTypes} onNodesChange={onNodesChange} onEdgesChange={onEdgesChange}
+              onConnect={(c) => { if (c.targetHandle && !escaped.current) wire(c.source, atOf(c.target, c.targetHandle)); }}
+              isValidConnection={isValidConnection}
+              onConnectStart={(e) => setNumberWire(!!(e.target as Element).closest('.port.number, .port.param:not(.map)'))}
+              connectionLineStyle={numberWire ? NUMBER_WIRE : undefined}
+              onConnectEnd={onConnectEnd} onNodeDragStop={onNodeDragStop} onDoubleClick={onDoubleClick}
+              onNodeContextMenu={(_, card) => setMenu({ node: card.id })} onEdgeContextMenu={(_, w) => setMenu({ at: w.data!.at })}
+              onPaneContextMenu={(e) => { e.preventDefault(); openAt(e.clientX, e.clientY); }}
+              deleteKeyCode={null} selectionKeyCode={null} multiSelectionKeyCode={null} zoomOnDoubleClick={false}
+              elevateEdgesOnSelect fitView fitViewOptions={FIT} minZoom={0.2} maxZoom={2} snapToGrid snapGrid={SNAP}
+              forceColorMode="dark">
+              {/* a dot on every grid point, on the canvas's black (the library draws its dots half a gap off; offset puts
+                  them back) */}
+              <Background gap={GRID} offset={GRID / 2} color="var(--line)" bgColor="var(--bg)" />
+              <Panel position="bottom-left" className="tools">
+                <button aria-label="add" {...hinted('Add a node. You can also right-click the canvas.')} onClick={() => {
+                  const r = box.current!.getBoundingClientRect();
+                  // the middle of the view is where the graph usually is: the new card moves clear of the others
+                  openAt(r.left + r.width / 2, r.top + r.height / 2, undefined, true);
+                }}><Icon name="plus" /><span>Add</span></button>
+                <button aria-label="Tidy up" {...hinted('Line the nodes up neatly.')}
+                  onClick={() => { tidyUp(); requestAnimationFrame(() => void flow.fitView(FIT)); }}><Icon name="tidy" /><span>Tidy up</span></button>
+                <Tip label="undo"><button aria-label="undo" disabled={!canUndo} onClick={undo}><Icon name="undo" /></button></Tip>
+                <Tip label="redo"><button aria-label="redo" disabled={!canRedo} onClick={redo}><Icon name="redo" /></button></Tip>
+                <Tip label="fit"><button aria-label="fit" onClick={() => void flow.fitView(FIT)}><Icon name="fit" /></button></Tip>
+              </Panel>
+              <HintLine />
+            </ReactFlow>
+          </Fits>
           {spot && <Picker key={spot.n} types={offerFor(spot.end)} from={pictureFrom(spot.end)} at={spot.at} box={spot.box}
             onPick={pick} onClose={() => setSpot(null)} />}
         </div>

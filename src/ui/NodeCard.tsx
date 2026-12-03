@@ -1,5 +1,5 @@
 import { Handle, Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
-import { useEffect, useRef, type CSSProperties, type PointerEvent } from 'react';
+import { createContext, useContext, useEffect, useRef, type CSSProperties, type PointerEvent } from 'react';
 import { HEAD, THUMB } from '../model/layout';
 import { REGISTRY } from '../model/registry';
 import type { NodeId } from '../model/types';
@@ -16,6 +16,9 @@ const PICTURE_IN = hinted('Takes a picture.');
 const NUMBER_IN = hinted('Takes a number, so it changes over time.');
 const MAP_IN = hinted('Takes a picture, used as a map.');
 const PLUG = hinted('Drop a number here to use it in the code by name.');
+
+// while a wire is being dragged, the pins it may be dropped on, as "<node id> <handle id>" (see wireTargets); else null
+export const Fits = createContext<Set<string> | null>(null);
 
 // A value dragged sideways. It changes once the pointer has moved 3 px, so a click still selects the card; pressing or
 // letting go of Shift carries on from the value reached, at the new speed.
@@ -52,13 +55,18 @@ export function NodeCard({ id }: NodeProps) {
   useEffect(() => {
     if (was.current !== pins) { was.current = pins; update(id); }
   }, [pins, id, update]);
+  // a pin a dragged wire may be dropped on, and a card holding one, are marked `fits`; the rest fade (app.css)
+  const fits = useContext(Fits);
+  const fit = (pin: string) => (fits?.has(`${id} ${pin}`) ? ' fits' : '');
+  // ponytail: every card reads the whole set once per drag, O(cards x pins); index it by node if big graphs stall at drag start
+  const holds = fits && [...fits].some((k) => k.startsWith(`${id} `));
   if (!node) return null;   // removed; the canvas drops it on its next render
   const def = REGISTRY[node.type];
   const picture = def.family === 'picture';
   const group = node.type === 'source' || node.type === 'out' ? null : def.group;   // in no group of the add menu
   const style = { '--g': group ? `var(--g-${group})` : 'var(--text-2)' } as CSSProperties;
   return (
-    <div className={`card ${def.family}`} style={style}>
+    <div className={`card ${def.family}${holds ? ' fits' : ''}`} style={style}>
       <div className="head" {...hinted(HINT[node.type])}>
         <Icon name={group ? GROUP[group].icon : 'film'} size={14} />
         <span className="name">{nameOf(project, id)}</span>
@@ -68,10 +76,10 @@ export function NodeCard({ id }: NodeProps) {
         ? <canvas ref={(c) => registerThumb(id, c)} width={352} height={198} />
         : <canvas className="trace" ref={(c) => registerTrace(id, c)} width={320} height={64} />}
       {node.inputs.map((_, i) => (
-        <Handle key={i} id={`in${i}`} type="target" position={Position.Left} className="port picture" {...PICTURE_IN}
+        <Handle key={i} id={`in${i}`} type="target" position={Position.Left} className={`port picture${fit(`in${i}`)}`} {...PICTURE_IN}
           style={{ top: HEAD + (THUMB * (i + 1)) / (node.inputs.length + 1) }} />
       ))}
-      {node.type !== 'out' && <Handle id="out" type="source" position={Position.Right} className={`port ${def.family}`} {...OUT}
+      {node.type !== 'out' && <Handle id="out" type="source" position={Position.Right} className={`port ${def.family}${fit('out')}`} {...OUT}
         style={{ top: picture ? HEAD + THUMB / 2 : HEAD / 2 }} />}
       {shownParams(node).map((d) => {
         const { start, end, from } = node.params[d.name];
@@ -80,7 +88,8 @@ export function NodeCard({ id }: NodeProps) {
         const free = from === null && end === null && !d.map;
         return (
           <div key={d.name} className="row">
-            <Handle id={`p:${d.name}`} type="target" position={Position.Left} className={`port param${d.map ? ' map' : ''}${kind}`}
+            <Handle id={`p:${d.name}`} type="target" position={Position.Left}
+              className={`port param${d.map ? ' map' : ''}${kind}${fit(`p:${d.name}`)}`}
               {...(d.map ? MAP_IN : NUMBER_IN)} />
             <span>{d.name}</span>
             <span className={`value${kind}${free ? ' nodrag nopan' : ''}`}
@@ -92,7 +101,7 @@ export function NodeCard({ id }: NodeProps) {
         );
       })}
       {node.type === 'code' && <div className="row" {...PLUG}>
-        <Handle id="p:+" type="target" position={Position.Left} className="port param" />
+        <Handle id="p:+" type="target" position={Position.Left} className={`port param${fit('p:+')}`} />
         <span>+ variable</span>
       </div>}
       {selected && id !== 'source' && id !== 'out' && <Tip label="remove">
