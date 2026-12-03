@@ -2,12 +2,14 @@ import { Provider as TipProvider } from '@radix-ui/react-tooltip';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { needsVideo } from '../model/graph';
 import {
-  cancelExport, demoWanted, exportVideo, hasOwnUndo, hint, hinted, loadDemo, loadSong, loadSource, openDropped, openProject, pause, play, redo,
-  saveProject, savePng, spacePlays, undo,
+  cancelExport, demoWanted, exportVideo, hasOwnUndo, hint, hinted, loadDemo, openDropped, openMedia, openProject, pause, play, redo,
+  saveProject, savePng, showLibrary, spacePlays, undo, useFromLibrary,
 } from './actions';
 import { Canvas } from './Canvas';
 import { Icon } from './icons';
 import { Knobs } from './Knobs';
+import { LibraryDrawer } from './LibraryDrawer';
+import { MEDIA } from './library';
 import { media } from './media';
 import { startPreview } from './preview';
 import { StartDialog } from './StartDialog';
@@ -16,11 +18,13 @@ import { Tip } from './Tip';
 import { store, useApp } from './store';
 import './app.css';
 
-const hasFiles = (e: DragEvent) => e.dataTransfer.types.includes('Files');
+// files from outside, or an item dragged out of the library drawer
+const carries = (e: DragEvent) => e.dataTransfer.types.includes('Files') || e.dataTransfer.types.includes(MEDIA);
 
 export function App() {
   const canvas = useRef<HTMLCanvasElement>(null), picker = useRef<HTMLInputElement>(null), projectPicker = useRef<HTMLInputElement>(null), songPicker = useRef<HTMLInputElement>(null);
-  const startDialog = useRef<HTMLDialogElement>(null), newButton = useRef<HTMLButtonElement>(null);
+  const startDialog = useRef<HTMLDialogElement>(null), newButton = useRef<HTMLButtonElement>(null), libraryButton = useRef<HTMLButtonElement>(null);
+  const libraryOpen = useApp((s) => s.libraryOpen);
   const message = useApp((s) => s.message);
   const hasSource = useApp(() => media.sourceFile !== null);
   const wanted = useApp((s) => s.project.media.source);
@@ -55,13 +59,15 @@ export function App() {
   return (
     <TipProvider delayDuration={500}>
     <div className="app"
-      onDragEnter={(e) => { if (hasFiles(e)) setOver(++depth.current > 0); }}
-      onDragLeave={(e) => { if (hasFiles(e)) setOver(--depth.current > 0); }}
+      onDragEnter={(e) => { if (carries(e)) setOver(++depth.current > 0); }}
+      onDragLeave={(e) => { if (carries(e)) setOver(--depth.current > 0); }}
       onDragOver={(e) => e.preventDefault()}
+      onDragEnd={() => { depth.current = 0; setOver(false); }}
       onDrop={(e) => {
         e.preventDefault();
         depth.current = 0; setOver(false);
-        openDropped([...e.dataTransfer.files]);
+        const id = e.dataTransfer.getData(MEDIA);
+        if (id) useFromLibrary(id); else openDropped([...e.dataTransfer.files]);
       }}>
       <div className="top">
         {/* each button's word hides on a narrow window, and only then does its tooltip show; its label stays */}
@@ -73,11 +79,14 @@ export function App() {
           onChange={(e) => { const f = e.target.files?.[0]; if (f) openProject(f); e.target.value = ''; }} />
         <Tip label="Save" narrow><button aria-label="save" inert={busy} onClick={saveProject}
           {...hinted('Save this project as a file.')}><Icon name="save" /><span>Save</span></button></Tip>
+        <Tip label="Library" narrow><button ref={libraryButton} aria-label="Library" aria-expanded={libraryOpen} aria-controls="library" inert={busy}
+          onClick={() => showLibrary(!libraryOpen)}
+          {...hinted('Your videos, pictures and songs.')}><Icon name="library" /><span>Library</span></button></Tip>
         <span className="message" role="status">{message}</span>
         <Tip label="Add song" narrow><button aria-label="Add song" inert={busy} onClick={() => songPicker.current?.click()}
           {...hinted('Choose the music the visuals follow.')}><Icon name="song" /><span>Add song</span></button></Tip>
         <input ref={songPicker} type="file" accept="audio/*" hidden
-          onChange={(e) => { const f = e.target.files?.[0]; if (f) loadSong(f); e.target.value = ''; }} />
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) openMedia(f, 'song'); e.target.value = ''; }} />
         <Tip label="Snapshot" narrow><button aria-label="Snapshot" inert={busy} disabled={!ready} onClick={savePng}
           {...hinted('Save the current frame as a picture.')}><Icon name="camera" /><span>Snapshot</span></button></Tip>
         {/* Export goes while exporting, with no leave or blur to clear its sentence: its press clears it */}
@@ -102,10 +111,11 @@ export function App() {
             })}>Use the demo clip</button>
           </>}
           <input ref={picker} type="file" accept="video/*,image/*" hidden
-            onChange={(e) => { const f = e.target.files?.[0]; if (f) loadSource(f); e.target.value = ''; }} />
+            onChange={(e) => { const f = e.target.files?.[0]; if (f) openMedia(f, 'source'); e.target.value = ''; }} />
         </div>
         <Knobs />
         <Canvas />
+        {libraryOpen && <LibraryDrawer onClose={() => { showLibrary(false); libraryButton.current?.focus(); }} />}
         <Timeline />
       </div>
       <StartDialog ref={startDialog} onClose={() => newButton.current?.focus()} />

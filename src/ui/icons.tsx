@@ -28,6 +28,9 @@ export const PATHS = {
   maths: 'M7 4v6M4 7h6M14 7h6M4.5 14.5l5 5M9.5 14.5l-5 5M14 15h6M14 19h6',
   fit: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
   film: 'M4 3h16v18H4zM8 3v18M16 3v18M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4',
+  // the media library: a stack of frames; a picture: a frame with a hill
+  library: 'M4 9h16v11H4zM6 6h12M8 3h8',
+  picture: 'M3 5h18v14H3zM3 16l5-5 5 5 3-3 5 5',
 };
 export type IconName = keyof typeof PATHS;
 

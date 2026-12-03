@@ -64,12 +64,12 @@ button:active:not(:disabled) { scale: .97; }
 .top progress::-webkit-progress-value { background: var(--text); }
 .top progress::-moz-progress-bar { background: var(--text); }
 
-/* Floating layers, over the canvas or the page: the canvas tools, the add menu's hub and the start dialog. They are the
-   only things with a shadow; asked for less transparency, they are solid. */
-.tools, .hub, .start { background: rgb(19 19 22 / .72); backdrop-filter: blur(20px) saturate(160%); border: 1px solid var(--line);
+/* Floating layers, over the canvas or the page: the canvas tools, the add menu's hub, the start dialog and the library
+   drawer. They are the only things with a shadow; asked for less transparency, they are solid. */
+.tools, .hub, .start, .library { background: rgb(19 19 22 / .72); backdrop-filter: blur(20px) saturate(160%); border: 1px solid var(--line);
   border-radius: var(--r-card); box-shadow: 0 8px 24px rgb(0 0 0 / .5); }
 @media (prefers-reduced-transparency: reduce) {
-  .tools, .hub, .start { background: var(--surface); backdrop-filter: none; }
+  .tools, .hub, .start, .library { background: var(--surface); backdrop-filter: none; }
 }
 
 /* sliders: a 4 px track, white up to a round white thumb; --f is how far along it is filled */
@@ -209,6 +209,28 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
   .radial button { transition: opacity 120ms var(--ease), scale 120ms var(--ease); }
   .radial button.away, .radial.closing button { transition: opacity 120ms var(--ease), scale 120ms var(--ease), translate 0s 120ms, transform 0s 120ms; }
 }
+
+/* The library drawer: down the canvas's left edge, sharing its grid area and drawn over it (the canvas's own layers stay
+   inside its z-index 0; the add menu, at 5, comes over the drawer). It ends 94 px above the canvas's foot, clear of the
+   tools (44 px up, 42 tall) and the hint line under them. Its size is the area's, never its content's (contain), so a
+   long list scrolls inside it instead of growing the canvas. */
+.library { grid-area: canvas; z-index: 1; contain: size; justify-self: start; box-sizing: border-box; width: min(280px, calc(100% - 16px));
+  margin: 8px 0 94px 8px; padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.library .add { align-self: flex-start; flex: none; height: 32px; gap: 6px; padding: 0 10px 0 6px; }
+.library p { margin: 0; color: var(--text-2); }
+.library h3 { margin: 8px 0 0; font-size: 12px; font-weight: normal; color: var(--text-2); }
+.library ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+/* an item: its thumbnail (or its kind's icon), its name cut short over its length, Use and remove; dragged out whole */
+.library li { display: flex; align-items: center; gap: 8px; padding: 4px; border-radius: var(--r-control); cursor: grab; }
+.library li:hover { background: var(--raised); }
+.library .thumb { flex: none; display: flex; align-items: center; justify-content: center; width: 48px; height: 27px; object-fit: cover;
+  border-radius: var(--r-field); background: var(--raised); color: var(--text-2); }
+.library .about { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.library .about > span + span { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.library .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.library .used { color: var(--text); }
+.library li button { flex: none; height: 28px; padding: 0 10px; }
+.library li .remove { width: 28px; padding: 0; color: var(--text-2); }
 
 /* the panel: the selected node's name and what it does, then a picture input or a slider per row; with nothing
    selected, how to begin */

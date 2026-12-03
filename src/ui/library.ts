@@ -1,0 +1,97 @@
+// The media library: every video, picture and song the person has loaded, kept in the browser to use again. The demo
+// pair is listed with them but never stored.
+export type Kind = 'video' | 'picture' | 'song';
+// seconds: 0 for a picture; thumb: a small JPEG data URL for a video or picture, null for a song
+export interface Item { id: string; name: string; kind: Kind; size: number; added: number; seconds: number; thumb: string | null; demo?: true }
+
+// what a file is: by its type, or by its name when it has none (a browser gives some .webm files no type)
+const EXT: [RegExp, Kind][] = [[/\.(mp4|m4v|mov|webm|mkv)$/i, 'video'], [/\.(png|jpe?g|gif|webp|avif)$/i, 'picture'], [/\.(mp3|wav|m4a|aac|ogg|opus|flac)$/i, 'song']];
+const TYPE = new Map<string, Kind>([['video', 'video'], ['image', 'picture'], ['audio', 'song']]);
+export function kindOf(file: { name: string; type: string }): Kind | null {
+  return file.type ? TYPE.get(file.type.split('/')[0]) ?? null : EXT.find(([ext]) => ext.test(file.name))?.[1] ?? null;
+}
+// two files with the same name and size are the same item; a demo item's id starts with a letter, so never one of these
+export const idOf = (name: string, size: number): string => `${size}:${name}`;
+// the demo items first, then the newest first
+export const order = (items: Item[]): Item[] => [...items].sort((a, b) => Number(!!b.demo) - Number(!!a.demo) || b.added - a.added);
+
+// the type a drag out of the drawer carries an item's id under
+export const MEDIA = 'application/x-desin-media';
+
+export interface Backend { list(): Promise<Item[]>; put(item: Item, file: File): Promise<void>; file(id: string): Promise<File | null>; remove(id: string): Promise<void> }
+
+// IndexedDB: the database `desin`, its object store `media`, each record an item and its file, keyed by the item's id
+let opened: Promise<IDBDatabase> | undefined;
+const db = () => opened ??= new Promise((resolve, reject) => {
+  const open = indexedDB.open('desin', 1);
+  open.onupgradeneeded = () => open.result.createObjectStore('media');
+  open.onsuccess = () => resolve(open.result);
+  open.onerror = () => reject(open.error);
+});
+// one request in a transaction of its own; its result once the transaction has finished
+async function run<T>(mode: IDBTransactionMode, ask: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  const t = (await db()).transaction('media', mode), r = ask(t.objectStore('media'));
+  return new Promise((resolve, reject) => {
+    t.oncomplete = () => resolve(r.result);
+    t.onerror = t.onabort = () => reject(t.error ?? r.error);
+  });
+}
+type Kept = { item: Item; file: File };
+let asked = false;
+export const browserBackend: Backend = {
+  list: async () => (await run<Kept[]>('readonly', (s) => s.getAll())).map((r) => r.item),
+  async put(item, file) {
+    await run('readwrite', (s) => s.put({ item, file }, item.id));
+    // the first time something is stored, the browser is asked to keep it when space runs low; a refusal changes nothing
+    if (!asked) { asked = true; navigator.storage?.persist?.().catch(() => {}); }
+  },
+  file: async (id) => (await run<Kept | undefined>('readonly', (s) => s.get(id)))?.file ?? null,
+  async remove(id) { await run('readwrite', (s) => s.delete(id)); },
+};
+
+// where the library is kept; the desktop app supplies its own
+export let backend: Backend = browserBackend;
+export function setBackend(b: Backend): void { backend = b; }
+
+// `start` done, then the element's `event`; its error rejects, as does nothing within 10 s
+const once = (el: HTMLElement, event: string, start: () => void) => new Promise<void>((resolve, reject) => {
+  el.addEventListener(event, () => resolve(), { once: true });
+  el.addEventListener('error', () => reject(new Error(event)), { once: true });
+  setTimeout(() => reject(new Error(event)), 10_000);
+  start();
+});
+// a picture at most 160 px wide, as a JPEG
+function thumb(el: CanvasImageSource, w: number, h: number): string {
+  if (!(w > 0 && h > 0)) throw new Error('no picture');
+  const c = document.createElement('canvas');
+  c.width = Math.min(160, w); c.height = Math.max(1, Math.round((h * c.width) / w));
+  c.getContext('2d')!.drawImage(el, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg');
+}
+// What the drawer shows of a file (or a URL): a video's length and its frame at one second, or the middle if it is
+// shorter; a picture's thumbnail; a song's length. What this browser cannot read (an odd codec) gets no length and no
+// thumbnail.
+export async function measure(src: Blob | string, kind: Kind): Promise<Pick<Item, 'seconds' | 'thumb'>> {
+  const url = typeof src === 'string' ? src : URL.createObjectURL(src);
+  let el: HTMLMediaElement | null = null;
+  try {
+    if (kind === 'picture') {
+      const img = document.createElement('img');
+      await once(img, 'load', () => { img.src = url; });
+      return { seconds: 0, thumb: thumb(img, img.naturalWidth, img.naturalHeight) };
+    }
+    const m = el = document.createElement(kind === 'video' ? 'video' : 'audio');
+    m.muted = true; m.preload = 'auto';
+    await once(m, 'loadedmetadata', () => { m.src = url; });
+    const seconds = Number.isFinite(m.duration) ? m.duration : 0;
+    if (kind === 'song') return { seconds, thumb: null };
+    const v = m as HTMLVideoElement;
+    await once(v, 'seeked', () => { v.currentTime = Math.min(1, seconds > 0 ? seconds / 2 : 1); });
+    return { seconds, thumb: thumb(v, v.videoWidth, v.videoHeight) };
+  } catch {
+    return { seconds: 0, thumb: null };
+  } finally {
+    if (el) { el.removeAttribute('src'); el.load(); }   // lets its decoder go
+    if (url !== src) URL.revokeObjectURL(url);
+  }
+}

@@ -5,8 +5,9 @@ import {
   setSlider, setSongOffset, shownParams, tidyUp,
   toggleRamp, unwire, usable, openProject, restore, undo, redo, newProject, sortDrop, missingSong, stillSize,
   wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad, hint, spacePlays, scrub, snap, searchNodes,
-  wireTargets,
+  wireTargets, addToLibrary, removeFromLibrary, relink, openMedia, useFromLibrary,
 } from './actions';
+import { idOf, setBackend, type Backend, type Item, type Kind } from './library';
 import { PATHS } from './icons';
 import { GROUP, HINT } from './words';
 import { compile, MAX_CODE } from '../model/expr';
@@ -23,12 +24,36 @@ import { format } from './Slider';
 import { clockText, lengthText, shouldCommit } from './Timeline';
 import { clock, history, store } from './store';
 
+// The media library in memory, as IndexedDB is not in node; `put` rejects when the browser's space is used up.
+function memory(full = false): Backend {
+  const kept = new Map<string, { item: Item; file: File }>();
+  return {
+    list: async () => [...kept.values()].map((r) => r.item),
+    put: async (item, file) => { if (full) throw new DOMException('', 'QuotaExceededError'); kept.set(item.id, { item, file }); },
+    file: async (id) => kept.get(id)?.file ?? null,
+    remove: async (id) => { kept.delete(id); },
+  };
+}
+
 // reset keeps the video, as the app does; no test here loads one for real. Nor the demo, unless a test says so: a new
-// project with no video asks for it, and this fetch never answers, so nothing changes after a test.
+// project with no video asks for it, and this fetch never answers, so nothing changes after a test. The library starts
+// empty.
 beforeEach(() => {
   store.reset(); media.sourceFile = null;
   vi.unstubAllGlobals(); vi.stubGlobal('fetch', () => new Promise(() => {}));
+  setBackend(memory());
 });
+
+// a song decoded, as a browser would: three seconds of silence
+function decodesSongs() {
+  vi.stubGlobal('OfflineAudioContext', class {
+    async decodeAudioData() {
+      return { length: 3 * 44100, numberOfChannels: 1, sampleRate: 44100, duration: 3, getChannelData: () => new Float32Array(3 * 44100) };
+    }
+  });
+  vi.stubGlobal('requestAnimationFrame', (f: () => void) => f());
+  vi.stubGlobal('Audio', class { src = ''; pause() {} });
+}
 
 // a new picture node on the wire into out, selected
 function onOut(type: PictureType): NodeId {
@@ -901,4 +926,94 @@ test('a dragged wire never lights a pin that would make a loop', () => {
   // and glitch's output may not go back into ascii, which feeds it
   expect([...wireTargets({ from: glitch })].filter((pin) => pin.startsWith(`${ascii} `))).toEqual([]);
   expect(wireTargets({ from: glitch })).toContain(`${mix} in0`);
+});
+
+// the media library: what is kept, listed, used and found again
+const MESSAGE = "That file is in use but couldn't be kept in the library";
+const measured = async (_: Blob | string, kind: Kind) => ({ seconds: kind === 'picture' ? 0 : 75, thumb: kind === 'song' ? null : 'data:image/jpeg,x' });
+test('files added to the library are listed after the demo pair, newest first, measured; the same file twice is one item', async () => {
+  const clip = new File(['clip'], 'a.mp4', { type: 'video/mp4' }), beat = new File(['beat'], 'b.wav', { type: 'audio/wav' });
+  const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
+  await addToLibrary([clip, new File(['{}'], 'p.json', { type: 'application/json' })], measured);   // not media: not kept
+  now.mockReturnValue(2000);
+  await addToLibrary([beat], measured);
+  now.mockRestore();
+  const library = store.get().library;
+  expect(library.map((i) => [i.name, i.kind, !!i.demo])).toEqual([
+    [DEMO.source, 'video', true], [DEMO.song, 'song', true], ['b.wav', 'song', false], ['a.mp4', 'video', false],
+  ]);
+  expect(library[3]).toEqual({ id: idOf('a.mp4', 4), name: 'a.mp4', kind: 'video', size: 4, added: 1000, seconds: 75, thumb: 'data:image/jpeg,x' });
+  expect(library[2]).toMatchObject({ seconds: 75, thumb: null });
+  await addToLibrary([clip], measured);
+  expect(store.get().library).toHaveLength(4);
+});
+test('removing takes an item out of the library, never a demo item', async () => {
+  const clip = new File(['clip'], 'a.mp4', { type: 'video/mp4' });
+  await addToLibrary([clip], measured);
+  await removeFromLibrary(idOf('a.mp4', 4));
+  expect(store.get().library.map((i) => i.name)).toEqual([DEMO.source, DEMO.song]);
+  for (const { id } of store.get().library) await removeFromLibrary(id);
+  expect(store.get().library.map((i) => i.name)).toEqual([DEMO.source, DEMO.song]);
+});
+test('a song chosen is kept in the library once it plays; a file that does not open is not kept', async () => {
+  decodesSongs();
+  const beat = new File(['beat'], 'b.wav', { type: 'audio/wav' });
+  await openMedia(beat, 'song');
+  expect(media.songFile).toBe(beat);
+  await vi.waitFor(() => expect(store.get().library.map((i) => i.name)).toContain('b.wav'));
+  await openMedia(new File(['x'], 'c.png', { type: 'image/png' }), 'source');   // node draws no pictures
+  expect(store.get().message).toBe("can't open that picture");
+  await new Promise((r) => setTimeout(r));
+  expect(store.get().library.map((i) => i.name)).not.toContain('c.png');
+});
+test('a file the library cannot keep is still in use, and says so', async () => {
+  decodesSongs();
+  setBackend(memory(true));
+  const beat = new File(['beat'], 'b.wav', { type: 'audio/wav' });
+  await openMedia(beat, 'song');
+  await vi.waitFor(() => expect(store.get().message).toBe(MESSAGE));
+  expect(media.songFile).toBe(beat);
+  expect(store.get().project.media.song).toBe('b.wav');
+});
+test('a project naming a song in the library opens with it, its undo steps kept; a name not there is left to its prompt', async () => {
+  decodesSongs();
+  const seen = counting();
+  await addToLibrary([new File(['beat'], 'beat.wav', { type: 'audio/wav' })], measured);
+  add('kick', 0, 0);
+  await openProject(new File([serialise({ ...createProject(), media: { source: null, song: 'beat.wav' } })], 'p.json'));
+  expect(media.songFile?.name).toBe('beat.wav');
+  expect(missingSong()).toBeNull();
+  expect(history.undo).toHaveLength(2);   // the kick, and the open
+  await new Promise((r) => setTimeout(r));
+  expect(seen.puts).toBe(1);              // not stored again
+  store.reset();
+  restore(serialise({ ...createProject(), media: { source: null, song: 'other.wav' } }));
+  const before = store.get().project;
+  await relink();
+  expect(store.get().project).toBe(before);
+  expect(media.songFile).toBeNull();
+  expect(missingSong()).toBe('other.wav');
+});
+// a library that counts what is stored in it
+function counting(): { puts: number } {
+  const lib = memory(), seen = { puts: 0 };
+  setBackend({ ...lib, put: (item, file) => { seen.puts++; return lib.put(item, file); } });
+  return seen;
+}
+test('a song used from the library becomes the song, and is not stored again', async () => {
+  decodesSongs();
+  const seen = counting();
+  await addToLibrary([new File(['beat'], 'beat.wav', { type: 'audio/wav' })], measured);
+  const [item] = store.get().library.filter((i) => !i.demo);
+  await useFromLibrary(item.id);
+  expect(media.songFile?.name).toBe('beat.wav');
+  expect(store.get().project.media.song).toBe('beat.wav');
+  await new Promise((r) => setTimeout(r));
+  expect(seen.puts).toBe(1);
+});
+test('a file with no type is sorted by its name, as the library sorts it', async () => {
+  const webm = new File(['x'], 'a.webm', { type: '' }), mp3 = new File(['x'], 'b.mp3', { type: '' });
+  expect(sortDrop([new File([], 'notes.txt', { type: 'text/plain' }), mp3, webm])).toEqual({ project: undefined, source: webm, song: mp3 });
+  await loadSource(webm);
+  expect(store.get().message).toBe("this browser can't play that video");   // node plays none; not "not a video"
 });

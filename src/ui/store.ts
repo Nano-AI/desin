@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { createProject } from '../model/graph';
 import type { NodeId, Project } from '../model/types';
+import type { Item } from './library';
 import { media, noSong } from './media';
 
 export interface AppState {
@@ -9,11 +10,13 @@ export interface AppState {
   mediaVersion: number;   // bumped whenever media.ts changes, so components re-read it
   projectVersion: number; // bumped when the project is replaced as a whole (not by undo), so the canvas fits it to the view
   hint: string | null;    // the hint line's sentence about what is pointed at or focused; null: the default
+  library: Item[];        // the media library as last read, the demo pair first (see refreshLibrary)
+  libraryOpen: boolean;   // the library drawer is open
 }
 
 const initial = (): AppState => ({
   project: createProject(), selected: null, playing: false, message: null, exporting: null, mediaVersion: 0, projectVersion: 0,
-  hint: null,
+  hint: null, library: [], libraryOpen: false,
 });
 
 let state = initial();

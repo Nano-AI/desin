@@ -10,6 +10,7 @@ import { makeRoom, shownParams, tidy } from '../model/layout';
 import { EFFECTS, MAKERS, NUMBERS, paramDefs, REGISTRY, type NodeDef, type ParamDef } from '../model/registry';
 import { TEMPLATES } from '../model/templates';
 import type { Edge, Key, NodeId, NodeType, Port, Project } from '../model/types';
+import { backend, idOf, kindOf, measure, order, type Item } from './library';
 import { media, noSong, timing, type SongFrom } from './media';
 import { resultPng } from './preview';
 import { clock, forget, history, store, type AppState } from './store';
@@ -43,7 +44,8 @@ function commit(project: Project, patch: Partial<AppState> = {}, key = ''): bool
 const now = () => store.get().project;
 
 // One step back or forward: the graph, length and timing of then. A slot with a file loaded keeps that file's name; an
-// empty one takes the name it had then, so a file not dropped again yet is still asked for.
+// empty one takes the name it had then, so a file not dropped again yet is still asked for, unless the library has it
+// (an undone New brings back a project whose media is there).
 function step(back: boolean): void {
   const from = back ? history.undo : history.redo;
   if (!from.length || store.get().exporting) return;
@@ -58,6 +60,7 @@ function step(back: boolean): void {
   clock.t = Math.min(clock.t, project.duration);
   const { selected } = store.get();
   store.set({ project, selected: selected && project.nodes[selected] ? selected : null, message: null });
+  void relink();
 }
 export const undo = () => step(true);
 export const redo = () => step(false);
@@ -326,8 +329,8 @@ export function lengthOnLoad(p: Project, clip: number | null, fit: boolean): num
 
 // fit: the project takes the clip's length whatever its graph (see lengthOnLoad)
 export async function loadSource(file: File, fit = false): Promise<void> {
-  const isVideo = file.type.startsWith('video/');
-  if (!isVideo && !file.type.startsWith('image/')) return say("that's not a video or picture");
+  const kind = kindOf(file), isVideo = kind === 'video';
+  if (!isVideo && kind !== 'picture') return say("that's not a video or picture");
   const url = URL.createObjectURL(file);
   try {
     let video: HTMLVideoElement | null = null, image: HTMLCanvasElement | null = null;
@@ -472,8 +475,10 @@ function adopt(text: string): Project {
   return media.songDuration > 0 ? retime(project, project.bpm, project.firstBeat, project.songOffset) : project;
 }
 
+// its media comes from the library where it is there
 export async function openProject(file: File): Promise<void> {
-  try { commit(adopt(await file.text()), { selected: null, playing: false, ...replaced() }); } catch { say("that file isn't a desin project"); }
+  try { commit(adopt(await file.text()), { selected: null, playing: false, ...replaced() }); } catch { return say("that file isn't a desin project"); }
+  await relink();
 }
 
 // the autosaved text at startup, where the history begins; a missing or unreadable one is dropped silently
@@ -514,36 +519,40 @@ export function demoWanted(named: Project['media'], loaded: { source: boolean; s
   };
 }
 
+const demoUrl = (name: string) => `${import.meta.env.BASE_URL}demo/${name}`;
+
 // Loaded as if dropped: the video first, so its (missing) sound is settled before the song. Both are fetched before
 // either is loaded, so a fetch that fails changes nothing but the message. fresh: the project was just made to show the
 // demo (New, or a first visit), so it takes the clip's length, and the undo steps from before the load are kept: the
 // demo is the app's own stand-in, not a file the user chose.
 export async function loadDemo(want: { source: boolean; song: boolean }, fresh = false): Promise<void> {
   const get = async (name: string, type: string) => {
-    const res = await fetch(`${import.meta.env.BASE_URL}demo/${name}`);
+    const res = await fetch(demoUrl(name));
     if (!res.ok) throw new Error(name);
     return new File([await res.blob()], name, { type });
   };
+  const had = { source: media.sourceFile, song: media.songFile };
   try {
     const [source, song] = await Promise.all([want.source && get(DEMO.source, 'video/mp4'), want.song && get(DEMO.song, 'audio/wav')]);
     const kept = { undo: history.undo, redo: history.redo };
     // a file the user dropped while these were on their way is kept
     // ponytail: a dropped video's own sound still being analysed is not seen here, and the demo beat wins over it
-    if (source && !media.sourceFile) await loadSource(source, fresh);
-    if (song && !media.songFile) await loadSong(song);
+    if (source && media.sourceFile === had.source) await loadSource(source, fresh);
+    if (song && media.songFile === had.song) await loadSong(song);
     // ponytail: undo steps taken while the two load are replaced by those kept (the edits themselves stay)
     if (fresh) { Object.assign(history, { ...kept, key: '' }); store.set({}); }   // set: the undo button looks again
   } catch { say("Couldn't load the demo clip"); }
 }
 
-// At startup: the autosave, or on a first visit the terminal template with nothing to undo; then the demo wherever
-// the project used it or names nothing. The first visit's project takes the clip's length; an autosave takes it only by
-// the usual rule (a bare graph), as when its video is dropped again.
+// At startup: the autosave, or on a first visit the terminal template with nothing to undo; then its media from the
+// library, and the demo wherever the project used it or names nothing. The first visit's project takes the clip's
+// length; an autosave takes it only by the usual rule (a bare graph), as when its video is dropped again.
 export async function start(saved: string | null): Promise<void> {
   if (saved === null) {
     store.set({ project: TEMPLATES.find((t) => t.id === 'terminal')!.build(), ...replaced() });
     forget();
   } else restore(saved);
+  await relink();
   await loadDemo(demoWanted(now().media, { source: media.sourceFile !== null, song: media.songFile !== null }), saved === null);
 }
 
@@ -551,10 +560,10 @@ export async function start(saved: string | null): Promise<void> {
 // picture, the first other file is passed on as the source, to be told it is not one.
 export function sortDrop(files: File[]): { project?: File; source?: File; song?: File } {
   const isProject = (f: File) => f.name.endsWith('.json') || f.type === 'application/json';
-  const isSong = (f: File) => f.type.startsWith('audio/');
+  const isSong = (f: File) => kindOf(f) === 'song';
   return {
     project: files.find(isProject),
-    source: files.find((f) => /^(video|image)\//.test(f.type)) ?? files.find((f) => !isProject(f) && !isSong(f)),
+    source: files.find((f) => kindOf(f) === 'video' || kindOf(f) === 'picture') ?? files.find((f) => !isProject(f) && !isSong(f)),
     song: files.find(isSong),
   };
 }
@@ -563,6 +572,82 @@ export async function openDropped(files: File[]): Promise<void> {
   if (store.get().exporting) return;
   const { project, source, song } = sortDrop(files);
   if (project) await openProject(project);
-  if (source) loadSource(source);
-  if (song) loadSong(song);
+  if (source) openMedia(source, 'source');
+  if (song) openMedia(song, 'song');
+}
+
+// A file the user chose (dropped, or picked in a file dialog) loaded as the video or picture, or as the song; then kept
+// in the library once it is in use. Storing never holds up the load, and a file that did not load is not kept.
+export async function openMedia(file: File, as: 'source' | 'song'): Promise<void> {
+  await (as === 'song' ? loadSong(file) : loadSource(file));
+  if (media.sourceFile === file || media.songFile === file) void addToLibrary([file]);
+}
+
+// The library as the drawer lists it: the demo pair (measured from their files once), then what is kept, newest first.
+// A library that cannot be read lists only the demo pair.
+const DEMO_ITEMS: Item[] = [
+  { id: 'demo:video', name: DEMO.source, kind: 'video', size: 0, added: 0, seconds: 0, thumb: null, demo: true },
+  { id: 'demo:song', name: DEMO.song, kind: 'song', size: 0, added: 0, seconds: 0, thumb: null, demo: true },
+];
+let demoItems: Promise<Item[]> | undefined;
+export async function refreshLibrary(): Promise<void> {
+  demoItems ??= Promise.all(DEMO_ITEMS.map(async (d) => ({ ...d, ...(await measure(demoUrl(d.name), d.kind)) })));
+  const [demo, kept] = await Promise.all([demoItems, backend.list().catch(() => [])]);
+  store.set({ library: order([...demo, ...kept]) });
+}
+// the drawer, its list read again each time it opens
+export function showLibrary(open: boolean): void {
+  store.set({ libraryOpen: open });
+  if (open) void refreshLibrary();
+}
+// Each video, picture and song among the files, measured and stored; anything else is passed over. A file that cannot
+// be stored (no space left, or storage blocked) stays in use for this session.
+export async function addToLibrary(files: File[], measured = measure): Promise<void> {
+  let lost = false;
+  for (const file of files) {
+    const kind = kindOf(file);
+    if (!kind) continue;
+    try {
+      await backend.put({ id: idOf(file.name, file.size), name: file.name, kind, size: file.size, added: Date.now(), ...(await measured(file, kind)) }, file);
+    } catch { lost = true; }
+  }
+  if (lost) say("That file is in use but couldn't be kept in the library");
+  await refreshLibrary();
+}
+// Only the library's copy goes: a project using it keeps it until it is reloaded, when the usual prompt returns.
+export async function removeFromLibrary(id: string): Promise<void> {
+  if (id.startsWith('demo:')) return;
+  try { await backend.remove(id); } catch { /* the library cannot be written: the item stays */ }
+  await refreshLibrary();
+}
+// As if the file had been dropped: a video or picture becomes the project's video, a song its song. A demo item comes
+// from the demo; an item removed meanwhile does nothing.
+export async function useFromLibrary(id: string): Promise<void> {
+  if (store.get().exporting) return;
+  if (id.startsWith('demo:')) return loadDemo({ source: id === 'demo:video', song: id === 'demo:song' });
+  const file = await backend.file(id).catch(() => null);
+  if (file) await (kindOf(file) === 'song' ? loadSong(file) : loadSource(file));
+}
+// The video or picture, and the song, a project names but has not loaded, from the library where it holds a file of that
+// name (the newest), loaded as if dropped. A song that is the video's own sound comes back with the video. Nothing is
+// stored again, and the undo steps are kept: nothing the user did is undone by it. A library that cannot be read leaves
+// the prompts.
+// ponytail: undo steps taken while the files load are replaced by those kept (the edits themselves stay), as in loadDemo
+export async function relink(): Promise<void> {
+  const { source, song } = now().media;
+  const wantSource = source !== null && source !== media.sourceFile?.name;
+  const wantSong = song !== null && song !== source && song !== media.songFile?.name;
+  if (!wantSource && !wantSong) return;
+  const had = { source: media.sourceFile, song: media.songFile };
+  try {
+    const items = order(await backend.list());
+    // the newest item of that name: for the video, a video or picture; a song may be any file with sound
+    const newest = (name: string | null, asSong: boolean) => items.find((i) => i.name === name && (asSong || i.kind !== 'song'));
+    const [s, g] = await Promise.all([wantSource && newest(source, false), wantSong && newest(song, true)].map((i) => (i ? backend.file(i.id) : null)));
+    const steps = { undo: history.undo, redo: history.redo };
+    // a file the user dropped meanwhile is kept
+    if (s && media.sourceFile === had.source) await loadSource(s);
+    if (g && media.songFile === had.song) await loadSong(g);
+    if (s || g) { Object.assign(history, { ...steps, key: '' }); store.set({}); }   // set: the undo button looks again
+  } catch { /* the prompts stay */ }
 }

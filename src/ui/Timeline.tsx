@@ -5,7 +5,8 @@ import { SongStrip } from './SongStrip';
 import { clock, store, useApp } from './store';
 import { Tip } from './Tip';
 
-const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+// m:ss
+export const fmt = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
 // where the playhead is, out of the project's length
 export const clockText = (t: number, duration: number) => `${fmt(t)} / ${fmt(duration)}`;

@@ -1,0 +1,47 @@
+import { useEffect, useRef } from 'react';
+import { addToLibrary, removeFromLibrary, useFromLibrary } from './actions';
+import { Icon, type IconName } from './icons';
+import { MEDIA, type Item, type Kind } from './library';
+import { media } from './media';
+import { useApp } from './store';
+import { fmt } from './Timeline';
+import { Tip } from './Tip';
+
+// what stands in for a thumbnail that could not be made, and for a song
+const ICON: Record<Kind, IconName> = { video: 'film', picture: 'picture', song: 'song' };
+
+// The library drawer, down the canvas's left edge: Add files, then what is kept, videos and pictures and then songs.
+// An item is dragged onto the window, or Use pressed, to use it. Not modal: the canvas beside it still works. Focus goes
+// to it when it opens; Escape inside it calls onClose, which hands focus back to the Library button.
+export function LibraryDrawer({ onClose }: { onClose(): void }) {
+  const items = useApp((s) => s.library);
+  const source = useApp(() => media.sourceFile?.name), song = useApp(() => media.songFile?.name);
+  const picker = useRef<HTMLInputElement>(null), first = useRef<HTMLButtonElement>(null);
+  useEffect(() => first.current?.focus(), []);
+  const row = (item: Item) => (
+    <li key={item.id} draggable onDragStart={(e) => { e.dataTransfer.setData(MEDIA, item.id); e.dataTransfer.effectAllowed = 'copy'; }}>
+      {item.thumb ? <img className="thumb" src={item.thumb} alt="" draggable={false} /> : <span className="thumb"><Icon name={ICON[item.kind]} /></span>}
+      <span className="about">
+        <span className="name">{item.name}</span>
+        <span>{item.seconds > 0 && fmt(item.seconds)} {(item.name === source || item.name === song) && <span className="used">in use</span>}</span>
+      </span>
+      <button onClick={() => useFromLibrary(item.id)}>Use</button>
+      {!item.demo && <Tip label="remove">
+        <button className="remove" aria-label={`remove ${item.name}`} onClick={() => removeFromLibrary(item.id)}><Icon name="close" size={14} /></button>
+      </Tip>}
+    </li>
+  );
+  return (
+    <section id="library" className="library" aria-label="Library"
+      onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); onClose(); } }}>
+      <button ref={first} className="add" onClick={() => picker.current?.click()}><Icon name="plus" size={16} /><span>Add files</span></button>
+      <input ref={picker} type="file" accept="video/*,image/*,audio/*" multiple hidden
+        onChange={(e) => { addToLibrary([...(e.target.files ?? [])]); e.target.value = ''; }} />
+      {items.every((i) => i.demo) && <p>Drop videos, pictures and songs anywhere to keep them here.</p>}
+      <h3>Videos and pictures</h3>
+      <ul>{items.filter((i) => i.kind !== 'song').map(row)}</ul>
+      <h3>Songs</h3>
+      <ul>{items.filter((i) => i.kind === 'song').map(row)}</ul>
+    </section>
+  );
+}
