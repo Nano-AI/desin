@@ -157,9 +157,11 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
    centre: `translate` moves it to its place (--x, --y), and it comes out of and folds back into --fx, --fy (the
    centre, or its group's tile) at half size through `transform`, which leaves `scale` to the press. Transform-origin
    0 0 is the tile's middle once transform has centred it, so both scales keep it in place. Transitions, not keyframes:
-   a change of mind carries on from where a tile is. Tiles fan out --delay apart; a tile folded away or closing goes
-   back in 160 ms, taking no input. The hub sits over the tiles, so they come out from under it, but takes no pointer:
-   a press there is a press outside the tiles. On a short canvas .fan draws the whole menu smaller (see rings()). */
+   a change of mind carries on from where a tile is. Tiles fan out --delay apart, and take the pointer only once their
+   own fan-out has started (pointer-events, a discrete transition after --delay; a browser without allow-discrete
+   takes it at once); a tile folded away or closing goes back in 160 ms, taking no input. The hub sits over the
+   tiles, so they come out from under it, but takes no pointer: a press there is a press outside the tiles. On a short
+   canvas .fan draws the whole menu smaller (see rings()). */
 .canvas { position: relative; }
 .radial, .radial .dim, .radial .fan { position: absolute; inset: 0; }
 .radial { z-index: 5; pointer-events: none; }
@@ -169,10 +171,11 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .radial button { position: absolute; width: 92px; height: 78px; flex-direction: column; gap: 4px; font-size: 11px; pointer-events: auto;
   translate: var(--x) var(--y); transform: scale(1) translate(-50%, -50%); transform-origin: 0 0;
   transition: translate 300ms var(--ease) var(--delay), transform 300ms var(--ease) var(--delay), opacity 300ms var(--ease) var(--delay),
-    scale 120ms var(--ease); }
-@starting-style { .radial button { translate: var(--fx) var(--fy); transform: scale(.5) translate(-50%, -50%); opacity: 0; } }
+    scale 120ms var(--ease), pointer-events 0s var(--delay);
+  transition-behavior: allow-discrete; }
+@starting-style { .radial button { translate: var(--fx) var(--fy); transform: scale(.5) translate(-50%, -50%); opacity: 0; pointer-events: none; } }
 .radial button.away, .radial.closing button { translate: var(--fx) var(--fy); transform: scale(.5) translate(-50%, -50%); opacity: 0;
-  pointer-events: none; transition-duration: 160ms, 160ms, 160ms, 120ms; transition-delay: 0s; }
+  pointer-events: none; transition-duration: 160ms, 160ms, 160ms, 120ms, 0s; transition-delay: 0s; }
 .radial button.number:not(:disabled) { color: var(--number); }
 .radial canvas { display: block; width: 84px; height: 47px; }
 /* a group: its icon and name in its colour (--g), its edge too while it is open; over its types, which come out from under it */
@@ -186,8 +189,8 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .radial.closing .hub, .radial.closing .dim { opacity: 0; transition-duration: 160ms; }
 /* less motion: tiles only fade, in place; one leaving moves to where it folds only once it has faded */
 @media (prefers-reduced-motion: reduce) {
-  .radial button { transition: opacity 120ms var(--ease); }
-  .radial button.away, .radial.closing button { transition: opacity 120ms var(--ease), translate 0s 120ms, transform 0s 120ms; }
+  .radial button { transition: opacity 120ms var(--ease), scale 120ms var(--ease); }
+  .radial button.away, .radial.closing button { transition: opacity 120ms var(--ease), scale 120ms var(--ease), translate 0s 120ms, transform 0s 120ms; }
 }
 
 /* the panel: the selected node's name and what it does, then a picture input or a slider per row; with nothing

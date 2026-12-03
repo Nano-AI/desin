@@ -78,9 +78,12 @@ type Words = [string, string];
 // places, the rest folded away and inert, into their group's tile (or the middle). Each stands at the centre c and CSS
 // moves it to its place (--x, --y) or folds it into --fx, --fy. Closing hands focus back at once, then folds
 // everything back for 160 ms, inert, before onClose.
-export function Picker({ types, from, at, box, onPick, onClose }: {
+export function Picker({ types: offered, from, at, box, onPick, onClose }: {
   types: NodeType[]; from: NodeId; at: Point; box: Box; onPick(type: NodeType): void; onClose(): void;
 }) {
+  // What the menu offers is fixed when it opens. A pick changes the project while the menu folds away, and with it
+  // what would be offered (a loose input end now taken); tiles must not vanish or jump mid-fold.
+  const [types] = useState(offered);
   const root = useRef<HTMLDivElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const back = useRef(document.activeElement as HTMLElement | null);   // where focus was when the menu opened
@@ -171,6 +174,7 @@ export function Picker({ types, from, at, box, onPick, onClose }: {
     else if (/^[\p{L}\p{N}]$/u.test(e.key) && !(e.ctrlKey || e.metaKey || e.altKey)) setQuery(query + e.key.toLowerCase());
     else if (query && (e.key === 'Backspace' || e.key === 'Escape')) setQuery(e.key === 'Escape' ? '' : query.slice(0, -1));
     else if (query && e.key === 'Enter' && !now.dataset.ring) { if (found[0] && !full) pick(found[0]); }   // on a match, Enter presses it
+    else if (e.key === ' ' && !now.dataset.ring) { /* the menu itself has nothing to press, and the page must not scroll */ }
     else if (e.key === 'Escape' || e.key === 'Backspace') {
       if (level === '1' && !single) root.current!.querySelector<HTMLElement>('[aria-expanded="true"]')?.focus();
       else close();
