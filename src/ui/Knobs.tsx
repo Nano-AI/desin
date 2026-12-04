@@ -45,7 +45,7 @@ export function Knobs() {
       })}
       {node.type === 'keys' && <KeysEditor key={node.id} node={node} />}
       {/* a code or text node's variables, with their names, above the formula or the text that reads them */}
-      {node.vars && <Variables key={node.id} node={node} />}
+      {node.vars && <Variables key={`vars-${node.id}`} node={node} />}
       {node.type === 'code' && <CodeEditor ref={formula} node={node} />}
       {node.type === 'text' && <section className="template">
         <h3>Text</h3>
