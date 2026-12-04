@@ -390,8 +390,8 @@ void main() {
     float back = float(k) * gap;
     vec3 s = texture(uTex, uv - stride * float(k)).rgb;
     float m = on * smoothstep(level - 0.05, level + 0.05, dot(s, LUMA));
-    float line = max(1.0 - smoothstep(0.5 * edge, edge, back), smoothstep(reach - edge, reach - 0.5 * edge, back));
-    acc += clear * m * s * (0.5 - 0.2 * back / max(reach, 1e-3)) * (1.0 - 0.8 * line);
+    float outline = max(1.0 - smoothstep(0.5 * edge, edge, back), smoothstep(reach - edge, reach - 0.5 * edge, back));
+    acc += clear * m * s * (0.5 - 0.2 * back / max(reach, 1e-3)) * (1.0 - 0.8 * outline);
     clear *= 1.0 - m;
   }
   // the rest of the picture a little darker, so the shapes stand out from it
