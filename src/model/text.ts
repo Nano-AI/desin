@@ -1,4 +1,5 @@
 import { compile, MAX_CODE, renameIn, type Compiled } from './expr';
+import { MAX_NODES } from './graph';   // graph imports this file too; both read the other's names only inside functions
 import { builtins, drivesOf, type Drive } from './params';
 import type { GraphNode, Project, Timing } from './types';
 
@@ -9,13 +10,15 @@ import type { GraphNode, Project, Timing } from './types';
 export const TEMPLATE = 'BPM {bpm}\nBAR {floor(bar) + 1}';
 const MAX_LINES = 12, MAX_LINE = 64, MAX_HOLES = 16;
 const HOLE = /\{([^{}\n]*)\}/g;
-// a formula, then : and a digit 0 to 4 if it ends so; `a ? 1 : 2` has a space after its colon, and stays a formula
-const DECIMALS = /^(.*?)(?::([0-4]))?$/;
+// a formula, then : and a digit 0 to 4 if it ends so; `a ? 1 : 2` has a space after its colon, and stays a formula.
+// s: a hole may hold \r, U+2028 or U+2029, which . would not match otherwise; the formula reads them as space
+const DECIMALS = /^(.*?)(?::([0-4]))?$/s;
 
 // a line: plain text, a hole's compiled formula and decimals, or '?' for a hole that does not compile
 type Part = string | { f: Compiled & { ok: true }; decimals: number };
 
-// ponytail: forgets every template past 100 (typing makes one per keystroke); an LRU if that ever shows
+// ponytail: forgets every template past one per node a project can hold (typing makes one per keystroke); an LRU if
+// that ever shows
 const read = new Map<string, Part[][]>();
 // The template's first 12 lines cut into parts, each hole compiled: once per template and set of variable names.
 function parts(text: string, vars: readonly string[]): Part[][] {
@@ -36,7 +39,7 @@ function parts(text: string, vars: readonly string[]): Part[][] {
     out.push(line.slice(from));
     return out;
   });
-  if (read.size >= 100) read.clear();
+  if (read.size >= MAX_NODES) read.clear();
   read.set(key, lines);
   return lines;
 }

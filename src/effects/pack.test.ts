@@ -22,6 +22,7 @@ const twice = (names: string[]) => names.filter((n, i) => names.indexOf(n) !== i
 test('no type is in two packs, or is a type there already, a formula function or a built-in formula name', () => {
   const keys = Object.values(PACKS).flatMap((p) => Object.keys(p));
   expect(twice(keys), 'in two packs').toEqual([]);
+  expect(keys.length, 'a pack in index.ts and not in PACKS, or a key spread over another').toBe(Object.keys(PACK).length);
   // a pack type named as an existing type would be listed twice here
   expect(twice(['source', 'out', ...EFFECTS, ...MAKERS, ...NUMBERS]), 'a type there already').toEqual([]);
   expect(keys.filter((k) => NAMES.includes(k)), 'a formula name').toEqual([]);
@@ -36,6 +37,8 @@ test('each pack entry has a short lowercase name, a one-sentence hint, two to si
     expect(e.sliders.length, type).toBeGreaterThanOrEqual(2);
     expect(e.sliders.length, type).toBeLessThanOrEqual(6);
     for (const [n, min, max, step, def] of e.sliders) expect(min < max && min <= def && def <= max && step > 0, `${type}.${n}`).toBe(true);
+    const names = [...e.sliders.map(([n]) => n), ...(e.maps ?? [])];
+    expect(new Set(names).size, `${type}: a slider or map name twice`).toBe(names.length);
     // no picture in only to make one, and a maker takes none
     expect(e.inputs === 0, `${type}: inputs 0 and group make go together`).toBe(e.group === 'make');
   }

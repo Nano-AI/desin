@@ -42,6 +42,8 @@ test('a hole that does not parse, or whose value is not a number, shows ?, and t
   expect(at('A {sin(} B')).toBe('A ? B');
   expect(at('{nope}|{}|{ }|{1/0}|{0/0}|{t:5}|{t:-1}|{t:12}')).toBe('?|?|?|?|?|?|?|?');
   expect(at('{bpm} {kick}', 1)).toBe('120 1');
+  // a carriage return, a line separator or a paragraph separator in a hole is a space to the formula
+  expect(at('{\r}|{t }|{ :2}|{a\rb}', 2)).toBe('?|2|?|?');
 });
 test('a { with no } is plain text, and a hole never nests or runs onto the next line', () => {
   expect(at('BPM {bpm')).toBe('BPM {bpm');
@@ -86,4 +88,14 @@ test('a template is read and its holes compiled once, not once a frame', () => {
   for (let i = 0; i < 30; i++) textAt(node, project, i / 30, T);
   expect(compile).toHaveBeenCalledTimes(3);
   expect(textAt(node, project, 1, T)).toBe('1.000 and 0.50, 2');
+});
+test('a project\'s templates, far past 100 of them, stay read from one frame to the next', () => {
+  const compile = vi.mocked(expr.compile);
+  const { project, node } = make('');
+  // 300 and the few the other tests read stay under MAX_NODES, so nothing clears between the two frames
+  const frame = () => { for (let i = 0; i < 300; i++) textAt({ ...node, text: `#${i} {t}` }, project, 0, T); };
+  frame();
+  compile.mockClear();
+  frame();
+  expect(compile.mock.calls.length).toBe(0);
 });

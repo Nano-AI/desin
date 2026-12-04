@@ -11,13 +11,14 @@ import { FIT, prelude, SETS, SHADERS, VERTEX, type ShaderType } from './shaders'
 
 const MONO = 'ui-monospace, Menlo, Consolas, monospace';
 
-// White glyphs on black, one 30 x 50 cell each (the 0.6 aspect of an ascii cell), a row of ten for each character set,
-// the first set on top. Each row is kept to its band, as the one-row atlas was to its canvas; the rows after the first
-// keep 4 px of black inside it top and bottom, so where a small cell's mip level blurs into the row below the first
-// (blocks reach their cell's edges), it finds black, as the one-row atlas did past its edge.
+// White glyphs on black, one 30 x 50 cell each (the 0.6 aspect of an ascii cell), a row of ten for each character set:
+// the first set on top, a blank row under it, then the others. Each row is kept to its band, as the one-row atlas was to
+// its canvas. Where a small cell's mip level blurs past the first set's row it finds only black, as the one-row atlas had
+// nothing under it; the rows after the blank one keep 4 px of black inside them top and bottom, so where a mip level
+// blurs one into the next (blocks reach their cell's edges), it finds black too.
 function glyphAtlas(): Texture<OffscreenCanvas> {
   const w = 30, h = 50;
-  const canvas = new OffscreenCanvas(w * 10, h * SETS.length);
+  const canvas = new OffscreenCanvas(w * 10, h * (SETS.length + 1));
   const g = canvas.getContext('2d')!;
   g.fillStyle = '#000';
   g.fillRect(0, 0, canvas.width, canvas.height);
@@ -25,8 +26,8 @@ function glyphAtlas(): Texture<OffscreenCanvas> {
   g.font = `bold 42px ${MONO}`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  SETS.forEach((set, row) => {
-    const inset = row ? 4 : 0;
+  SETS.forEach((set, i) => {
+    const row = i ? i + 1 : 0, inset = i ? 4 : 0;
     g.save();
     g.beginPath();
     g.rect(0, row * h + inset, canvas.width, h - 2 * inset);
@@ -102,7 +103,8 @@ export class Engine {
     // dropped first, so an input not drawn this frame reads as black, never as an earlier frame
     const drawn = new Set(order);
     for (const [id, rt] of this.targets) if (!drawn.has(id)) { rt.dispose(); this.targets.delete(id); }
-    for (const [id, e] of this.texts) if (!drawn.has(id) || project.nodes[id].type !== 'text') { e.tex.dispose(); this.texts.delete(id); }
+    // a canvas's memory is let go at once at width 0, not when it is collected
+    for (const [id, e] of this.texts) if (!drawn.has(id) || project.nodes[id].type !== 'text') { e.tex.image.width = 0; e.tex.dispose(); this.texts.delete(id); }
     for (const id of order) {
       const node = project.nodes[id];
       const target = this.target(id);
@@ -173,7 +175,7 @@ export class Engine {
   private text(id: NodeId, words: string, size: number): Texture {
     const w = this.res.x, h = this.res.y, line = (size * h) / 720;
     let e = this.texts.get(id);
-    if (e && (e.tex.image.width !== w || e.tex.image.height !== h)) { e.tex.dispose(); e = undefined; }
+    if (e && (e.tex.image.width !== w || e.tex.image.height !== h)) { e.tex.image.width = 0; e.tex.dispose(); e = undefined; }
     if (!e) {
       const tex = new Texture(new OffscreenCanvas(w, h));
       tex.generateMipmaps = false;   // read a texel a pixel

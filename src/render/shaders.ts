@@ -71,13 +71,14 @@ export function prelude(type: ShaderType): string {
 export const SHADERS: Record<ShaderType, string> = {
   ascii: `uniform sampler2D uAtlas;
 const float COUNT = 10.0;
-const float ROWS = ${SETS.length}.0;
+const float ROWS = ${SETS.length + 1}.0;   // the sets and a blank row under the first
 void main() {
   // the cell height snaps to whole pixels so glyph rows stay crisp; at 720 high a whole size is unchanged.
   // A size map is read at this pixel, so cells may differ in size from place to place.
   float h = max(1.0, floor(P_size * uScale + 0.5));
   float green = P_green;
-  float set = floor(P_set + 0.5);   // the atlas row, 0 at its top
+  float set = floor(P_set + 0.5);
+  float row = set + step(0.5, set);   // the atlas row, 0 at its top: set 0, then past the blank row, sets 1 to 5
   vec2 cell = vec2(h * 0.6, h);
   vec2 at = floor(gl_FragCoord.xy / cell);
   vec2 centre = (at + 0.5) * cell / uRes;
@@ -87,7 +88,7 @@ void main() {
   vec2 f = fract(gl_FragCoord.xy / cell);
   // explicit gradients: fract() jumps at cell edges would otherwise pick the wrong mip level. The atlas is uploaded
   // flipped, so v runs up from its bottom row; at set 0 this is the top row, at the texels per pixel of the one-row atlas
-  float ink = textureGrad(uAtlas, vec2((idx + f.x) / COUNT, (ROWS - 1.0 - set + f.y) / ROWS),
+  float ink = textureGrad(uAtlas, vec2((idx + f.x) / COUNT, (ROWS - 1.0 - row + f.y) / ROWS),
     vec2(1.0 / (cell.x * COUNT), 0.0), vec2(0.0, 1.0 / (cell.y * ROWS))).r;
   vec3 own = c / max(max(c.r, max(c.g, c.b)), 0.05);
   vec3 tint = mix(own, vec3(64.0, 255.0, 115.0) / 255.0, green);

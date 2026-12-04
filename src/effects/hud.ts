@@ -14,7 +14,7 @@ export const hud = {
     glsl: `uniform sampler2D uText;
 void main() {
   float drawn = P_size + P_type;   // unused here: these two shape the drawing itself
-  vec2 at = vec2(P_x, P_y);
+  vec2 at = floor(vec2(P_x, P_y) * uRes + 0.5) / uRes;   // a whole pixel, so the glyphs are not softened
   float hue = P_hue;
   float colour = P_colour;
   // uText is uploaded flipped, its top row at v = 1: the canvas's top left lands at (x, y) from the picture's top left
@@ -34,7 +34,7 @@ void main() {
     hint: 'Columns of falling characters, lit by the picture.',
     glsl: `uniform sampler2D uAtlas;
 const float COUNT = 10.0;
-const float ROWS = 6.0;
+const float ROWS = 7.0;   // ascii's six sets and the blank row under its first
 const vec3 GREEN = vec3(64.0, 255.0, 115.0) / 255.0;
 void main() {
   float amount = P_amount;
@@ -42,6 +42,7 @@ void main() {
   float speed = P_speed;
   float trail = P_trail;
   float set = floor(P_set + 0.5);
+  float row = set + step(0.5, set);   // past the blank row under set 0
   float green = P_green;
   vec2 cell = vec2(h * 0.6, h);
   vec2 at = floor(gl_FragCoord.xy / cell);
@@ -58,7 +59,7 @@ void main() {
   float tip = d >= 0.0 && d < 1.0 ? 1.0 : 0.0;
   float pick = 5.0 + floor(lattice(vec3(at, floor(uTime * 3.0 + lattice(vec3(at, 5.0))))) * 5.0);
   // the atlas as ascii reads it: v runs up from its bottom row, set 0 at the top
-  float ink = textureGrad(uAtlas, vec2((pick + f.x) / COUNT, (ROWS - 1.0 - set + f.y) / ROWS),
+  float ink = textureGrad(uAtlas, vec2((pick + f.x) / COUNT, (ROWS - 1.0 - row + f.y) / ROWS),
     vec2(1.0 / (cell.x * COUNT), 0.0), vec2(0.0, 1.0 / (cell.y * ROWS))).r;
   vec3 tint = mix(c / max(max(c.r, max(c.g, c.b)), 0.05), GREEN, green);
   // the trail brighter where the picture is bright, the head near white
