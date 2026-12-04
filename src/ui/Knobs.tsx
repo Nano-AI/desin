@@ -1,7 +1,8 @@
 import { useRef } from 'react';
+import { MAX_CODE } from '../model/expr';
 import { REGISTRY } from '../model/registry';
 import type { Edge, NodeId, Port } from '../model/types';
-import { nameOf, shownParams, unwire, wire, wireOptions } from './actions';
+import { nameOf, setTemplate, shownParams, unwire, wire, wireOptions } from './actions';
 import { CodeEditor, WordList } from './CodeEditor';
 import { KeysEditor } from './KeysEditor';
 import { Plot } from './Plot';
@@ -43,10 +44,15 @@ export function Knobs() {
         return <div key={i} className="slider"><div className="head"><span>{label}</span>{wireList({ to: node.id, index: i }, label, from)}</div></div>;
       })}
       {node.type === 'keys' && <KeysEditor key={node.id} node={node} />}
-      {/* a code node's params are its variables, with their names, above the formula that reads them */}
-      {node.type === 'code' && <Variables key={node.id} node={node} />}
+      {/* a code or text node's variables, with their names, above the formula or the text that reads them */}
+      {node.vars && <Variables key={node.id} node={node} />}
       {node.type === 'code' && <CodeEditor ref={formula} node={node} />}
-      {node.type !== 'code' && shownParams(node).map((d) => {
+      {node.type === 'text' && <section className="template">
+        <h3>Text</h3>
+        <textarea aria-label="Text" spellCheck={false} wrap="off" rows={Math.min(12, Math.max(3, (node.text ?? '').split('\n').length))}
+          maxLength={MAX_CODE} value={node.text ?? ''} onChange={(e) => setTemplate(node.id, e.target.value)} />
+      </section>}
+      {node.type !== 'code' && shownParams(node).filter((d) => !node.vars?.includes(d.name)).map((d) => {
         const prm = node.params[d.name];
         const from = prm.from === null ? null : REGISTRY[project.nodes[prm.from].type].family;
         const select = wireList({ node: node.id, param: d.name }, `${d.name} wire`, prm.from);

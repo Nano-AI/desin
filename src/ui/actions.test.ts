@@ -2,7 +2,7 @@ import { beforeEach, expect, test, vi } from 'vitest';
 import {
   add, addFrom, addVariable, applyAnalysis, canWire, cancelExport, dropOnWire, offerFor, wire, exportVideo, loadSource, pictureFrom, place,
   remove, removeVariable, renameVariable, replacesSong, say, seek, select, setBpm, setCodeText, setDuration, setFirstBeat, setKeyList,
-  setSlider, setSongOffset, shownParams, tidyUp,
+  setSlider, setSongOffset, setTemplate, shownParams, tidyUp,
   toggleRamp, unwire, usable, openProject, restore, undo, redo, newProject, sortDrop, missingSong, stillSize,
   wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad, hint, spacePlays, scrub, snap, searchNodes,
   wireTargets, addToLibrary, removeFromLibrary, relink, openMedia, useFromLibrary, saveProject, dragItem, dropItem, windowDrag,
@@ -371,6 +371,19 @@ test('a word is kept apart from a word it would run into', () => {
   expect(insertWord('kick', 0, 0, 'not')).toEqual({ code: 'not kick', caret: 4 });
   expect(insertWord('sin()', 4, 4, 't')).toEqual({ code: 'sin(t)', caret: 5 });    // no space after a bracket
   expect(insertWord('0.5', 3, 3, 'sin()')).toEqual({ code: '0.5 sin()', caret: 8 }); // still inside the brackets
+});
+test('a text node\'s template, typed, is one undo step a burst; a pause of a second starts another', () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(5000);
+  const n = add('text', 0, 0);
+  const text = () => store.get().project.nodes[n].text;
+  expect(text()).toBe('BPM {bpm}\nBAR {floor(bar) + 1}');
+  for (const typed of ['S', 'SP', 'SPE', 'SPEED']) setTemplate(n, typed);
+  now.mockReturnValue(6001);
+  setTemplate(n, 'SPEED {kick}');
+  undo(); expect(text()).toBe('SPEED');
+  undo(); expect(text()).toBe('BPM {bpm}\nBAR {floor(bar) + 1}');
+  redo(); redo(); expect(text()).toBe('SPEED {kick}');
+  now.mockRestore();
 });
 test('a pressed word is a step of the app\'s undo, and redo puts it back', () => {
   const c = add('code', 0, 0);   // 'sin(t)'
@@ -1021,8 +1034,9 @@ test('R3: a song that was the video\'s own sound is asked for unless the video\'
 test('R4: undo keys are left to the fields you type in', () => {
   expect(hasOwnUndo('textarea', 'textarea')).toBe(true);
   expect(hasOwnUndo('textarea', 'textarea', 'notes')).toBe(true);
-  // the formula box takes words the browser never saw typed: its undo is the app's
+  // the formula box takes words the browser never saw typed: its undo is the app's; a text node's box keeps to the same
   expect(hasOwnUndo('textarea', 'textarea', 'formula')).toBe(false);
+  expect(hasOwnUndo('textarea', 'textarea', 'Text')).toBe(false);
   expect(hasOwnUndo('input', 'text', 'formula')).toBe(true);
   expect(hasOwnUndo('input', 'number')).toBe(true);
   expect(hasOwnUndo('input', 'text')).toBe(true);
@@ -1140,7 +1154,7 @@ test('a number dragged out lights every number param it can drive and a code nod
   const { ascii, k, mix, c } = wiringScene();
   // not glitch's amount: that is kick's already, and a drop there changes nothing; nor kick's own decay
   expect(wireTargets({ from: k })).toEqual(new Set([
-    `${ascii} p:size`, `${ascii} p:green`, `${mix} p:amount`, `${mix} p:mode`, `${c} p:a`, `${c} p:b`, `${c} p:+`,
+    `${ascii} p:size`, `${ascii} p:green`, `${ascii} p:set`, `${mix} p:amount`, `${mix} p:mode`, `${c} p:a`, `${c} p:b`, `${c} p:+`,
   ]));
 });
 test('the video dragged out lights every picture input and every param that takes a picture, and nothing on a number node', () => {
@@ -1148,7 +1162,7 @@ test('the video dragged out lights every picture input and every param that take
   // not ascii's input: the video is wired there already
   expect(wireTargets({ from: 'source' })).toEqual(new Set([
     `${glitch} in0`, 'out in0', `${mix} in0`, `${mix} in1`,
-    `${ascii} p:size`, `${ascii} p:green`, `${ascii} p:colour`, `${glitch} p:amount`, `${mix} p:amount`, `${mix} p:mode`,
+    `${ascii} p:size`, `${ascii} p:green`, `${ascii} p:set`, `${ascii} p:colour`, `${glitch} p:amount`, `${mix} p:amount`, `${mix} p:mode`,
   ]));
 });
 test('an input dragged out lights the outputs of pictures that would not make a loop, never its own node\'s or out', () => {

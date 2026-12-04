@@ -5,8 +5,10 @@ import type { PictureType } from '../model/types';
 
 export type ShaderType = Exclude<PictureType, 'source' | 'out'>;
 
-// ascii glyphs from dark to bright; the engine draws its atlas in this order
-export const GLYPHS = ' .:-=+*#%@';
+// ascii's character sets, each from dark to bright: the first set, then blocks, dots, binary, lines and slashes. The
+// engine draws its atlas a row of ten a set, top row first; a shorter set repeats its characters to fill ten.
+export const SETS = [' .:-=+*#%@', ' ░▒▓█', ' .·•●', ' 01', ' -=≡#', ' ./\\X']
+  .map((s) => Array.from({ length: 10 }, (_, i) => [...s][Math.floor((i * [...s].length) / 10)]).join(''));
 
 // No source here starts with `#version`: three.js prepends `#version 300 es` for a RawShaderMaterial with glslVersion GLSL3.
 export const VERTEX = `in vec3 position;
@@ -68,12 +70,14 @@ export function prelude(type: ShaderType): string {
 // Bodies read each slider once, at the top of main, into a local.
 export const SHADERS: Record<ShaderType, string> = {
   ascii: `uniform sampler2D uAtlas;
-const float COUNT = ${GLYPHS.length}.0;
+const float COUNT = 10.0;
+const float ROWS = ${SETS.length}.0;
 void main() {
   // the cell height snaps to whole pixels so glyph rows stay crisp; at 720 high a whole size is unchanged.
   // A size map is read at this pixel, so cells may differ in size from place to place.
   float h = max(1.0, floor(P_size * uScale + 0.5));
   float green = P_green;
+  float set = floor(P_set + 0.5);   // the atlas row, 0 at its top
   vec2 cell = vec2(h * 0.6, h);
   vec2 at = floor(gl_FragCoord.xy / cell);
   vec2 centre = (at + 0.5) * cell / uRes;
@@ -81,8 +85,10 @@ void main() {
   float l = dot(c, LUMA);
   float idx = floor(clamp(l, 0.0, 0.999) * COUNT);
   vec2 f = fract(gl_FragCoord.xy / cell);
-  // explicit gradients: fract() jumps at cell edges would otherwise pick the wrong mip level
-  float ink = textureGrad(uAtlas, vec2((idx + f.x) / COUNT, f.y), vec2(1.0 / (cell.x * COUNT), 0.0), vec2(0.0, 1.0 / cell.y)).r;
+  // explicit gradients: fract() jumps at cell edges would otherwise pick the wrong mip level. The atlas is uploaded
+  // flipped, so v runs up from its bottom row; at set 0 this is the top row, at the texels per pixel of the one-row atlas
+  float ink = textureGrad(uAtlas, vec2((idx + f.x) / COUNT, (ROWS - 1.0 - set + f.y) / ROWS),
+    vec2(1.0 / (cell.x * COUNT), 0.0), vec2(0.0, 1.0 / (cell.y * ROWS))).r;
   vec3 own = c / max(max(c.r, max(c.g, c.b)), 0.05);
   vec3 tint = mix(own, vec3(64.0, 255.0, 115.0) / 255.0, green);
   // a wired colour map inks each glyph with the map's colour at the centre of its cell

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import {
   addNode, addVar, allPictures, canMove, connectParam, connectPicture, createProject, disconnect, MAX_NODES, moveNode,
-  needsVideo, pictureOrder, plugVar, removeNode, removeVar, renameVar, setCode, setKeys, setParam, setPosition, validId,
+  needsVideo, pictureOrder, plugVar, removeNode, removeVar, renameVar, setCode, setKeys, setParam, setPosition, setText, validId,
 } from './graph';
 import { MAX_CODE } from './expr';
 import { onWire } from './fixtures';
@@ -406,4 +406,43 @@ test('a variable is a param like any other: set within -1000 to 1000, wired, unw
   expect(wired.nodes[c.id].params.x).toEqual({ start: 0, end: null, from: k.id });
   expect(disconnect(wired, { node: c.id, param: 'x' }).nodes[c.id].params.x.from).toBeNull();
   expect(removeNode(wired, k.id).nodes[c.id].params.x.from).toBeNull();
+});
+
+test('a new text node holds its template and no variables; setText keeps it to MAX_CODE, on text nodes only', () => {
+  const r = addNode(createProject(), 'text', 0, 0); const c = addNode(r.project, 'code', 0, 0);
+  const p = c.project;
+  expect(p.nodes[r.id]).toMatchObject({ text: 'BPM {bpm}\nBAR {floor(bar) + 1}', vars: [], inputs: [] });
+  expect(Object.keys(p.nodes[r.id].params)).toEqual(['size', 'x', 'y', 'hue', 'colour', 'type']);
+  expect(p.nodes[c.id]).not.toHaveProperty('text');
+  expect(setText(p, r.id, 'x'.repeat(MAX_CODE + 5)).nodes[r.id].text).toHaveLength(MAX_CODE);
+  expect(setText(p, r.id, p.nodes[r.id].text!)).toBe(p);
+  expect(setText(p, c.id, 'x')).toBe(p);
+  expect(setText(p, 'ghost', 'x')).toBe(p);
+});
+test('a text node takes variables as a code node does, none named as one of its sliders, each a number used as it is', () => {
+  const r = addNode(createProject(), 'text', 0, 0); const k = addNode(r.project, 'kick', 0, 0);
+  let p = addVar(k.project, r.id);
+  expect(p.nodes[r.id].vars).toEqual(['a']);
+  for (const name of ['size', 'x', 'y', 'hue', 'colour', 'type']) expect(addVar(p, r.id, name), name).toBe(p);
+  expect(renameVar(p, r.id, 'a', 'hue')).toBe(p);
+  // a number wired in gets no second mark, as on a code node; a picture is refused
+  p = connectParam(p, k.id, { node: r.id, param: 'a' });
+  expect(p.nodes[r.id].params.a).toEqual({ start: 0, end: null, from: k.id });
+  expect(connectParam(p, 'source', { node: r.id, param: 'a' })).toBe(p);
+  // its sliders are a picture node's: a picture moves them, and a number gets a second mark
+  expect(connectParam(p, 'source', { node: r.id, param: 'size' }).nodes[r.id].params.size).toEqual({ start: 28, end: 200, from: 'source' });
+  expect(connectParam(p, k.id, { node: r.id, param: 'x' }).nodes[r.id].params.x).toEqual({ start: 0.06, end: 1, from: k.id });
+  expect(plugVar(p, k.id, r.id).name).toBe('kick');
+  expect(removeVar(p, r.id, 'a').nodes[r.id]).toMatchObject({ vars: [] });
+  expect(removeVar(p, r.id, 'a').nodes[r.id].params).not.toHaveProperty('a');
+});
+test('renaming a text node\'s variable renames it in the holes only, and refuses a name a hole reads', () => {
+  const r = addNode(createProject(), 'text', 0, 0);
+  const p = setText(addVar(r.project, r.id, 'speed'), r.id, 'speed {speed:1} {speed2} {floor(speed)} {speed');
+  expect(renameVar(p, r.id, 'speed', 'kmh').nodes[r.id].text).toBe('speed {kmh:1} {speed2} {floor(kmh)} {speed');
+  const q = setText(p, r.id, 'bar {speed + bar}');
+  expect(renameVar(q, r.id, 'speed', 'bar')).toBe(q);
+  expect(renameVar(setText(p, r.id, 'kmh {speed}'), r.id, 'speed', 'kmh').nodes[r.id].text).toBe('kmh {kmh}');
+  const full = setText(p, r.id, `${'x'.repeat(MAX_CODE - 7)}{speed}`);
+  expect(renameVar(full, r.id, 'speed', 'speedy')).toBe(full);
 });

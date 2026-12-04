@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { EFFECTS, MAKERS, REGISTRY } from '../model/registry';
-import { prelude, SHADERS, type ShaderType } from './shaders';
+import { prelude, SETS, SHADERS, type ShaderType } from './shaders';
 
 const TYPES = [...EFFECTS, ...MAKERS] as ShaderType[];
 const full = (type: ShaderType) => prelude(type) + SHADERS[type];
@@ -134,4 +134,20 @@ test('the GLSL is ES 3.00 that three.js can take as it is', () => {
     // every define is wrapped in brackets whole
     for (const line of src.split('\n').filter((l) => l.startsWith('#define'))) expect(line, type).toMatch(/^#define \w+ \(.*\)$/);
   }
+});
+test('ascii\'s character sets: today\'s first, then blocks, dots, binary, lines and slashes, each ten from dark to bright', () => {
+  expect(SETS).toEqual([' .:-=+*#%@', '  ░░▒▒▓▓██', '  ..··••●●', '    000111', '  --==≡≡##', '  ..//\\\\XX']);
+  expect(REGISTRY.ascii.params.map((d) => d.name)).toEqual(['size', 'green', 'set', 'colour']);
+  expect(REGISTRY.ascii.params[2]).toEqual({ name: 'set', min: 0, max: 5, step: 1, default: 0 });
+});
+test('ascii at set 0 reads the atlas cells it always read: the top row of six, at the same texels per pixel', () => {
+  expect(SHADERS.ascii).toContain('const float ROWS = 6.0;');
+  expect(SHADERS.ascii).toContain('vec2((idx + f.x) / COUNT, (ROWS - 1.0 - set + f.y) / ROWS)');
+  expect(SHADERS.ascii).toContain('vec2(0.0, 1.0 / (cell.y * ROWS))');
+  // the atlas is drawn top row first and uploaded flipped, so v runs up from its bottom; a glyph cell is 50 texels high
+  const rowFromTop = (set: number, fy: number) => 6 * 50 - ((6 - 1 - set + fy) / 6) * 6 * 50;
+  for (const fy of [0, 0.25, 0.5, 1]) expect(rowFromTop(0, fy)).toBeCloseTo(50 * (1 - fy));   // the one-row atlas's
+  expect(rowFromTop(3, 0.5)).toBeCloseTo(3 * 50 + 25);
+  // rain reads the same atlas
+  expect(SHADERS.rain).toContain(`const float ROWS = ${SETS.length}.0;`);
 });

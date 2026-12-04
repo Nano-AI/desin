@@ -63,7 +63,8 @@ function param(p: Project, n: GraphNode, name: string, t: number, timing: Timing
   const d = paramDefs(n).find((x) => x.name === name)!;
   const v = prm.from === null ? progress(p, t) : value(p, prm.from, t, timing, seen);
   let out: number;
-  if (REGISTRY[n.type].family === 'number') out = prm.from === null ? prm.start : v;
+  // a number node's params, and a variable on any node, take a wired number as it is
+  if (REGISTRY[n.type].family === 'number' || n.vars?.includes(name)) out = prm.from === null ? prm.start : v;
   else out = prm.from === null && prm.end === null ? prm.start : prm.start + ((prm.end ?? d.max) - prm.start) * v;
   return clamp(finite(out), d.min, d.max);
 }
@@ -78,6 +79,16 @@ function value(p: Project, id: NodeId, t: number, timing: Timing, seen: Seen): n
   const v = finite(compute(p, n, t, timing, seen));
   seen.set(id, v);
   return v;
+}
+
+// The values a formula reads by name at time t, besides a node's variables; with no prototype, so a name reaches
+// nothing inherited.
+export function builtins(p: Project, t: number, timing: Timing): Record<string, number> {
+  const s = t + timing.songOffset, B = beatPosition(t, timing);
+  return Object.assign(Object.create(null), {
+    t, beat: B, bar: B / 4, progress: progress(p, t), length: p.duration, bpm: timing.bpm,
+    kick: envelope(timing.hits.kick, s, 0.25), snare: envelope(timing.hits.snare, s, 0.25), hat: envelope(timing.hits.hat, s, 0.25),
+  });
 }
 
 function compute(p: Project, n: GraphNode, t: number, timing: Timing, seen: Seen): number {
@@ -113,11 +124,8 @@ function compute(p: Project, n: GraphNode, t: number, timing: Timing, seen: Seen
       const vars = n.vars ?? [];
       const c = compile(n.code ?? '', vars);
       if (!c.ok) return 0;
-      // the built-ins, then the node's variables, which win; with no prototype, so a name reaches nothing inherited
-      const v: Record<string, number> = Object.assign(Object.create(null), {
-        t, beat: B, bar: B / 4, progress: progress(p, t), length: p.duration, bpm: timing.bpm,
-        kick: envelope(timing.hits.kick, s, 0.25), snare: envelope(timing.hits.snare, s, 0.25), hat: envelope(timing.hits.hat, s, 0.25),
-      });
+      // the built-ins, then the node's variables, which win
+      const v = builtins(p, t, timing);
       for (const name of vars) v[name] = arg(name);
       if (!c.loops) return c.run(v);
       const share = loopShare(p), budget = { left: share };

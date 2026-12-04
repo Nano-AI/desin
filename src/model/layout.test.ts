@@ -146,6 +146,12 @@ test('a card is its header, its picture or trace, and a row per param it shows',
   expect(cardHeight(two.nodes[code.id])).toBe(28 + 32 + 66 + 6);
   expect(paramDefs(two.nodes[code.id]).map((d) => d.name)).toEqual(['x', 'kick']);
   expect(paramDefs(two.nodes[code.id])[0]).toEqual({ name: 'x', min: -1000, max: 1000, step: 0.01, default: 0 });
+  // a text node: its six sliders, then its variables, then the row to plug a new one into
+  const text = addNode(createProject(), 'text', 0, 0);
+  const one = addVar(text.project, text.id, 'speed');
+  expect(cardHeight(text.project.nodes[text.id])).toBe(28 + 99 + 7 * 22 + 6);
+  expect(cardHeight(one.nodes[text.id])).toBe(28 + 99 + 8 * 22 + 6);
+  expect(paramDefs(one.nodes[text.id]).map((d) => d.name)).toEqual(['size', 'x', 'y', 'hue', 'colour', 'type', 'speed']);
 });
 test('cards no taller than a video keep rows 192 apart', () => {
   const k = addNode(createProject(), 'kick', 0, 0); const r = addNode(k.project, 'keys', 0, 0);

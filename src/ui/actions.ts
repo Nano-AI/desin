@@ -4,7 +4,7 @@ import { MAX_CODE } from '../model/expr';
 import { parseProject, serialise } from '../model/file';
 import {
   addNode, addVar, connectParam, connectPicture, disconnect, MAX_NODES, moveNode, needsVideo, plugVar, removeNode, removeVar, renameVar,
-  setCode, setKeys, setParam, setPosition,
+  setCode, setKeys, setParam, setPosition, setText,
 } from '../model/graph';
 import { makeRoom, tidy } from '../model/layout';
 import { EFFECTS, MAKERS, NUMBERS, paramDefs, REGISTRY, type NodeDef, type ParamDef } from '../model/registry';
@@ -87,9 +87,10 @@ function step(back: boolean): void {
 export const undo = () => step(true);
 export const redo = () => step(false);
 // A field that keeps the browser's own undo: a textarea, or an input typed into (a slider has no undo of its own). Not
-// the formula box: the word list puts text in it that the browser never saw typed, so there undo is the app's.
+// the formula box: the word list puts text in it that the browser never saw typed, so there undo is the app's; nor a
+// text node's box, which undoes as the formula box does.
 export const hasOwnUndo = (tag: string, type: string, label: string | null = null): boolean =>
-  (tag === 'textarea' && label !== 'formula') || (tag === 'input' && !['range', 'checkbox', 'button'].includes(type));
+  (tag === 'textarea' && label !== 'formula' && label !== 'Text') || (tag === 'input' && !['range', 'checkbox', 'button'].includes(type));
 // Space plays and pauses from the page, the canvas pane and the timeline, whose scrub bar is a range input. A field, a
 // button (Space presses it), a card or a wire (the canvas selects them with Space), the panel, a menu and a dialog keep
 // the key. closest: the focused element's own, to look round it.
@@ -240,7 +241,8 @@ export function dropOnWire(node: NodeId, edge: Edge): void {
 }
 export function place(node: NodeId, x: number, y: number): void { commit(setPosition(now(), node, x, y), {}, `place:${node}`); }
 export function setCodeText(node: NodeId, code: string): void { commit(setCode(now(), node, code), {}, `code:${node}`); }
-// a code node's variables, each change one undo step
+export function setTemplate(node: NodeId, text: string): void { commit(setText(now(), node, text), {}, `text:${node}`); }
+// a code or text node's variables, each change one undo step
 export function addVariable(node: NodeId): void { commit(addVar(now(), node)); }
 export function removeVariable(node: NodeId, name: string): void { commit(removeVar(now(), node, name)); }
 // false, with a message, when the model refuses the name

@@ -54,14 +54,20 @@ function parse(text: string): Project {
     if (!Array.isArray(n.inputs) || n.inputs.length !== def.inputs) return fail();
     const inputs = n.inputs.map((i) => link(i, true, false));
     const rawParams = isObj(n.params) ? n.params : {};
-    // code and vars on code nodes only, keys on keys nodes only
-    if ((type === 'code') !== (n.code !== undefined) || (type === 'keys') !== (n.keys !== undefined)
-      || (type !== 'code' && n.vars !== undefined)) return fail();
+    // code on code nodes only, text on text nodes only, vars on either, keys on keys nodes only
+    if ((type === 'code') !== (n.code !== undefined) || (type === 'text') !== (n.text !== undefined)
+      || (type === 'keys') !== (n.keys !== undefined) || (type !== 'code' && type !== 'text' && n.vars !== undefined)) return fail();
     const params: Record<string, Param> = {};
     const node: GraphNode = { id, type, inputs, params, x: clamp(num(n.x), -MAX_XY, MAX_XY), y: clamp(num(n.y), -MAX_XY, MAX_XY) };
     if (type === 'code') {
       node.code = typeof n.code === 'string' && n.code.length <= MAX_CODE ? n.code : fail();
       node.vars = n.vars === undefined ? oldVars(node.code, rawParams) : varList(n.vars);
+    }
+    if (type === 'text') {
+      node.text = typeof n.text === 'string' && n.text.length <= MAX_CODE ? n.text : fail();
+      // a variable may not take the name of one of the node's sliders
+      node.vars = n.vars === undefined ? [] : varList(n.vars);
+      if (node.vars.some((v) => def.params.some((d) => d.name === v))) return fail();
     }
     if (type === 'keys') {
       if (!Array.isArray(n.keys) || n.keys.length > MAX_KEYS) return fail();
@@ -72,11 +78,13 @@ function parse(text: string): Project {
       if (r === undefined) { params[d.name] = { start: d.default, end: null, from: null }; continue; }
       if (!isObj(r)) return fail();
       const start = clamp(r.start === undefined ? d.default : num(r.start), d.min, d.max);
-      // a number drives a slider; a picture drives a slider or a map, and only on a picture node
-      const from = r.from === undefined ? null : link(r.from, def.family === 'picture', !d.map);
+      // a number drives a slider; a picture drives a slider or a map, and only on a picture node; a variable (a text
+      // node's as a code node's) takes a number as it is
+      const slider = def.family === 'picture' && !node.vars?.includes(d.name);
+      const from = r.from === undefined ? null : link(r.from, slider, !d.map);
       // a map keeps no marks; a wired effect slider always has its second one, as connectParam gives it
       const end = d.map ? null : r.end !== undefined && r.end !== null ? clamp(num(r.end), d.min, d.max)
-        : from !== null && def.family === 'picture' ? secondMark(d, start) : null;
+        : from !== null && slider ? secondMark(d, start) : null;
       params[d.name] = { start, end, from };
     }
     nodes[id] = node;

@@ -1,5 +1,6 @@
 import { MAX_CODE, MAX_VARS, renameIn, tokens, validVar } from './expr';
 import { paramDefs, REGISTRY, type ParamDef } from './registry';
+import { holesIn, renameInHoles, TEMPLATE } from './text';
 import type { Edge, GraphNode, Key, NodeId, NodeType, Param, Port, Project } from './types';
 
 // the most nodes a project holds; evaluation and the file's loop check recurse once per node, so this bounds their depth
@@ -19,6 +20,7 @@ function makeNode(id: NodeId, type: NodeType, inputs: (NodeId | null)[], x: numb
   return {
     id, type, inputs, params, x, y,
     ...(type === 'code' ? { code: 'sin(t)', vars: [] } : {}),
+    ...(type === 'text' ? { text: TEMPLATE, vars: [] } : {}),
     ...(type === 'keys' ? { keys: [{ t: 0, v: 0 }, { t: 1, v: 1 }] } : {}),
   };
 }
@@ -84,11 +86,13 @@ export function connectParam(p: Project, from: NodeId, port: Port): Project {
   const target = p.nodes[port.node];
   if (!source || !target || !Object.hasOwn(target.params, port.param)) return p;
   const d = paramDefs(target).find((x) => x.name === port.param)!;
-  const ok = isPicture(source) ? source.type !== 'out' && isPicture(target) : !d.map;
+  // a variable takes a number only, as it is, on a text node as on a code node
+  const own = !!target.vars?.includes(port.param);
+  const ok = isPicture(source) ? source.type !== 'out' && isPicture(target) && !own : !d.map;
   if (!ok || reaches(p, from, port.node)) return p;
   const cur = target.params[port.param];
   // an effect slider gets its second mark, so the wire has somewhere to push it
-  const end = isPicture(target) && !d.map && cur.end === null ? secondMark(d, cur.start) : cur.end;
+  const end = isPicture(target) && !d.map && !own && cur.end === null ? secondMark(d, cur.start) : cur.end;
   if (cur.from === from && cur.end === end) return p;
   return withNode(p, { ...target, params: { ...target.params, [port.param]: { ...cur, end, from } } });
 }
@@ -173,36 +177,46 @@ export function setCode(p: Project, node: NodeId, code: string): Project {
   return withNode(p, { ...n, code: next });
 }
 
-// A code node's variables. Each is a param of the node, so it holds a value and may be wired like any other.
+export function setText(p: Project, node: NodeId, text: string): Project {
+  const n = p.nodes[node];
+  const next = text.slice(0, MAX_CODE);
+  if (n?.type !== 'text' || n.text === next) return p;
+  return withNode(p, { ...n, text: next });
+}
+
+// A code or text node's variables. Each is a param of the node, so it holds a value and may be wired like any other.
+// A name is free on node n when it is valid and neither one of its variables nor one of its type's sliders.
+const freeOn = (n: GraphNode, name: string) =>
+  validVar(name) && !n.vars?.includes(name) && !REGISTRY[n.type].params.some((d) => d.name === name);
 
 // with no name, the first letter from a to z not taken
 export function addVar(p: Project, node: NodeId, name?: string): Project {
   const n = p.nodes[node];
   const vars = n?.vars ?? [];
   const v = name ?? [...'abcdefghijklmnopqrstuvwxyz'].find((l) => !vars.includes(l)) ?? '';
-  if (n?.type !== 'code' || vars.length >= MAX_VARS || !validVar(v) || vars.includes(v)) return p;
+  if (!n?.vars || vars.length >= MAX_VARS || !freeOn(n, v)) return p;
   return withNode(p, { ...n, vars: [...vars, v], params: { ...n.params, [v]: { start: 0, end: null, from: null } } });
 }
 
-// Keeps its place, value and wire, and the formula reads it by its new name. Refused: a name the formula already
-// reads (a built-in, or a name the script sets; any name in it, while it is being typed), which would become this
-// variable too; and a formula made longer than MAX_CODE, which no file could hold.
+// Keeps its place, value and wire, and the formula reads it by its new name (a text node's, in its holes). Refused: a
+// name the formula already reads (a built-in, or a name the script sets; any name in it, while it is being typed),
+// which would become this variable too; and a formula made longer than MAX_CODE, which no file could hold.
 export function renameVar(p: Project, node: NodeId, from: string, to: string): Project {
   const n = p.nodes[node];
   const vars = n?.vars ?? [];
-  if (n?.type !== 'code' || !vars.includes(from) || !validVar(to) || vars.includes(to)) return p;
-  const old = n.code ?? '';
-  if (tokens(old).some((t) => t.kind === 'name' && t.text === to)) return p;
-  const code = renameIn(old, from, to);
-  if (code.length > MAX_CODE) return p;
+  if (!n?.vars || !vars.includes(from) || !freeOn(n, to)) return p;
+  const text = n.type === 'text', old = (text ? n.text : n.code) ?? '';
+  if (tokens(text ? holesIn(old) : old).some((t) => t.kind === 'name' && t.text === to)) return p;
+  const next = text ? renameInHoles(old, from, to) : renameIn(old, from, to);
+  if (next.length > MAX_CODE) return p;
   const params = Object.fromEntries(Object.entries(n.params).map(([k, v]) => [k === from ? to : k, v]));
-  return withNode(p, { ...n, vars: vars.map((v) => (v === from ? to : v)), params, code });
+  return withNode(p, { ...n, vars: vars.map((v) => (v === from ? to : v)), params, ...(text ? { text: next } : { code: next }) });
 }
 
 // the formula is left as written: where it still reads the name, it says so
 export function removeVar(p: Project, node: NodeId, name: string): Project {
   const n = p.nodes[node];
-  if (n?.type !== 'code' || !n.vars?.includes(name)) return p;
+  if (!n?.vars?.includes(name)) return p;
   const params = { ...n.params };
   delete params[name];
   return withNode(p, { ...n, vars: n.vars.filter((v) => v !== name), params });
@@ -212,12 +226,12 @@ export function removeVar(p: Project, node: NodeId, name: string): Project {
 // and _, cut to 12, numbered from 2 while that is taken (or is no valid name: random is a function). The project, and
 // '', when refused.
 export function plugVar(p: Project, from: NodeId, node: NodeId): { project: Project; name: string } {
-  const source = p.nodes[from], vars = p.nodes[node]?.vars ?? [];
+  const source = p.nodes[from], n = p.nodes[node];
   const base = source ? REGISTRY[source.type].label.toLowerCase().replace(/[^a-z0-9_]/g, '') : '';
   for (let k = 1; k <= MAX_VARS + 1; k++) {
     const suffix = k > 1 ? String(k) : '', name = base.slice(0, 12 - suffix.length) + suffix;
-    if (!validVar(name) || vars.includes(name)) continue;
-    // addVar refuses a node that is not code, connectParam a picture or a loop
+    if (n && !freeOn(n, name)) continue;
+    // addVar refuses a node that holds no variables, connectParam a picture or a loop
     const q = addVar(p, node, name);
     const r = q === p ? p : connectParam(q, from, { node, param: name });
     return r === q ? { project: p, name: '' } : { project: r, name };

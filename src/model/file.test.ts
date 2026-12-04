@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { addNode, addVar, connectParam, createProject, disconnect, setCode, setKeys, setParam } from './graph';
+import { addNode, addVar, connectParam, createProject, disconnect, plugVar, setCode, setKeys, setParam, setText } from './graph';
 import { numberValue } from './params';
 import { parseProject, serialise } from './file';
 import { onWire } from './fixtures';
@@ -17,6 +17,7 @@ const ascii = (colour: string | null) => ({
   id: 'n3', type: 'ascii', inputs: ['source'], params: { colour: { start: 0, end: null, from: colour } }, x: 0, y: 0,
 });
 const code = (over: Record<string, unknown> = {}) => ({ id: 'n7', type: 'code', inputs: [], params: {}, x: 0, y: 0, code: 'x', ...over });
+const text = (over: Record<string, unknown> = {}) => ({ id: 'n8', type: 'text', inputs: [], params: {}, x: 0, y: 0, text: 'BPM {bpm}', vars: [], ...over });
 // a code node saved before it had variables, with inputs a to d: a wired from the kick n2, b at 0, c at 0.5, d at 0
 const oldCode = (formula: string, over: Record<string, { start: number; end: null; from: string | null }> = {}) => code({
   code: formula, params: {
@@ -125,6 +126,14 @@ test.each([
   ['a var that is not a string', withNodes({ n7: code({ vars: [['a']] }) })],
   ['vars on a node that is not code', withNodes({ n1: glitch({ vars: [] }) })],
   ['a code node with vars and a wire into nothing it has', withNodes({ n7: code({ vars: ['x'], params: { x: { start: 0, end: null, from: 'ghost' } } }) })],
+  ['text on a node that is not text', withNodes({ n1: glitch({ text: 'a' }) })],
+  ['text on a code node', withNodes({ n7: code({ text: 'a' }) })],
+  ['a text node with no text', withNodes({ n8: text({ text: undefined }) })],
+  ['text too long', withNodes({ n8: text({ text: 'a'.repeat(2001) }) })],
+  ['text that is not a string', withNodes({ n8: text({ text: ['a'] }) })],
+  ['a text node\'s var named as its slider', withNodes({ n8: text({ vars: ['size'] }) })],
+  ['a text node\'s var naming a function', withNodes({ n8: text({ vars: ['sin'] }) })],
+  ['a picture wired into a text node\'s var', withNodes({ n8: text({ vars: ['a'], params: { a: { start: 0, end: null, from: 'source' } } }) })],
   ['code that is not a string', withNodes({ n7: { id: 'n7', type: 'code', inputs: [], params: {}, x: 0, y: 0, code: 5 } })],
   ['keys on a non-keys node', withNodes({ n2: kick({ keys: [] }) })],
   ['keys that are not finite', withNodes({ n8: { id: 'n8', type: 'keys', inputs: [], params: {}, x: 0, y: 0, keys: [{ t: 0, v: null }] } })],
@@ -234,4 +243,17 @@ test('a video or song name longer than 255 characters is refused like any other 
   expect(parseProject(open(most, most)).media).toEqual({ source: most, song: most });
   expect(() => parseProject(open(`a${most}`, null))).toThrow("that file isn't a desin project");
   expect(() => parseProject(open(null, `a${most}`))).toThrow("that file isn't a desin project");
+});
+
+test('a project with a text node, its template and a number wired into its variable, survives a round trip', () => {
+  const r = addNode(createProject(), 'text', 0, 0); const k = addNode(r.project, 'kick', 0, 0);
+  const p = connectParam(setText(plugVar(k.project, k.id, r.id).project, r.id, 'HIT {kick:2}\n{bar} {'), k.id, { node: r.id, param: 'y' });
+  expect(p.nodes[r.id]).toMatchObject({ vars: ['kick'], params: { kick: { from: k.id, end: null }, y: { from: k.id, end: 1 } } });
+  expect(parseProject(serialise(p))).toEqual(p);
+  expect(parseProject(serialise(setText(p, r.id, 'a'.repeat(2000)))).nodes[r.id].text).toHaveLength(2000);
+  // a text node's missing vars are none, its missing sliders their defaults; a wired variable saved with no mark keeps none
+  expect(parseProject(withNodes({ n8: text({ vars: undefined }) })).nodes.n8).toMatchObject({ text: 'BPM {bpm}', vars: [],
+    params: { size: { start: 28, end: null, from: null }, type: { start: 1, end: null, from: null } } });
+  const wired = parseProject(withNodes({ n2: kick(), n8: text({ vars: ['speed'], params: { speed: { start: 2, end: null, from: 'n2' } } }) }));
+  expect(wired.nodes.n8.params.speed).toEqual({ start: 2, end: null, from: 'n2' });
 });

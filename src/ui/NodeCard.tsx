@@ -15,7 +15,7 @@ const OUT = hinted("Drag to another node's dot to connect.");
 const PICTURE_IN = hinted('Takes a picture.');
 const NUMBER_IN = hinted('Takes a number, so it changes over time.');
 const MAP_IN = hinted('Takes a picture, used as a map.');
-const PLUG = hinted('Drop a number here to use it in the code by name.');
+const PLUG = { code: hinted('Drop a number here to use it in the code by name.'), text: hinted('Drop a number here to use it in the text by name.') };
 
 // while a wire is being dragged, the pins it may be dropped on, as "<node id> <handle id>" (see wireTargets); else null
 export const Fits = createContext<Set<string> | null>(null);
@@ -41,8 +41,8 @@ function startScrub(e: PointerEvent<HTMLElement>, node: NodeId, name: string, st
 }
 
 // A node, top to bottom: a header with its group's mark, its name and, for a number, its value now; its picture or
-// its trace; then a row per param it shows, with the param's pin, name and value; a code node's last row is an empty
-// pin that takes a number as a new variable.
+// its trace; then a row per param it shows, with the param's pin, name and value; a code or text node's last row is an
+// empty pin that takes a number as a new variable.
 export function NodeCard({ id }: NodeProps) {
   const project = useApp((s) => s.project);
   const selected = useApp((s) => s.selected === id);
@@ -104,7 +104,7 @@ export function NodeCard({ id }: NodeProps) {
           </div>
         );
       })}
-      {node.type === 'code' && <div className="row" {...PLUG}>
+      {node.vars && <div className="row" {...PLUG[node.type === 'text' ? 'text' : 'code']}>
         <Handle id="p:+" type="target" position={Position.Left} className={`port param${fit('p:+')}`} />
         <span>+ variable</span>
       </div>}

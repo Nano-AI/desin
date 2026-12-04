@@ -2,6 +2,7 @@ import { expect, test, vi } from 'vitest';
 import { compile, MAX_CODE, MAX_STEPS } from './expr';
 import { addNode, addVar, connectParam, createProject, plugVar, setCode, setParam } from './graph';
 import { beatPosition, drivesOf, keysAt, numberValue, samples, valuesAt } from './params';
+import { parseProject, serialise } from './file';
 import { onWire } from './fixtures';
 import { NUMBERS } from './registry';
 import type { NodeId, NumberType, Project, Timing } from './types';
@@ -236,7 +237,7 @@ test('drivesOf tells the engine how a slider is driven', () => {
   expect(drivesOf(p2, a, 1, T).size).toEqual({ value: 40, span: 0, map: null });
   expect(drivesOf(p3, a, 3, T).size).toEqual({ value: 12, span: 0, map: null });
   expect(drivesOf(p, a, 0, T).colour.map).toBe(g); expect(drivesOf(p3, a, 0, T).colour).toEqual({ value: 0, span: 0, map: null });
-  expect(Object.keys(drivesOf(p3, a, 0, T)).sort()).toEqual(['colour', 'green', 'size']);
+  expect(Object.keys(drivesOf(p3, a, 0, T)).sort()).toEqual(['colour', 'green', 'set', 'size']);
 });
 test('a map input drives with nothing but its picture', () => {
   const { p, a, g } = maps();
@@ -397,4 +398,21 @@ test('20 chained code nodes with the longest loops run their bodies only on thei
   expect(numberValue(project, ids[19], 2, T)).toBe(8);
   expect(performance.now() - at).toBeLessThan(500);   // a backstop against unbounded work only; the run counts are the check
   expect(valuesAt(project, ids, 2, T)).toEqual(Array(20).fill(8));
+});
+test('a number wired into a text node\'s variable is used as it is, while its sliders move between their marks', () => {
+  const r = addNode(createProject(), 'text', 0, 0);
+  const k = wire(addVar(r.project, r.id, 'hit'), 'kick', r.id, 'hit');
+  const p = connectParam(k.project, k.id, { node: r.id, param: 'x' });
+  expect(valueOf(p, r.id, 'hit', 1, T)).toBe(1);
+  expect(valueOf(p, r.id, 'hit', 1.25, T)).toBeCloseTo(Math.exp(-1));
+  expect(valueOf(p, r.id, 'x', 1, T)).toBe(1);                                   // 0.06 to 1
+  expect(valueOf(p, r.id, 'x', 1.25, T)).toBeCloseTo(0.06 + 0.94 * Math.exp(-1));
+});
+test('an ascii node from before it had a character set reads set 0, the characters it always had', () => {
+  const a = onWire(createProject(), { to: 'out', index: 0 }, 'ascii');
+  const { set, ...old } = a.project.nodes[a.id].params;
+  expect(set).toEqual({ start: 0, end: null, from: null });
+  const p = parseProject(serialise({ ...a.project, nodes: { ...a.project.nodes, [a.id]: { ...a.project.nodes[a.id], params: old } } }));
+  expect(p.nodes[a.id].params.set).toEqual({ start: 0, end: null, from: null });
+  expect(drivesOf(p, a.id, 0, T).set).toEqual({ value: 0, span: 0, map: null });
 });

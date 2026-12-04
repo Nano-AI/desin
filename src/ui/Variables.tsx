@@ -8,8 +8,6 @@ import { Slider } from './Slider';
 import { Tip } from './Tip';
 import { WireList } from './WireList';
 
-const ADD = hinted('A code node holds up to 8 variables.');
-
 // A variable's name, typed: committed on Enter or on leaving the field, put back on Escape or when the name is refused
 // (which says why). It follows the name, so a row that now shows another variable shows that one's.
 function NameField({ node, name }: { node: NodeId; name: string }) {
@@ -26,10 +24,10 @@ function NameField({ node, name }: { node: NodeId; name: string }) {
   );
 }
 
-// A code node's variables, a row each: its name, its value or what is wired in, and remove; then Add variable. Rows are
-// keyed by place, so a field keeps focus while its variable is renamed.
+// A code or text node's variables, a row each: its name, its value or what is wired in, and remove; then Add variable.
+// Rows are keyed by place, so a field keeps focus while its variable is renamed.
 export function Variables({ node }: { node: GraphNode }) {
-  const defs = paramDefs(node), full = defs.length >= MAX_VARS;
+  const defs = paramDefs(node).filter((d) => node.vars?.includes(d.name)), full = defs.length >= MAX_VARS;
   return (
     <section className="vars">
       <h3>Variables</h3>
@@ -48,7 +46,8 @@ export function Variables({ node }: { node: GraphNode }) {
           : <div key={i} className="slider" role="group" aria-label={d.name}><div className="head">{name}{select}{remove}</div></div>;
       })}
       {/* at eight, aria-disabled rather than disabled: still focusable, so a keyboard reaches its hint */}
-      <button className="add" aria-disabled={full} onClick={full ? undefined : () => addVariable(node.id)} {...ADD}>
+      <button className="add" aria-disabled={full} onClick={full ? undefined : () => addVariable(node.id)}
+        {...hinted(`A ${node.type} node holds up to 8 variables.`)}>
         <Icon name="plus" size={16} /><span>Add variable</span>
       </button>
     </section>

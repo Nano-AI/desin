@@ -274,12 +274,15 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .plot .head { stroke: var(--text); stroke-width: 1px; }
 /* a code node's variables: a row each, like a slider's, its name a field to rename it; under them, Add variable */
 .vars { display: flex; flex-direction: column; gap: 8px; }
-.vars h3 { margin: 0; font-size: 13px; font-weight: normal; }
+.vars h3, .template h3 { margin: 0; font-size: 13px; font-weight: normal; }
 .vars p { margin: 0; font-size: 13px; color: var(--text-2); }
 .vars .name { flex: 1; min-width: 0; padding: 2px 4px; background: var(--bg); border: 1px solid var(--line); }
 .vars .add { align-self: flex-start; height: 32px; gap: 6px; padding: 0 10px 0 6px; }
 /* Add variable at eight (aria-disabled, so still focusable): drawn as a disabled button is */
 .vars .add[aria-disabled=true] { color: var(--text-2); cursor: default; border-color: var(--line); scale: none; opacity: 1; }
+/* a text node's template: what it says is what is drawn, in the face it is drawn in */
+.template { display: flex; flex-direction: column; gap: 8px; }
+.template textarea { width: 100%; box-sizing: border-box; padding: 6px; resize: vertical; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; }
 /* the formula box: a textarea whose own text is clear (its caret shows), over a coloured copy of the text that lays it
    out alike and scrolls with it; both keep a scrollbar's gutter, so they wrap at the same width with a scrollbar or not */
 .code .box { position: relative; }

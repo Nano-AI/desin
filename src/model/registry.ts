@@ -23,7 +23,8 @@ export const REGISTRY: Record<NodeType, NodeDef> = {
   // never offered: any group will do
   source: pic('look', 'video', 0),
   out: pic('look', 'out', 1),
-  ascii: pic('look', 'ascii', 1, [p('size', 4, 48, 1, 12), p('green', 0, 1, 0.01, 1), map('colour')]),
+  // set: the character set (src/render/shaders.ts SETS); a file from before it reads 0, the set there always was
+  ascii: pic('look', 'ascii', 1, [p('size', 4, 48, 1, 12), p('green', 0, 1, 0.01, 1), p('set', 0, 5, 1, 0), map('colour')]),
   crt: pic('look', 'crt', 1, [p('amount', 0, 1, 0.01, 0.6)]),
   pixelate: pic('look', 'pixels', 1, [p('size', 1, 64, 1, 8)]),
   halftone: pic('look', 'halftone', 1, [p('size', 4, 64, 1, 10), p('angle', 0, 90, 1, 45), p('colour', 0, 1, 0.01, 0)]),
@@ -76,9 +77,9 @@ export const REGISTRY: Record<NodeType, NodeDef> = {
   ...(Object.fromEntries(PACKED) as Record<PackType, NodeDef>),
 };
 
-// A node's params: a code node's are its variables, any other's its type's.
+// A node's params: its type's, then its variables (a code node's and a text node's), each a number from -1000 to 1000.
 export function paramDefs(node: GraphNode): ParamDef[] {
-  return node.type === 'code' ? (node.vars ?? []).map((name) => wide(name, 0)) : REGISTRY[node.type].params;
+  return node.vars ? [...REGISTRY[node.type].params, ...node.vars.map((name) => wide(name, 0))] : REGISTRY[node.type].params;
 }
 
 // in the add menu's order, group by group; then the packs' effects and makers, in pack order
