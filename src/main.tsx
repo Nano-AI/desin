@@ -29,3 +29,7 @@ store.subscribe(() => {
 addEventListener('pagehide', () => { clearTimeout(timer); write(); });
 
 createRoot(document.getElementById('root')!).render(<App />);
+
+// a page an agent drives through tools/mcp, in dev only, when its address holds ?agent=<port>.<token>; a build has none of it
+const agent = import.meta.env.DEV && new URLSearchParams(location.search).get('agent');
+if (agent) void import('./dev/bridge').then((b) => b.connect(agent));
