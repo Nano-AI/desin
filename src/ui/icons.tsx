@@ -26,6 +26,15 @@ export const PATHS = {
   combine: 'M3 12a6 6 0 1 0 12 0a6 6 0 1 0-12 0M9 12a6 6 0 1 0 12 0a6 6 0 1 0-12 0',
   shapes: 'M3 7a4 4 0 1 0 8 0a4 4 0 1 0-8 0M13 3h8v8h-8zM7 13l4 8H3z',
   maths: 'M7 4v6M4 7h6M14 7h6M4.5 14.5l5 5M9.5 14.5l-5 5M14 15h6M14 19h6',
+  // the effect groups: waves, a prism splitting a ray, a pen nib, four tiles with one out of line, a sun, three bars
+  // fading shorter, a cube
+  wave: 'M3 9q2.25-3 4.5 0t4.5 0 4.5 0 4.5 0M3 15q2.25-3 4.5 0t4.5 0 4.5 0 4.5 0',
+  prism: 'M12 4l8 15H4zM2 14l5.7-2M16.3 12L22 9M16.3 12H22M16.3 12L22 15',
+  nib: 'M9 3h6l3 8-6 10-6-10zM12 21v-7M10.5 12.5a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0',
+  tiles: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM15 15h7v7h-7z',
+  sun: 'M8 12a4 4 0 1 0 8 0a4 4 0 1 0-8 0M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4',
+  haze: 'M4 6h16M6 12h12M9 18h6',
+  cube: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
   fit: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5',
   film: 'M4 3h16v18H4zM8 3v18M16 3v18M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4',
   // the media library: a stack of frames; a picture: a frame with a hill

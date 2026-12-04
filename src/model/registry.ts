@@ -1,8 +1,10 @@
+import { PACK, type PackType } from '../effects';
+import type { Effect, PackGroup } from '../effects/pack';
 import type { GraphNode, NodeType, NumberType, PictureType } from './types';
 
 export interface ParamDef { name: string; min: number; max: number; step: number; default: number; map?: true }   // map: no slider, takes only a picture
-type EffectGroup = 'look' | 'tone' | 'warp' | 'blend';   // the add menu's groups of effects
-export interface NodeDef { family: 'picture' | 'number'; group: EffectGroup | 'make' | 'music' | 'time' | 'logic'; label: string; inputs: 0 | 1 | 2; params: ParamDef[] }
+type EffectGroup = Exclude<PackGroup, 'make'>;   // the add menu's groups of effects
+export interface NodeDef { family: 'picture' | 'number'; group: PackGroup | 'music' | 'time' | 'logic'; label: string; inputs: 0 | 1 | 2; params: ParamDef[] }
 
 const p = (name: string, min: number, max: number, step: number, def: number): ParamDef => ({ name, min, max, step, default: def });
 // a map's range is 0..0, so it holds no value of its own and a slider edit cannot give it one
@@ -13,6 +15,9 @@ const num = (group: 'music' | 'time' | 'logic', label: string, params: ParamDef[
 const decay = [p('decay', 0.05, 2, 0.01, 0.25)];
 const wide = (name: string, def: number, limit = 1000) => p(name, -limit, limit, 0.01, def);
 const MILLION = 1e6;   // what value, count, total and normalize take: counts and sums outgrow 1000
+// the packs' effects (src/effects), in pack order: a slider each, then a map each
+const PACKED = Object.entries(PACK as Record<string, Effect>).map(([type, e]): [PackType, NodeDef] => [type as PackType,
+  { family: 'picture', group: e.group, label: e.label ?? type, inputs: e.inputs ?? 1, params: [...e.sliders.map((s) => p(...s)), ...(e.maps ?? []).map(map)] }]);
 
 export const REGISTRY: Record<NodeType, NodeDef> = {
   // never offered: any group will do
@@ -31,7 +36,7 @@ export const REGISTRY: Record<NodeType, NodeDef> = {
   glow: pic('tone', 'glow', 1, [p('amount', 0, 1, 0.01, 0.5), p('size', 0, 80, 1, 24), p('threshold', 0, 1, 0.01, 0.3)]),
   rgbsplit: pic('tone', 'rgb', 1, [p('amount', 0, 1, 0.01, 0.3), p('angle', 0, 360, 1, 0)]),
   edge: pic('tone', 'edge', 1, [p('amount', 0, 1, 0.01, 1), p('size', 1, 8, 1, 1), p('colour', 0, 1, 0.01, 1)]),
-  blur: pic('tone', 'blur', 1, [p('size', 0, 80, 1, 12)]),
+  blur: pic('blur', 'blur', 1, [p('size', 0, 80, 1, 12)]),
   mirror: pic('warp', 'mirror', 1, [p('segments', 1, 12, 1, 2)]),
   // a new move shows the picture tiled two by two
   move: pic('warp', 'move', 1, [p('zoom', 0.1, 8, 0.01, 0.5), p('turn', 0, 360, 1, 0), p('x', -1, 1, 0.01, 0), p('y', -1, 1, 0.01, 0),
@@ -68,6 +73,7 @@ export const REGISTRY: Record<NodeType, NodeDef> = {
   between: num('logic', 'between', [p('from', 0, 600, 0.1, 0), p('to', 0, 600, 0.1, 4)]),
   normalize: num('logic', 'normalize', [wide('a', 0, MILLION)]),
   code: num('logic', 'code'),   // its params are its variables: see paramDefs
+  ...(Object.fromEntries(PACKED) as Record<PackType, NodeDef>),
 };
 
 // A node's params: a code node's are its variables, any other's its type's.
@@ -75,9 +81,10 @@ export function paramDefs(node: GraphNode): ParamDef[] {
   return node.type === 'code' ? (node.vars ?? []).map((name) => wide(name, 0)) : REGISTRY[node.type].params;
 }
 
-// in the add menu's order, group by group
+// in the add menu's order, group by group; then the packs' effects and makers, in pack order
 export const EFFECTS: PictureType[] = ['ascii', 'crt', 'pixelate', 'halftone', 'dither', 'vhs', 'glitch',
-  'edge', 'glow', 'rgbsplit', 'exposure', 'colour', 'palette', 'blur', 'mirror', 'move', 'wave', 'displace', 'mix', 'switch'];
-export const MAKERS: PictureType[] = ['fill', 'gradient', 'shape', 'noise'];
+  'edge', 'glow', 'rgbsplit', 'exposure', 'colour', 'palette', 'blur', 'mirror', 'move', 'wave', 'displace', 'mix', 'switch',
+  ...PACKED.filter(([, d]) => d.inputs > 0).map(([type]) => type)];
+export const MAKERS: PictureType[] = ['fill', 'gradient', 'shape', 'noise', ...PACKED.filter(([, d]) => d.inputs === 0).map(([type]) => type)];
 export const NUMBERS: NumberType[] = ['beat', 'kick', 'snare', 'hat', 'wobble', 'time', 'progress', 'beatcount', 'random', 'keys',
   'count', 'total', 'value', 'add', 'multiply', 'invert', 'greater', 'pick', 'every', 'between', 'normalize', 'code'];

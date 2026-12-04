@@ -4,6 +4,7 @@
   color-scheme: dark;
   --bg: #000; --surface: #131316; --raised: #1c1c20; --line: #2c2c31; --text: #fff; --text-2: #a1a1a8; --number: #ff3ea5; --picture: #fff;
   --g-look: #b28cff; --g-tone: #ffb340; --g-warp: #4cc9f0; --g-blend: #58d68d; --g-make: #ff6b6b; --g-music: #ff3ea5; --g-time: #5b8cff; --g-logic: #ffe14d;
+  --g-liquid: #2fd6c3; --g-glass: #8fd3ff; --g-print: #e6c79c; --g-tiles: #ff9a62; --g-light: #f6a6ff; --g-blur: #9aa3ff; --g-depth: #b6f05a;
   --r-card: 10px; --r-control: 8px; --r-field: 4px; --ease: cubic-bezier(.22, 1, .36, 1);
 }
 @media (prefers-contrast: more) { :root { --line: #8a8a8a; } }

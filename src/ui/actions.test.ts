@@ -6,7 +6,7 @@ import {
   toggleRamp, unwire, usable, openProject, restore, undo, redo, newProject, sortDrop, missingSong, stillSize,
   wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad, hint, spacePlays, scrub, snap, searchNodes,
   wireTargets, addToLibrary, removeFromLibrary, relink, openMedia, useFromLibrary, saveProject, dragItem, dropItem, windowDrag,
-  openDroppedPaths, loadSong,
+  openDroppedPaths, loadSong, OFFER,
 } from './actions';
 import { readPath } from './desktop';
 import { idOf, setBackend, type Backend, type Item, type Kind } from './library';
@@ -16,7 +16,8 @@ import { compile, MAX_CODE } from '../model/expr';
 import { SCRIPT_WORDS } from './CodeEditor';
 import { createProject, MAX_NODES, needsVideo } from '../model/graph';
 import { serialise } from '../model/file';
-import { REGISTRY } from '../model/registry';
+import { EFFECTS, REGISTRY } from '../model/registry';
+import { PACK } from '../effects';
 import { TEMPLATES } from '../model/templates';
 import type { NodeId, NodeType, PictureType, Project } from '../model/types';
 import { media, timing } from './media';
@@ -423,28 +424,31 @@ test('a word that would make the formula too long is refused, and the text stays
   expect(insertWord(full, 3, 3, 'pi')).toEqual({ code: full, caret: 3 });      // 'pi' fits, but not with a space each side
   expect(insertWord(full, full.length, full.length, 'pi').code).toHaveLength(MAX_CODE);   // exactly full still fits
 });
-// the picker's groups as the menu sees them: look 7, tone 7, warp 4, blend 2, make 4, music 5, time 7, logic 10
-const GROUP_SIZES = [7, 7, 4, 2, 4, 5, 7, 10];
+// the types there were before the effect packs (src/effects): the exact lists below name these and leave the packs' out
+const old = (types: NodeType[]) => types.filter((t) => !Object.hasOwn(PACK, t));
 const inGroups = (types: NodeType[]) => GROUPS.map((g) => types.filter((t) => REGISTRY[t].group === g));
+// how many types each group shown offers, as the picker counts them: a group with none is left out
+const sizesOf = (types: NodeType[]) => inGroups(types).map((g) => g.length).filter((n) => n > 0);
+const GROUP_SIZES = sizesOf(OFFER);
 test('the menu\'s groups hold every type offered exactly once, and none more than ten', () => {
+  expect(GROUPS).toEqual(['look', 'tone', 'light', 'blur', 'warp', 'depth', 'liquid', 'glass', 'print', 'tiles', 'blend', 'make', 'music', 'time',
+    'logic']);
   const offer = offerFor();
   for (const t of offer) expect(GROUPS.filter((g) => REGISTRY[t].group === g), t).toHaveLength(1);
-  const groups = inGroups(offer);
-  expect(groups.map((g) => g.length)).toEqual(GROUP_SIZES);
-  for (const g of groups) expect(g.length).toBeLessThanOrEqual(10);
-  expect(groups.slice(0, 4)).toEqual([
-    ['ascii', 'crt', 'pixelate', 'halftone', 'dither', 'vhs', 'glitch'], ['edge', 'glow', 'rgbsplit', 'exposure', 'colour', 'palette', 'blur'],
-    ['mirror', 'move', 'wave', 'displace'], ['mix', 'switch'],
-  ]);
-  expect(groups.slice(6)).toEqual([
+  for (const g of inGroups(offer)) expect(g.length).toBeLessThanOrEqual(10);
+  expect(inGroups(old(offer))).toEqual([
+    ['ascii', 'crt', 'pixelate', 'halftone', 'dither', 'vhs', 'glitch'], ['edge', 'glow', 'rgbsplit', 'exposure', 'colour', 'palette'],
+    [], ['blur'], ['mirror', 'move', 'wave', 'displace'], [], [], [], [], [], ['mix', 'switch'], ['fill', 'gradient', 'shape', 'noise'],
+    ['beat', 'kick', 'snare', 'hat', 'wobble'],
     ['time', 'progress', 'beatcount', 'random', 'keys', 'count', 'total'],
     ['value', 'add', 'multiply', 'invert', 'greater', 'pick', 'every', 'between', 'normalize', 'code'],
   ]);
 });
-test('a picture let go offers the look, tone, warp and blend groups\' types', () => {
+test('a picture let go offers every effect, so every group that holds one: all but make, music, time and logic', () => {
   const offer = offerFor({ from: 'source' });
-  expect(new Set(offer.map((t) => REGISTRY[t].group))).toEqual(new Set(['look', 'tone', 'warp', 'blend']));
-  expect(inGroups(offer).slice(0, 4).flat()).toEqual(offer);   // every type, in its group's place
+  expect(offer).toEqual(EFFECTS);
+  for (const t of offer) expect(['make', 'music', 'time', 'logic'], t).not.toContain(REGISTRY[t].group);
+  expect(inGroups(old(offer)).flat()).toEqual(old(offer));   // every type, in its group's place
 });
 // the menu's tiles as boxes round their centres: a group's 76 x 60, an item's 92 x 78
 type Tile = Point & { w: number; h: number };
@@ -453,10 +457,14 @@ const tilesOf = ({ inner, outer }: { inner: Point[]; outer: Point[] }): Tile[] =
 const overlap = (a: Tile, b: Tile) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
 // how far a tile's nearest point is from p
 const gap = (p: Point, t: Tile) => Math.hypot(Math.max(0, Math.abs(t.x - p.x) - t.w / 2), Math.max(0, Math.abs(t.y - p.y) - t.h / 2));
-// every group of the full menu open in turn (logic's 10 the largest), and the four groups a picture wire offers
-const PICTURE_SIZES = GROUP_SIZES.slice(0, 4);
-const cases: [number[], number | null][] = [...GROUP_SIZES.map((_, i): [number[], number] => [GROUP_SIZES, i]), [GROUP_SIZES, null],
-  [PICTURE_SIZES, 0], [PICTURE_SIZES, null], [[10], 0], [[5, 8], 1], [[4], 0], [[1], 0], [[0], 0]];
+// The most the menu may hold, fifteen groups of ten, each open in turn; the eleven groups of ten a picture wire may
+// offer; and the menu as the registry has it now, in full and from a picture.
+const FULL = GROUPS.map(() => 10);
+const PICTURE_FULL = FULL.slice(0, 11);
+const PICTURE_SIZES = sizesOf(EFFECTS);
+const cases: [number[], number | null][] = [...FULL.map((_, i): [number[], number] => [FULL, i]), [FULL, null],
+  [PICTURE_FULL, 0], [PICTURE_FULL, null], [GROUP_SIZES, 0], [GROUP_SIZES, null], [PICTURE_SIZES, 0], [PICTURE_SIZES, null],
+  [[10], 0], [[5, 8], 1], [[4], 0], [[1], 0], [[0], 0]];
 test('the menu\'s tiles never overlap each other or the hub, and stay inside a canvas at least 620 across, even from a corner', () => {
   for (const box of [{ width: 800, height: 600 }, { width: 1000, height: 800 }, { width: 1400, height: 700 }, { width: 900, height: 500 },
     { width: 300, height: 300 }]) {
@@ -493,25 +501,28 @@ test('pointing in the add menu counts once the pointer has moved 6 px from where
   expect(movedFrom(at, rect, 100, 50)).toBe(true);   // the canvas's own frame is not the page's
 });
 test('a canvas shorter than the menu draws it smaller, down to 0.7', () => {
-  const k = (side: number) => rings({ x: 0, y: 0 }, { width: 1000, height: side }, GROUP_SIZES, 0).k;
-  expect(k(800)).toBe(1);
-  expect(k(603)).toBe(1);
-  expect(k(500)).toBeCloseTo(0.83, 2);
+  // fifteen groups of ten need about 819 across; at 620 that is 0.757, still above the floor
+  const k = (side: number) => rings({ x: 0, y: 0 }, { width: 1000, height: side }, FULL, 0).k;
+  expect(k(900)).toBe(1);
+  expect(k(820)).toBe(1);
+  expect(k(620)).toBeCloseTo(0.757, 3);
+  expect(k(560)).toBe(0.7);
   expect(k(300)).toBe(0.7);
   expect(rings({ x: 0, y: 0 }, { width: 1000, height: 500 }, [4], 0).k).toBe(1);   // a smaller menu needs less
 });
 test('typing in the add menu finds a type by its name, its kind or its group, names that start with the words first', () => {
   const all = offerFor();
-  expect(searchNodes(all, 'gl')).toEqual(['glitch', 'glow']);
-  expect(searchNodes(all, 'GL')).toEqual(['glitch', 'glow']);
-  expect(searchNodes(all, 'bend')).toEqual(['mirror', 'move', 'wave', 'displace']);   // the warp group's label
-  expect(searchNodes(all, 'pixelate')).toEqual(['pixelate']);                         // its kind, shown as "pixels"
-  expect(searchNodes(all, 'colour')).toEqual(['colour', 'edge', 'glow', 'rgbsplit', 'exposure', 'palette', 'blur']);
+  const was = old(all);   // the exact lists name the types there were before the packs
+  expect(searchNodes(was, 'gl')).toEqual(['glitch', 'glow']);
+  expect(searchNodes(was, 'GL')).toEqual(['glitch', 'glow']);
+  expect(searchNodes(was, 'bend')).toEqual(['mirror', 'move', 'wave', 'displace']);   // the warp group's label
+  expect(searchNodes(was, 'pixelate')).toEqual(['pixelate']);                         // its kind, shown as "pixels"
+  expect(searchNodes(was, 'colour')).toEqual(['colour', 'edge', 'glow', 'rgbsplit', 'exposure', 'palette']);   // blur is in Blur
   expect(searchNodes(all, '')).toEqual([]);
-  expect(searchNodes(all, 'zzz')).toEqual([]);
-  expect(searchNodes(all, 'e')).toHaveLength(10);
+  expect(searchNodes(was, 'zzz')).toEqual([]);
+  expect(searchNodes(was, 'e')).toHaveLength(10);
   for (const q of 'abcdefghijklmnopqrstuvwxyz0123456789') expect(searchNodes(all, q).length, q).toBeLessThanOrEqual(10);
-  expect(searchNodes(offerFor({ from: 'source' }), 'time')).toEqual([]);   // only what is offered
+  expect(searchNodes(old(offerFor({ from: 'source' })), 'time')).toEqual([]);   // only what is offered
 });
 test('the clock reads position / length', () => {
   expect(clockText(4, 12.2)).toBe('0:04 / 0:12');
@@ -1025,7 +1036,9 @@ test('every node says what it does in one short sentence; every group has a name
     expect(text, type).toMatch(/\.$/);
     expect(text.length, type).toBeLessThanOrEqual(60);
   }
-  expect(Object.keys(GROUP).sort()).toEqual([...new Set(Object.values(REGISTRY).map((d) => d.group))].sort());
+  // every group the menu has, whether or not a pack has filled it yet
+  expect(Object.keys(GROUP).sort()).toEqual([...GROUPS].sort());
+  for (const [type, d] of Object.entries(REGISTRY)) expect(GROUPS, type).toContain(d.group);
   for (const [group, { icon }] of Object.entries(GROUP)) expect(Object.keys(PATHS), group).toContain(icon);
 });
 test('removing a node clears the sentence its card put in the hint line; a refused remove leaves it', () => {

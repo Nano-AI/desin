@@ -124,7 +124,7 @@ test('a picture wire is refused when the picture already depends on the target t
   expect(connectPicture(p, 'source', { to: m.id, index: 0 }).nodes[m.id].inputs).toEqual(['source', null]);
 });
 test('the makers make a picture from nothing', () => {
-  expect(MAKERS).toEqual(['fill', 'gradient', 'shape', 'noise']);
+  expect(MAKERS.slice(0, 4)).toEqual(['fill', 'gradient', 'shape', 'noise']);   // then the packs' (src/effects)
   for (const type of MAKERS) {
     expect(REGISTRY[type]).toMatchObject({ family: 'picture', group: 'make', inputs: 0 });
     const m = addNode(createProject(), type, 0, 0);

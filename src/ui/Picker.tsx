@@ -13,7 +13,8 @@ export interface Point { x: number; y: number }
 export interface Box { width: number; height: number }
 type Group = NodeDef['group'];
 
-export const GROUPS: Group[] = ['look', 'tone', 'warp', 'blend', 'make', 'music', 'time', 'logic'];
+export const GROUPS: Group[] = ['look', 'tone', 'light', 'blur', 'warp', 'depth', 'liquid', 'glass', 'print', 'tiles', 'blend', 'make', 'music',
+  'time', 'logic'];
 // A group's tile is 76 x 60 and an item's 92 x 78. Each ring spaces its tiles by their diagonal and 2 px, as circles
 // that hold them, so none overlap. The hub, a circle in the middle, needs a radius of at least 80 for a name and a
 // three-line hint.
@@ -37,8 +38,8 @@ function ring(c: Point, count: number, r: number, at: number, spread: number, d:
 // `open` is the index of the open group. Groups go round an inner ring, the open group's types on an arc round it,
 // centred on that group's direction; with one group, its types are the only ring. The innermost ring is as small as
 // its tiles and the hub allow, and the hub fills it, clear of its tiles. A canvas whose shorter side is less than the
-// menu needs (about 603 for the full menu) draws it smaller to fit, down to 0.7; the centre moves as little as needed
-// to keep it inside. Below 0.7 the menu is centred and clipped.
+// menu needs (about 819 for fifteen groups of ten) draws it smaller to fit, down to 0.7 (0.757 at 620); the centre
+// moves as little as needed to keep it inside. Below 0.7 the menu is centred and clipped.
 export function rings(at: Point, box: Box, sizes: number[], open: number | null): { c: Point; hub: number; k: number; inner: Point[]; outer: Point[] } {
   const one = sizes.length === 1;
   const most = Math.max(0, ...sizes);   // sized for the largest group, so the menu stays put whichever opens

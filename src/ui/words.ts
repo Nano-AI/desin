@@ -1,3 +1,5 @@
+import { PACK, type PackType } from '../effects';
+import type { Effect } from '../effects/pack';
 import type { NodeDef } from '../model/registry';
 import type { NodeType } from '../model/types';
 import type { IconName } from './icons';
@@ -8,6 +10,13 @@ export const GROUP: Record<NodeDef['group'], { label: string; hint: string; icon
   tone: { label: 'Colour', hint: 'Change colours and light.', icon: 'drop' },
   warp: { label: 'Bend', hint: 'Move, mirror and bend the picture.', icon: 'bend' },
   blend: { label: 'Combine', hint: 'Put two pictures together.', icon: 'combine' },
+  liquid: { label: 'Liquid', hint: 'Make the picture flow like water, metal or paint.', icon: 'wave' },
+  glass: { label: 'Glass', hint: 'Look through ribbed, frosted or broken glass.', icon: 'prism' },
+  print: { label: 'Print', hint: 'Draw the picture as ink, pencil or paint.', icon: 'nib' },
+  tiles: { label: 'Tiles', hint: 'Build the picture from small pieces.', icon: 'tiles' },
+  light: { label: 'Light', hint: 'Add light, grain and colour grades.', icon: 'sun' },
+  blur: { label: 'Blur', hint: 'Soften, streak and sharpen.', icon: 'haze' },
+  depth: { label: '3D', hint: 'Give the picture depth and turn it in space.', icon: 'cube' },
   make: { label: 'Create', hint: 'Make a picture from nothing.', icon: 'shapes' },
   music: { label: 'Music', hint: 'Numbers that follow the song.', icon: 'song' },
   time: { label: 'Time', hint: 'Numbers that change as the clip plays.', icon: 'clock' },
@@ -64,6 +73,8 @@ export const HINT: Record<NodeType, string> = {
   between: '1 between two times, otherwise 0.',
   normalize: 'Rescales a number so its lowest is 0 and its highest is 1.',
   code: 'Your own maths, with variables and loops.',
+  // the packs' (src/effects)
+  ...(Object.fromEntries(Object.entries(PACK as Record<string, Effect>).map(([type, e]) => [type, e.hint])) as Record<PackType, string>),
 };
 
 // the hint line's text while nothing is pointed at

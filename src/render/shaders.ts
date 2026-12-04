@@ -1,3 +1,5 @@
+import { PACK, type PackType } from '../effects';
+import type { Effect } from '../effects/pack';
 import { REGISTRY } from '../model/registry';
 import type { PictureType } from '../model/types';
 
@@ -437,4 +439,7 @@ void main() {
   }
   outColor = opaque(vec3(sum / total));
 }`,
+
+  // the packs' bodies (src/effects)
+  ...(Object.fromEntries(Object.entries(PACK as Record<string, Effect>).map(([type, e]) => [type, e.glsl])) as Record<PackType, string>),
 };

@@ -1,7 +1,9 @@
+import type { PackType } from '../effects';
+
 export type NodeId = string;
 export type PictureType = 'source'|'out'|'ascii'|'glitch'|'crt'|'pixelate'|'colour'|'glow'|'rgbsplit'|'mirror'|'mix'|'switch'
   |'displace'|'blur'|'edge'|'halftone'|'dither'|'wave'|'move'|'vhs'|'palette'|'exposure'
-  |'fill'|'gradient'|'shape'|'noise';
+  |'fill'|'gradient'|'shape'|'noise'|PackType;
 export type NumberType = 'beat'|'kick'|'snare'|'hat'|'wobble'|'time'|'progress'|'beatcount'|'random'|'keys'
   |'add'|'multiply'|'invert'|'greater'|'pick'|'every'|'between'|'code'|'value'|'count'|'total'|'normalize';
 export type NodeType = PictureType | NumberType;

@@ -110,7 +110,8 @@ test('move makes its own black outside and its own repeats, whatever the wrap mo
   expect(SHADERS.move).toContain('fract(uv)'); expect(SHADERS.move).toMatch(/inside \? c : vec3\(0\.0\)/);
 });
 test('the makers read no picture, and measure by the height', () => {
-  for (const type of MAKERS) expect(SHADERS[type as ShaderType], type).not.toMatch(/\buTex/);
+  // (uText, the text node's own drawing, is not a picture in)
+  for (const type of MAKERS) expect(SHADERS[type as ShaderType], type).not.toMatch(/\buTexB?\b/);
   for (const type of ['gradient', 'shape', 'noise'] as const) expect(SHADERS[type], type).toContain('/ uRes.y');
 });
 test('no shader reads anything but its uniforms for randomness', () => {
