@@ -57,6 +57,7 @@ const FUNCS = new Map<string, (...x: number[]) => number>(Object.entries({
   mix: (x: number, y: number, a: number) => x + (y - x) * a,
   remap: (x: number, a: number, b: number, c: number, d: number) => (a === b ? c : c + ((x - a) * (d - c)) / (b - a)),
   step: (edge: number, x: number) => (x < edge ? 0 : 1),
+  within: (x: number, from: number, to: number) => (from <= x && x < to ? 1 : 0),
   smoothstep: (e0: number, e1: number, x: number) => {
     const k = Math.min(Math.max((x - e0) / (e1 - e0), 0), 1);
     return k * k * (3 - 2 * k);
@@ -108,7 +109,7 @@ export const NAMES: readonly string[] = [...VARS, ...CONSTS.keys(), ...FUNCS.key
 const GROUPS = {
   inputs: 't progress length',
   music: 'beat bar bpm kick snare hat',
-  logic: 'if and or not > < >= <= == !=',
+  logic: 'if and or not within > < >= <= == !=',
   waves: 'sin cos tan saw tri square pulse noise random',
   ease: 'easeIn easeOut easeInOut bounce elastic smoothstep',
   maths: 'abs min max floor ceil round fract mod pow sqrt exp log sign clamp mix step remap pi tau',

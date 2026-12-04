@@ -111,6 +111,11 @@ test('every ease goes from 0 at 0 to 1 at 1', () => {
   }
   expect(run('easeInOut(0.5)')).toBe(0.5); expect(run('easeIn(0.5)')).toBe(0.125); expect(run('easeOut(0.5)')).toBe(0.875);
 });
+test('within(x, from, to) is 1 from `from` up to just before `to`, otherwise 0', () => {
+  expect([1.99, 2, 5.99, 6].map((bar) => run('within(bar, 2, 6)', { bar }))).toEqual([0, 1, 1, 0]);
+  for (const bad of ['within(1, 2)', 'within(1, 2, 3, 4)', 'within()']) expect(compile(bad), bad).toMatchObject({ ok: false, error: 'wrong count' });
+  expect(WORDS.find((w) => w.word === 'within')).toEqual({ group: 'logic', word: 'within', insert: 'within(, , )' });
+});
 test('five arguments are counted like any other', () => {
   expect(compile('remap(1, 2)')).toMatchObject({ ok: false, error: 'wrong count' });
   expect(compile('remap(1, 2, 3, 4, 5, 6)')).toMatchObject({ ok: false, error: 'wrong count' });

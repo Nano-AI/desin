@@ -25,6 +25,7 @@ export const HINT: Record<NodeType, string> = {
   dither: 'A few flat tones in a dot pattern, like an old game.',
   vhs: 'Worn video tape: tracking lines, colour bleed, grain.',
   glitch: 'Digital tearing and colour breaks.',
+  exposure: 'Makes the picture brighter or darker.',
   colour: 'Shifts the hue, the strength and the number of colours.',
   palette: "Recolours the picture with another picture's colours.",
   glow: 'Bright parts shine and spill light.',

@@ -25,6 +25,7 @@ export const REGISTRY: Record<NodeType, NodeDef> = {
   dither: pic('look', 'dither', 1, [p('size', 1, 8, 1, 2), p('levels', 2, 8, 1, 2), p('colour', 0, 1, 1, 0)]),
   vhs: pic('look', 'vhs', 1, [p('amount', 0, 1, 0.01, 0.6)]),
   glitch: pic('look', 'glitch', 1, [p('amount', 0, 1, 0.01, 0.5)]),
+  exposure: pic('tone', 'exposure', 1, [p('brightness', -1, 1, 0.01, 0), p('contrast', 0, 2, 0.01, 1)]),
   colour: pic('tone', 'colour', 1, [p('hue', 0, 360, 1, 0), p('saturation', 0, 2, 0.01, 1), p('levels', 2, 32, 1, 32)]),
   palette: pic('tone', 'palette', 1, [p('amount', 0, 1, 0.01, 1), map('colours')]),
   glow: pic('tone', 'glow', 1, [p('amount', 0, 1, 0.01, 0.5), p('size', 0, 80, 1, 24), p('threshold', 0, 1, 0.01, 0.3)]),
@@ -76,7 +77,7 @@ export function paramDefs(node: GraphNode): ParamDef[] {
 
 // in the add menu's order, group by group
 export const EFFECTS: PictureType[] = ['ascii', 'crt', 'pixelate', 'halftone', 'dither', 'vhs', 'glitch',
-  'edge', 'glow', 'rgbsplit', 'colour', 'palette', 'blur', 'mirror', 'move', 'wave', 'displace', 'mix', 'switch'];
+  'edge', 'glow', 'rgbsplit', 'exposure', 'colour', 'palette', 'blur', 'mirror', 'move', 'wave', 'displace', 'mix', 'switch'];
 export const MAKERS: PictureType[] = ['fill', 'gradient', 'shape', 'noise'];
 export const NUMBERS: NumberType[] = ['beat', 'kick', 'snare', 'hat', 'wobble', 'time', 'progress', 'beatcount', 'random', 'keys',
   'count', 'total', 'value', 'add', 'multiply', 'invert', 'greater', 'pick', 'every', 'between', 'normalize', 'code'];

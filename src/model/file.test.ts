@@ -71,6 +71,14 @@ test('a project using value, count, total and normalize survives a round trip', 
   expect(p.nodes[ids.total].params).toEqual({ a: { start: 0, end: null, from: ids.value }, rate: { start: 0.5, end: null, from: null } });
   expect(parseProject(serialise(p))).toEqual(p);
 });
+test('a project using exposure, with numbers wired into both its sliders, survives a round trip', () => {
+  const e = onWire(createProject(), { to: 'out', index: 0 }, 'exposure');
+  const k = addNode(e.project, 'kick', 0, 0); const v = addNode(k.project, 'value', 0, 0);
+  const p = connectParam(connectParam(setParam(v.project, e.id, 'brightness', { start: -0.5 }), k.id, { node: e.id, param: 'brightness' }),
+    v.id, { node: e.id, param: 'contrast' });
+  expect(p.nodes[e.id].params).toEqual({ brightness: { start: -0.5, end: 1, from: k.id }, contrast: { start: 1, end: 2, from: v.id } });
+  expect(parseProject(serialise(p))).toEqual(p);
+});
 test('a file of 500 nodes opens', () => {
   expect(Object.keys(parseProject(chain(498)).nodes)).toHaveLength(500);
 });

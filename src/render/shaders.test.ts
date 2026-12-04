@@ -81,6 +81,15 @@ test('a new move tiles the picture two by two; displace moves the whole amount; 
   expect(SHADERS.palette).toContain('texture(m_colours, vec2(l))');
   expect(SHADERS.gradient).toContain('vec2 d = vec2(cos(a), sin(a));'); expect(REGISTRY.gradient.params[0]).toMatchObject({ name: 'angle', default: 90 });
 });
+test('exposure: brightness -1 to 1 at 0, contrast 0 to 2 at 1; a gain of 2^(2 brightness), then contrast about mid-grey, clamped', () => {
+  expect(REGISTRY.exposure).toEqual({ family: 'picture', group: 'tone', label: 'exposure', inputs: 1, params: [
+    { name: 'brightness', min: -1, max: 1, step: 0.01, default: 0 },
+    { name: 'contrast', min: 0, max: 2, step: 0.01, default: 1 },
+  ] });
+  expect(EFFECTS.indexOf('exposure')).toBe(EFFECTS.indexOf('colour') - 1);
+  expect(SHADERS.exposure).toContain('exp2(2.0 * P_brightness)');   // -1: a quarter, 1: four times, 0: 1
+  expect(SHADERS.exposure).toContain('clamp((c - 0.5) * contrast + 0.5, 0.0, 1.0)');
+});
 test('vhs at 0.6: rows jitter by 3 and tear by 30 in the band, colour smears over 14, grain of 8%', () => {
   expect(REGISTRY.vhs.params[0]).toMatchObject({ name: 'amount', default: 0.6 });
   expect(SHADERS.vhs).toContain('tear * amount * mix(5.0, 50.0, band) * uScale');   // 0.6 * 5 = 3, 0.6 * 50 = 30

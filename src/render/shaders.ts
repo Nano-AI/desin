@@ -129,6 +129,15 @@ void main() {
   outColor = opaque(texture(uTex, (at + 0.5) * block / uRes).rgb);
 }`,
 
+  // a gain of 2^(2 brightness), a quarter to four times (1 at 0), then contrast about mid-grey; at the defaults every
+  // value comes back as it was, to well within the 8 bits a picture is kept in
+  exposure: `void main() {
+  float gain = exp2(2.0 * P_brightness);
+  float contrast = P_contrast;
+  vec3 c = texture(uTex, gl_FragCoord.xy / uRes).rgb * gain;
+  outColor = opaque(clamp((c - 0.5) * contrast + 0.5, 0.0, 1.0));
+}`,
+
   colour: `void main() {
   float a = radians(P_hue);
   float saturation = P_saturation;

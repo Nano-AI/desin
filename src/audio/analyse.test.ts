@@ -52,6 +52,51 @@ test('a tempo within 0.15 of a whole number is that number; others keep two deci
   expect(roundBpm(99.456)).toBe(99.46);
 });
 
+// A drum track from `first` on, bar after bar: a kick (a decaying low sine) on each of kicks(bar)'s beats, a snare (a
+// noise burst) on each of snares', a hat (short high-passed noise) on each of hats'. Its own noise, so it is the same
+// whichever tests run.
+function drums(bpm: number, seconds: number, kicks: (bar: number) => number[], snares: number[], hats: number[], first = 0.2): Float32Array {
+  const x = new Float32Array(SR * seconds), beat = 60 / bpm;
+  let s = 99;
+  const noise = () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32) * 2 - 1;
+  const put = (at: number, length: number, f: (t: number) => number) => {
+    const start = Math.round(at * SR);
+    for (let i = 0; i < length * SR && start + i < x.length; i++) x[start + i] += f(i / SR);
+  };
+  for (let bar = 0, t0 = first; t0 < seconds; bar++, t0 += 4 * beat) {
+    for (const b of kicks(bar)) put(t0 + b * beat, 0.2, (t) => 0.9 * Math.sin(2 * Math.PI * 55 * t) * Math.exp(-t / 0.06));
+    for (const b of snares) put(t0 + b * beat, 0.15, (t) => 0.5 * noise() * Math.exp(-t / 0.04));
+    for (const b of hats) {
+      let prev = noise();
+      put(t0 + b * beat, 0.04, (t) => { const w = noise(), y = 0.3 * (w - prev) * Math.exp(-t / 0.01); prev = w; return y; });
+    }
+  }
+  return x;
+}
+const steps = (n: number) => Array.from({ length: 4 * n }, (_, k) => k / n);   // n to the beat
+// how far t is from the nearest beat of a grid that starts at first
+const offBeat = (t: number, first: number, bpm: number) => {
+  const p = 60 / bpm, d = (((t - first) % p) + p) % p;
+  return Math.min(d, p - d);
+};
+// kicks on 0, 0.75, 1.5, 2.5 and 3.25 of odd bars and 0, 1.5, 2.5 and 2.75 of even ones, snares on 1 and 3, sixteenth hats
+const syncopated = (bpm: number) => drums(bpm, 32, (bar) => (bar % 2 ? [0, 0.75, 1.5, 2.5, 3.25] : [0, 1.5, 2.5, 2.75]), [1, 3], steps(4));
+test.each([160, 136, 174])('a syncopated pattern at %i bpm: its tempo, and a first beat on a beat', (bpm) => {
+  const a = analyse(syncopated(bpm), SR);
+  expect(Math.abs(a.bpm - bpm)).toBeLessThanOrEqual(0.5);
+  expect(offBeat(a.firstBeat, 0.2, bpm)).toBeLessThan(0.03);
+});
+test.each([90, 120, 128, 140])('four on the floor at %i bpm: its tempo, and a first beat on a beat', (bpm) => {
+  const a = analyse(drums(bpm, 32, () => [0, 1, 2, 3], [1, 3], steps(2)), SR);
+  expect(Math.abs(a.bpm - bpm)).toBeLessThanOrEqual(0.5);
+  expect(offBeat(a.firstBeat, 0.2, bpm)).toBeLessThan(0.03);
+});
+test.each([60, 70, 190, 200])('a kick on every beat at %i bpm, which reads as well at half or double speed, is read between 80 and 180', (bpm) => {
+  const { bpm: found } = analyse(drums(bpm, 30, () => [0, 1, 2, 3], [], []), SR);
+  expect(found).toBeGreaterThanOrEqual(80); expect(found).toBeLessThanOrEqual(180);
+  expect(Math.abs(found - bpm * 2 ** Math.round(Math.log2(found / bpm)))).toBeLessThanOrEqual(0.5);
+});
+
 test.each([150, 173])('grid holds over a 120 s click track at %i BPM', (bpm) => {
   const period = 60 / bpm, first = 0.25;
   const x = new Float32Array(SR * 120);

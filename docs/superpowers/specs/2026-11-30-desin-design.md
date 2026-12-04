@@ -204,3 +204,25 @@ Still black and calm; Y2K stays in the output. Additions: rounded surfaces (card
 
 - Help that has to be read before starting (a tour, a manual page). Help is where the pointer is.
 - Motion that makes anyone wait: nothing blocks input while it moves.
+
+## Revision 5: an effects library, and selecting part of the picture (3 December 2026)
+
+The owner made real edits with the app (night car and bike footage cut to a song) and then asked for more to work with: "I also want effects like fluid effects and pretty much the entire library of things on this website" (a browser stylizer with about ninety styles: character art, tiles, print looks, glass, light, materials, glitch, blur and distortion), and "also subject/color filtering/selecting would be good".
+
+### What changes for the person using it
+1. **About fifty more effect nodes**, our own versions of the kinds of look such tools offer, in six new menu groups: Liquid, Glass, Print, Tiles, Light and Blur, plus more in Bend and Style. Each is one node with two to five sliders, shows its effect the moment it is added, and takes numbers and maps on its sliders like every other effect.
+2. **Liquid looks first**: the picture carried along a drifting swirl, ripples from a point, melting, marbling, streaks, liquid metal, oil sheen.
+3. **Selecting part of the picture.** Nodes that turn a picture into a mask (white where selected): by colour, by brightness, and by edges. A mask wires into any slider or into `mix`, so an effect lands only on the selected part. Selecting a subject (a person, a vehicle) is a later step: it needs a segmentation model, which is a new dependency and a cost per frame.
+4. **More character sets** for the ascii node (blocks, dots, binary, shapes).
+
+### Rules these must keep
+- Every effect is a pure function of its input picture, its sliders and the time: one pass, no memory of earlier frames, so the preview and the export still agree and any moment can be jumped to. Looks that need earlier frames (a true fluid simulation, datamosh) are made as approximations that do not, or left out and named as left out.
+- Names are plain lowercase words of our own. Nothing is copied from another product: not code, not preset recipes, not coined names, not wording.
+- Old project files open and render the same. New nodes are new types; a slider added to an existing node defaults to the old look.
+- Each shader's loops are bounded and small enough that a chain of ten such nodes still previews at full speed at 1280×720 on the owner's machine.
+- The add menu still opens in place and shows a live thumbnail per effect; fourteen groups must fit its ring, and no group holds more than ten nodes.
+
+### Calls (the coordinator's, not the owner's)
+- "The entire library" is read as the kinds of effect, about fifty nodes in six batches, not a one-for-one clone — cost if wrong: a look they wanted is missing and gets added on request.
+- The AI-generated styles such tools sell (a server-side model) are out: desin has no server.
+- Liquid looks are stateless approximations, not a simulation — cost if wrong: they want real fluid dynamics, which needs frame memory and breaks jump-to-any-moment.

@@ -35,6 +35,14 @@ test('a wired number moves an effect slider between its two marks', () => {
   expect(valueOf(p, g.id, 'amount', 1, T)).toBeCloseTo(0.8);
   expect(valueOf(p, g.id, 'amount', 1.25, T)).toBeCloseTo(0.2 + 0.6 * Math.exp(-1));
 });
+test('a number wired into exposure moves brightness from 0 up to 1 and contrast from 1 up to 2', () => {
+  const e = onWire(createProject(), { to: 'out', index: 0 }, 'exposure');
+  const b = wire(e.project, 'kick', e.id, 'brightness');
+  const c = wire(b.project, 'kick', e.id, 'contrast');
+  expect(c.project.nodes[e.id].params).toEqual({ brightness: { start: 0, end: 1, from: b.id }, contrast: { start: 1, end: 2, from: c.id } });
+  expect([valueOf(c.project, e.id, 'brightness', 0.9, T), valueOf(c.project, e.id, 'brightness', 1, T)]).toEqual([0, 1]);
+  expect([valueOf(c.project, e.id, 'contrast', 0.9, T), valueOf(c.project, e.id, 'contrast', 1, T)]).toEqual([1, 2]);
+});
 test('with nothing wired, two marks still mean start and end of the clip', () => {
   const p = setParam(g.project, g.id, 'amount', { start: 0, end: 1 });
   expect(p.nodes[g.id].params.amount.from).toBeNull();

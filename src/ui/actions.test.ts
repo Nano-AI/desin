@@ -423,8 +423,8 @@ test('a word that would make the formula too long is refused, and the text stays
   expect(insertWord(full, 3, 3, 'pi')).toEqual({ code: full, caret: 3 });      // 'pi' fits, but not with a space each side
   expect(insertWord(full, full.length, full.length, 'pi').code).toHaveLength(MAX_CODE);   // exactly full still fits
 });
-// the picker's groups as the menu sees them: look 7, tone 6, warp 4, blend 2, make 4, music 5, time 7, logic 10
-const GROUP_SIZES = [7, 6, 4, 2, 4, 5, 7, 10];
+// the picker's groups as the menu sees them: look 7, tone 7, warp 4, blend 2, make 4, music 5, time 7, logic 10
+const GROUP_SIZES = [7, 7, 4, 2, 4, 5, 7, 10];
 const inGroups = (types: NodeType[]) => GROUPS.map((g) => types.filter((t) => REGISTRY[t].group === g));
 test('the menu\'s groups hold every type offered exactly once, and none more than ten', () => {
   const offer = offerFor();
@@ -433,7 +433,7 @@ test('the menu\'s groups hold every type offered exactly once, and none more tha
   expect(groups.map((g) => g.length)).toEqual(GROUP_SIZES);
   for (const g of groups) expect(g.length).toBeLessThanOrEqual(10);
   expect(groups.slice(0, 4)).toEqual([
-    ['ascii', 'crt', 'pixelate', 'halftone', 'dither', 'vhs', 'glitch'], ['edge', 'glow', 'rgbsplit', 'colour', 'palette', 'blur'],
+    ['ascii', 'crt', 'pixelate', 'halftone', 'dither', 'vhs', 'glitch'], ['edge', 'glow', 'rgbsplit', 'exposure', 'colour', 'palette', 'blur'],
     ['mirror', 'move', 'wave', 'displace'], ['mix', 'switch'],
   ]);
   expect(groups.slice(6)).toEqual([
@@ -506,7 +506,7 @@ test('typing in the add menu finds a type by its name, its kind or its group, na
   expect(searchNodes(all, 'GL')).toEqual(['glitch', 'glow']);
   expect(searchNodes(all, 'bend')).toEqual(['mirror', 'move', 'wave', 'displace']);   // the warp group's label
   expect(searchNodes(all, 'pixelate')).toEqual(['pixelate']);                         // its kind, shown as "pixels"
-  expect(searchNodes(all, 'colour')).toEqual(['colour', 'edge', 'glow', 'rgbsplit', 'palette', 'blur']);
+  expect(searchNodes(all, 'colour')).toEqual(['colour', 'edge', 'glow', 'rgbsplit', 'exposure', 'palette', 'blur']);
   expect(searchNodes(all, '')).toEqual([]);
   expect(searchNodes(all, 'zzz')).toEqual([]);
   expect(searchNodes(all, 'e')).toHaveLength(10);
