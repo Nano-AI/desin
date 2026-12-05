@@ -43,8 +43,18 @@ jobs:
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: ${{ github.ref_type == 'tag' && format('desin {0}', github.ref_name) || '' }}
           releaseDraft: true
-          uploadUpdaterJson: false
-          uploadWorkflowArtifacts: ${{ github.ref_type != 'tag' }}
+          includeUpdaterJson: false
+      - if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: desin-${{ matrix.os }}
+          path: |
+            src-tauri/target/**/release/bundle/**/*.dmg
+            src-tauri/target/**/release/bundle/**/*.exe
+            src-tauri/target/**/release/bundle/**/*.msi
+            src-tauri/target/**/release/bundle/**/*.AppImage
+            src-tauri/target/**/release/bundle/**/*.deb
+            src-tauri/target/**/release/bundle/**/*.rpm
   publish:
     if: github.ref_type == 'tag'
     needs: build

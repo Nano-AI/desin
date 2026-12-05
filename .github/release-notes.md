@@ -1,4 +1,4 @@
-desin turns a video into visuals that move with a song. Try it in the browser at https://nano-ai.github.io/desin/ or download the desktop app below.
+desin turns a video into visuals that move with a song. Try it in the browser at https://bankoti.dev/desin/ or download the desktop app below.
 
 | System | File |
 | --- | --- |

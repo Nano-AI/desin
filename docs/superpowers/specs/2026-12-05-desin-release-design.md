@@ -63,7 +63,7 @@ What is taken from reactflow.dev is its shape, not its look: a hero where the pr
 ### 1. Actions and release
 
 - `.github/workflows/ci.yml`: on every push and pull request, `npm ci`, `npm test`, `npm run build`.
-- `.github/workflows/pages.yml`: on a push to `main`, builds the app, puts `site/` at the root and the app under `app/`, and deploys to GitHub Pages. The site is at `https://nano-ai.github.io/desin/`, the app at `https://nano-ai.github.io/desin/app/`.
+- `.github/workflows/pages.yml`: on a push to `main`, builds the app, puts `site/` at the root and the app under `app/`, and deploys to GitHub Pages. The site is at `https://bankoti.dev/desin/`, the app at `https://bankoti.dev/desin/app/`.
 - `.github/workflows/release.yml`: on a tag `v*`, builds the desktop app on macOS (universal), Windows and Linux with `tauri-action`, attaches the installers to a draft release, and publishes it when all three are done. Run by hand, it builds and keeps the installers as workflow artifacts without a release.
 - `src-tauri/tauri.conf.json`: bundle targets `all`; macOS signing identity `-` (ad-hoc).
 - Version `0.1.0` in `package.json`, `tauri.conf.json` and `Cargo.toml`. The first release is `v0.1.0` and is cut after everything in this document is on `main`.
@@ -92,7 +92,7 @@ What is taken from reactflow.dev is its shape, not its look: a hero where the pr
 ### 4. Cleaner graphs
 
 - **Formula in a slider.** Beside `Over time` and the wire list, a slider can take a formula. It is the same language as a `code` node, reads the same words, and moves the slider between its two marks exactly as a wired number does. The card shows the formula on the slider's row. A `code` node that has no variables can be moved into the sliders it drives, and a slider's formula can be pulled out as a node. Project files from before open unchanged. The MCP server's `drive` op takes a `formula` in place of `from`.
-- **Frames.** `Add` offers `frame`. A frame has a name, sits behind the nodes, can be resized, and takes the nodes inside it along when dragged. Removing a frame leaves its nodes. Saved in the project file; old files have none. `Tidy up` leaves frames where they are and keeps each frame's nodes inside it. The MCP server's `build` takes a `frame` op.
+- **Frames.** `Add` offers `frame`. A frame has a name, sits behind the nodes, can be resized, and takes the nodes inside it along when dragged. Removing a frame leaves its nodes. Saved in the project file; old files have none. After `Tidy up` each frame is refitted around the nodes it held. The MCP server's `build` takes a `frame` op.
 - The two demo edits' build scripts are redone with both, as the check that this helps: fewer nodes, named regions.
 
 ## Constraints
