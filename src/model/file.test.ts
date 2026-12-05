@@ -1,5 +1,7 @@
 import { expect, test } from 'vitest';
-import { addNode, addVar, connectParam, createProject, disconnect, plugVar, setCode, setKeys, setParam, setParamCode, setText } from './graph';
+import {
+  addFrame, addNode, addVar, connectParam, createProject, disconnect, plugVar, setCode, setKeys, setParam, setParamCode, setText,
+} from './graph';
 import { numberValue } from './params';
 import { parseProject, serialise } from './file';
 import { onWire } from './fixtures';
@@ -290,4 +292,28 @@ test('a project without formulas is saved exactly as before: no param holds a co
   const p = parseProject(text);
   expect(serialise(p)).toBe(text);
   expect(Object.values(p.nodes).flatMap((n) => Object.values(n.params)).filter((v) => 'code' in v)).toEqual([]);
+});
+
+// frames
+const frame = (over: Record<string, unknown> = {}) => ({ id: 'f1', name: 'grade', x: 0, y: 0, w: 400, h: 300, ...over });
+test('frames survive a round trip; a project without frames is saved exactly as before, with no frames key', () => {
+  const p = addFrame(addFrame(createProject(), -32, -48, 400, 300, 'grade').project, 500, 0, 96, 8000, '').project;
+  expect(parseProject(serialise(p))).toEqual(p);
+  const old = serialise(createProject());
+  expect(old).not.toContain('frames');
+  expect(serialise(parseProject(old))).toBe(old);
+  expect(parseProject(withNodes({}, { frames: {} }))).not.toHaveProperty('frames');
+});
+test('a frame out of bounds is kept inside them, as a node is', () => {
+  const p = parseProject(withNodes({}, { frames: { f1: frame({ x: -2e6, y: 2e6, w: 1, h: 1e5 }) } }));
+  expect(p.frames).toEqual({ f1: { id: 'f1', name: 'grade', x: -1e6, y: 1e6, w: 96, h: 8000 } });
+});
+test('a bad frame refuses the file', () => {
+  const many = Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`f${i + 1}`, frame({ id: `f${i + 1}` })]));
+  for (const frames of [[], 'x', { f1: 'x' }, { n1: frame({ id: 'n1' }) }, { f0: frame({ id: 'f0' }) }, { f1: frame({ id: 'f2' }) },
+    { f1: frame({ name: 3 }) }, { f1: frame({ name: 'x'.repeat(41) }) }, { f1: frame({ x: null }) }, { f1: frame({ w: '400' }) },
+    { f1: frame({ h: undefined }) }, many]) {
+    expect(() => parseProject(withNodes({}, { frames })), JSON.stringify(frames).slice(0, 60)).toThrow(BAD);
+  }
+  expect(parseProject(withNodes({}, { frames: { f1: frame({ name: 'x'.repeat(40) }) } })).frames!.f1.name).toHaveLength(40);
 });

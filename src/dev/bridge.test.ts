@@ -1,4 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
+import { frameAround } from '../model/layout';
 import * as actions from '../ui/actions';
 import { history, store } from '../ui/store';
 import { runOps, type Op } from './bridge';
@@ -110,4 +111,24 @@ test('a formula that does not work, a loop, a map and a variable are refused for
   expect(one({ op: 'drive', formula: 'beat', node: 'd', slider: 'by' })).toMatch(/'by' on displace n\d+ takes only a picture/);
   expect(one({ op: 'drive', formula: 'beat', node: 'c', slider: 'x' })).toMatch(/^'x' is a variable of code n\d+: it takes a number node, not a formula/);
   expect(store.get().project).toBe(p);
+});
+
+test('frame puts a named box round the nodes given, fitted with room for its name, as one undo step with the rest', () => {
+  const before = store.get().project;
+  const r = runOps(actions, [
+    { op: 'add', as: 'k', type: 'kick' }, { op: 'add', as: 'g', type: 'glow' }, { op: 'tidy' },
+    { op: 'frame', name: 'grade', around: ['g', 'k'] }, { op: 'frame', around: ['source'] },
+  ], {});
+  expect(r).toMatchObject({ applied: 5, error: null });
+  const p = store.get().project;
+  expect(p.frames).toEqual({
+    f1: { id: 'f1', name: 'grade', ...frameAround(p, [r.aliases.g, r.aliases.k]) },
+    f2: { id: 'f2', name: '', ...frameAround(p, ['source']) },
+  });
+  expect(store.get().selected).toBeNull();
+  expect(history.undo).toEqual([before]);
+  expect(runOps(actions, [{ op: 'frame', name: 'x', around: ['k', 'nowhere'] }], r.aliases).error)
+    .toBe("unknown ref 'nowhere': not an alias (k, g) nor a node id");
+  const full = runOps(actions, Array.from({ length: 99 }, (): Op => ({ op: 'frame', around: ['out'] })), {});
+  expect(full).toMatchObject({ applied: 98, error: 'the project holds 100 frames, the most it can' });
 });

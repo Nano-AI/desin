@@ -21,7 +21,10 @@ export interface Project {
   duration: number; bpm: number; firstBeat: number; songOffset: number;
   // sourcePath, songPath: where the desktop app last found the video and the song (absolute paths); the web never reads them
   media: { source: string | null; song: string | null; sourcePath?: string; songPath?: string };
+  frames?: Record<string, Frame>;   // only while there is one, so a project without frames is saved as before
 }
+// a named box round part of the graph, drawn behind it; what it holds is whatever stands inside it (graph.ts framed)
+export interface Frame { id: string; name: string; x: number; y: number; w: number; h: number }
 export interface Edge { to: NodeId; index: number }      // a picture input
 export interface Port { node: NodeId; param: string }    // a slider's or a map's input
 export interface Hits { kick: number[]; snare: number[]; hat: number[] }

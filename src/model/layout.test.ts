@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { addNode, addVar, connectParam, connectPicture, createProject, disconnect, moveNode, setCode, setPosition } from './graph';
-import { CARD_W, cardHeight, freeSpot, GRID, makeRoom, tidy } from './layout';
+import { addFrame, addNode, addVar, connectParam, connectPicture, createProject, disconnect, moveNode, setCode, setPosition } from './graph';
+import { CARD_W, cardHeight, frameAround, freeSpot, GRID, makeRoom, tidy } from './layout';
 import { onWire } from './fixtures';
 import { paramDefs } from './registry';
 import { TEMPLATES } from './templates';
@@ -190,4 +190,27 @@ test('a new card asked to go on top of others goes to the nearest grid point whe
     expect(overlaps(addNode(p, type, at.x, at.y).project), type).toEqual([]);
     expect(Math.hypot(at.x - 100, at.y - 20), type).toBeLessThanOrEqual(400);
   }
+});
+
+// frames
+test('a frame fitted round nodes has 32 px of room on each side and 48 above, for the name', () => {
+  const p = createProject(), h = cardHeight(p.nodes.source);   // the video at 0, 0 and out at 240, 0
+  expect(frameAround(p, ['source'])).toEqual({ x: -32, y: -48, w: CARD_W + 64, h: h + 80 });
+  const k = addNode(p, 'kick', 480, 320), kh = cardHeight(k.project.nodes[k.id]);
+  expect(frameAround(k.project, ['out', k.id, 'source'])).toEqual({ x: -32, y: -48, w: 480 + CARD_W + 64, h: 320 + kh + 80 });
+});
+test('tidy lays the nodes out as ever, then fits each frame round the nodes it held; a frame that held none stays', () => {
+  const g = onWire(createProject(), { to: 'out', index: 0 }, 'glitch');
+  const k = addNode(setPosition(g.project, g.id, 600, 600), 'kick', 1200, 1200);
+  let p = addFrame(k.project, 1100, 1100, 400, 400, 'beat').project;      // round the kick
+  p = addFrame(p, 500, 500, 300, 300, 'look').project;                     // round the glitch
+  p = addFrame(p, -3000, -3000, 200, 200, 'empty').project;
+  const t = tidy(p);
+  expect(t.nodes).toEqual(tidy(k.project).nodes);
+  expect(t.frames).toEqual({
+    f1: { id: 'f1', name: 'beat', ...frameAround(t, [k.id]) },
+    f2: { id: 'f2', name: 'look', ...frameAround(t, [g.id]) },
+    f3: p.frames!.f3,
+  });
+  expect(tidy(t)).toBe(t);   // tidy again: nothing moves
 });

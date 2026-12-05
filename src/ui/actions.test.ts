@@ -7,7 +7,9 @@ import {
   wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad, hint, spacePlays, scrub, snap, searchNodes,
   wireTargets, addToLibrary, removeFromLibrary, relink, openMedia, useFromLibrary, saveProject, dragItem, dropItem, windowDrag,
   openDroppedPaths, loadSong, OFFER, videoSound, setSliderFormula, foldCode, canFold, pullFormula,
+  addFrame, moveFrame, removeFrame, renameFrame, resizeFrame,
 } from './actions';
+import { frameAround } from '../model/layout';
 import { readPath } from './desktop';
 import { idOf, setBackend, type Backend, type Item, type Kind } from './library';
 import { PATHS } from './icons';
@@ -502,11 +504,13 @@ const overlap = (a: Tile, b: Tile) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && M
 // how far a tile's nearest point is from p
 const gap = (p: Point, t: Tile) => Math.hypot(Math.max(0, Math.abs(t.x - p.x) - t.w / 2), Math.max(0, Math.abs(t.y - p.y) - t.h / 2));
 // The most the menu may hold, fifteen groups of ten, each open in turn; the eleven groups of ten a picture wire may
-// offer; and the menu as the registry has it now, in full and from a picture.
+// offer; and the menu as the registry has it now, in full (with the frame's tile after the groups, as an empty one) and
+// from a picture.
 const FULL = GROUPS.map(() => 10);
 const PICTURE_FULL = FULL.slice(0, 11);
 const PICTURE_SIZES = sizesOf(EFFECTS);
 const cases: [number[], number | null][] = [...FULL.map((_, i): [number[], number] => [FULL, i]), [FULL, null],
+  [[...FULL, 0], 14], [[...GROUP_SIZES, 0], 0], [[...GROUP_SIZES, 0], null],
   [PICTURE_FULL, 0], [PICTURE_FULL, null], [GROUP_SIZES, 0], [GROUP_SIZES, null], [PICTURE_SIZES, 0], [PICTURE_SIZES, null],
   [[10], 0], [[5, 8], 1], [[4], 0], [[1], 0], [[0], 0]];
 test('the menu\'s tiles never overlap each other or the hub, and stay inside a canvas at least 620 across, even from a corner', () => {
@@ -1631,4 +1635,45 @@ test('a formula emptied while its box is focused keeps the box until the box is 
   setSliderFormula(g, 'amount', '');
   held = false;                                          // left empty: the box goes, and the wire list is back
   expect(boxShown(code(), held)).toBe(false);
+});
+
+// frames
+test('a frame added goes round the selected node, with room for its name, else 400 x 300 at the middle of the view; it is selected', () => {
+  const k = add('kick', 480, 320);   // selected
+  const steps = history.undo.length;
+  addFrame();
+  const p = store.get().project;
+  expect(p.frames).toEqual({ f1: { id: 'f1', name: '', ...frameAround(p, [k]) } });
+  expect(p.frames!.f1).toMatchObject({ x: 448, y: 272, w: 240 });
+  expect(store.get().selected).toBe('f1');
+  expect(history.undo).toHaveLength(steps + 1);
+  select(null);
+  addFrame({ x: 1000, y: 500 });
+  expect(store.get().project.frames!.f2).toEqual({ id: 'f2', name: '', x: 800, y: 352, w: 400, h: 300 });
+  expect(store.get().selected).toBe('f2');
+});
+test('a frame is renamed, resized, moved with what it holds and removed, each one undo step; removed, its nodes stay', () => {
+  const k = add('kick', 480, 320);
+  addFrame();
+  const steps = history.undo.length;
+  renameFrame('f1', 'beat'); renameFrame('f1', 'beats');   // a burst of typing is one step
+  expect(store.get().project.frames!.f1.name).toBe('beats');
+  expect(history.undo).toHaveLength(steps + 1);
+  resizeFrame('f1', { w: 600, h: 200 });
+  expect(store.get().project.frames!.f1).toMatchObject({ x: 448, y: 272, w: 600, h: 200 });
+  expect(history.undo).toHaveLength(steps + 2);
+  moveFrame('f1', 448 + 160, 272 - 32); moveFrame('f1', 448 + 160, 272);   // a burst of arrow keys is one step too
+  expect(store.get().project.nodes[k]).toMatchObject({ x: 640, y: 320 });
+  expect(history.undo).toHaveLength(steps + 3);
+  undo();
+  expect(store.get().project.nodes[k]).toMatchObject({ x: 480, y: 320 });
+  expect(store.get().selected).toBe('f1');   // still there, so still selected
+  redo();
+  removeFrame('f1');
+  expect(store.get().project).not.toHaveProperty('frames');
+  expect(store.get().project.nodes[k]).toMatchObject({ x: 640, y: 320 });
+  expect(store.get().selected).toBeNull();
+  expect(history.undo).toHaveLength(steps + 4);
+  undo();
+  expect(store.get().project.frames!.f1.name).toBe('beats');
 });

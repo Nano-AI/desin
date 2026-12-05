@@ -2,7 +2,9 @@ import { expect, test } from 'vitest';
 import {
   addNode, addVar, allPictures, canMove, connectParam, connectPicture, createProject, disconnect, MAX_NODES, moveNode,
   needsVideo, pictureOrder, plugVar, removeNode, removeVar, renameVar, setCode, setKeys, setParam, setParamCode, setPosition, setText, validId,
+  addFrame, framed, MAX_FRAMES, MAX_XY, moveFrame, removeFrame, setFrame, validFrameId,
 } from './graph';
+import { CARD_W, cardHeight } from './layout';
 import { MAX_CODE } from './expr';
 import { onWire } from './fixtures';
 import { parseProject, serialise } from './file';
@@ -485,4 +487,65 @@ test('a map, a variable, an unknown param or node take no formula; a wire into a
   expect(connectParam(f, k.id, { node: a.id, param: 'size' }).nodes[a.id].params.size).toStrictEqual({ start: 12, end: 30, from: k.id });
   expect(connectParam(f, 'source', { node: a.id, param: 'size' }).nodes[a.id].params.size).toStrictEqual({ start: 12, end: 30, from: 'source' });
   expect(disconnect(f, { node: a.id, param: 'size' })).toBe(f);   // a formula is no wire
+});
+
+// frames
+test('a frame gets the next id from f1; a project with none has no frames key', () => {
+  const p = createProject();
+  expect(p).not.toHaveProperty('frames');
+  const a = addFrame(p, 0, 16, 400, 300, 'grade');
+  expect(a.id).toBe('f1');
+  expect(a.project.frames).toEqual({ f1: { id: 'f1', name: 'grade', x: 0, y: 16, w: 400, h: 300 } });
+  const b = addFrame(a.project, 10, 20, 200, 100);
+  expect([b.id, b.project.frames!.f2.name]).toEqual(['f2', '']);
+  expect(addFrame(removeFrame(b.project, 'f1'), 0, 0, 100, 100).id).toBe('f3');
+  expect(removeFrame(removeFrame(b.project, 'f1'), 'f2')).not.toHaveProperty('frames');
+  expect(removeFrame(p, 'f1')).toBe(p);
+  expect(validFrameId('f1') && validFrameId('f123456789')).toBe(true);
+  for (const id of ['f0', 'f01', 'f1234567890', 'n1', 'source', 'f', 'F1']) expect(validFrameId(id), id).toBe(false);
+});
+test('a frame is kept within its limits, refuses numbers that are not numbers, and a project holds at most 100', () => {
+  const { project, id } = addFrame(createProject(), -2e6, 2e6, 5, 9999, 'x'.repeat(50));
+  expect(project.frames![id]).toEqual({ id, name: 'x'.repeat(40), x: -MAX_XY, y: MAX_XY, w: 96, h: 8000 });
+  const p = createProject();
+  for (const bad of [[NaN, 0, 100, 100], [0, Infinity, 100, 100], [0, 0, NaN, 100], [0, 0, 100, -Infinity]]) {
+    expect(addFrame(p, bad[0], bad[1], bad[2], bad[3])).toEqual({ project: p, id: '' });
+  }
+  let q = p;
+  for (let i = 0; i < MAX_FRAMES; i++) q = addFrame(q, 0, 0, 100, 100).project;
+  expect(Object.keys(q.frames!)).toHaveLength(100);
+  expect(addFrame(q, 0, 0, 100, 100)).toEqual({ project: q, id: '' });
+});
+test('setFrame changes a name, place or size within the limits; an unknown frame, no change or a bad number changes nothing', () => {
+  const { project: p, id } = addFrame(createProject(), 0, 0, 400, 300, 'grade');
+  expect(setFrame(p, id, { name: '3D', x: 16, h: 200 }).frames![id]).toEqual({ id, name: '3D', x: 16, y: 0, w: 400, h: 200 });
+  expect(setFrame(p, id, { name: 'y'.repeat(41), w: 1, y: -5e6 }).frames![id]).toEqual({ id, name: 'y'.repeat(40), x: 0, y: -MAX_XY, w: 96, h: 300 });
+  expect(setFrame(p, id, { x: NaN, w: Infinity }).frames![id]).toEqual(p.frames![id]);
+  expect(setFrame(p, id, { name: 'grade', x: 0 })).toBe(p);
+  expect(setFrame(p, 'f9', { name: 'x' })).toBe(p);
+  expect(setFrame(p, id, { name: '' }).frames![id].name).toBe('');
+});
+test('a frame holds the nodes whose card centre is inside it, wherever they were put', () => {
+  // the video's card is 176 wide, so its centre is 88 across; out stands at 240. An edge on the centre counts.
+  const p0 = createProject(), mid = cardHeight(p0.nodes.source) / 2;
+  const { project: p, id } = addFrame(p0, -32, -48, 120, 48 + mid);
+  expect(framed(p, id)).toEqual(['source']);
+  expect(framed(setFrame(p, id, { w: 119 }), id)).toEqual([]);                     // the centre is 1 px outside
+  expect(framed(setFrame(p, id, { h: 47 + mid }), id)).toEqual([]);
+  expect(framed(setFrame(p, id, { w: 1000 }), id)).toEqual(['source', 'out']);
+  expect(framed(setPosition(p, 'source', 500, 0), id)).toEqual([]);                 // moved out, it is out
+  expect(framed(p, 'f9')).toEqual([]);
+  expect(CARD_W).toBe(176);
+});
+test('moving a frame moves the nodes inside it by as much, and nothing else', () => {
+  const k = addNode(createProject(), 'kick', 0, 400);
+  const { project: p, id } = addFrame(k.project, -32, -48, 1000, 300, 'top row');
+  const q = moveFrame(p, id, 68, -28);
+  expect(q.frames![id]).toMatchObject({ x: 68, y: -28, w: 1000, h: 300 });
+  expect([q.nodes.source, q.nodes.out, q.nodes[k.id]].map((n) => [n.x, n.y])).toEqual([[100, 20], [340, 20], [0, 400]]);
+  expect(moveFrame(p, id, -32, -48)).toBe(p);
+  expect(moveFrame(p, 'f9', 0, 0)).toBe(p);
+  expect(moveFrame(p, id, NaN, 0)).toBe(p);
+  // removing a frame leaves its nodes where they are
+  expect(removeFrame(q, id).nodes).toBe(q.nodes);
 });

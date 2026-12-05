@@ -6,10 +6,11 @@ import {
   addNode, addVar, connectParam, connectPicture, disconnect, MAX_NODES, moveNode, needsVideo, plugVar, removeNode, removeVar, renameVar,
   setCode, setKeys, setParam, setParamCode, setPosition, setText,
 } from '../model/graph';
-import { COLUMN, freeSpot, makeRoom, tidy } from '../model/layout';
+import { addFrame as frameAdded, moveFrame as frameMoved, removeFrame as frameRemoved, setFrame } from '../model/graph';
+import { COLUMN, frameAround, freeSpot, makeRoom, onGrid, tidy } from '../model/layout';
 import { EFFECTS, MAKERS, NUMBERS, paramDefs, REGISTRY, type NodeDef, type ParamDef } from '../model/registry';
 import { TEMPLATES } from '../model/templates';
-import type { Edge, Key, NodeId, NodeType, Port, Project } from '../model/types';
+import type { Edge, Frame, Key, NodeId, NodeType, Port, Project } from '../model/types';
 import {
   baseName, diskLibrary, isDesktop, pathOf, pick, pickSave, readPath, readRecent, remember, setTitle, withExt, writePath, writeRecent,
   type Choice,
@@ -79,7 +80,7 @@ function step(back: boolean): void {
   docs.set(cur, doc);
   clock.t = Math.min(clock.t, project.duration);
   const { selected } = store.get();
-  store.set({ project, selected: selected && project.nodes[selected] ? selected : null, message: null });
+  store.set({ project, selected: selected && (project.nodes[selected] || project.frames?.[selected]) ? selected : null, message: null });
   showDoc(docs.get(then) ?? { path: null });
   // within one project the names, and so the demo it wants, stay the same: a demo still on its way is not fetched again
   void (project.media.source === cur.media.source && project.media.song === cur.media.song ? relink() : follow());
@@ -232,7 +233,7 @@ export function disconnectNode(id: NodeId): void {
 export function remove(node: NodeId): void {
   const project = removeNode(now(), node);
   const { selected } = store.get();
-  commit(project, { selected: selected && project.nodes[selected] ? selected : null, hint: null });
+  commit(project, { selected: selected && (project.nodes[selected] || project.frames?.[selected]) ? selected : null, hint: null });
 }
 // a card let go over another card makes room, in the same update
 export function dropOnWire(node: NodeId, edge: Edge): void {
@@ -327,6 +328,24 @@ export function pullFormula(node: NodeId, param: string): NodeId {
 export function toggleRamp(node: NodeId, name: string): void {
   const { start, end } = now().nodes[node].params[name];
   commit(setParam(now(), node, name, { end: end === null ? start : null }));
+}
+
+// Frames (src/model/graph.ts), each change one undo step: a name typed, or arrow keys pressed, in a burst is one. A new
+// frame goes round the selected node, with room for its name, else 400 x 300 at the middle of the view (`middle`, on the
+// canvas, which only the canvas knows); it is selected.
+export function addFrame(middle = { x: 0, y: 0 }): void {
+  const p = now(), { selected } = store.get();
+  const at = selected && p.nodes[selected] ? frameAround(p, [selected]) : { x: onGrid(middle.x - 200), y: onGrid(middle.y - 150), w: 400, h: 300 };
+  const { project, id } = frameAdded(p, at.x, at.y, at.w, at.h);
+  commit(project, { selected: id });
+}
+export function renameFrame(id: string, name: string): void { commit(setFrame(now(), id, { name }), {}, `name:${id}`); }
+export function moveFrame(id: string, x: number, y: number): void { commit(frameMoved(now(), id, x, y), {}, `place:${id}`); }
+export function resizeFrame(id: string, patch: Partial<Pick<Frame, 'x' | 'y' | 'w' | 'h'>>): void { commit(setFrame(now(), id, patch)); }
+// the name bar goes with no pointer leaving it, so its sentence goes too
+export function removeFrame(id: string): void {
+  const { selected } = store.get();
+  commit(frameRemoved(now(), id), { selected: selected === id ? null : selected, hint: null });
 }
 
 // p with tempo, first beat and song offset, each kept inside its range and never NaN; p itself when nothing changes

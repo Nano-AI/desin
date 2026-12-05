@@ -1,18 +1,20 @@
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import {
   Background, Panel, ReactFlow, ReactFlowProvider, useConnection, useReactFlow, useReactFlowStoreApi,
-  type Connection, type Edge as Wire, type EdgeChangeset, type FinalConnectionState, type HandleBounds, type Node as Card, type NodeChangeset,
+  type Connection, type Edge as Wire, type EdgeChangeset, type FinalConnectionState, type HandleBounds, type Node as Card, type NodeChange,
+  type NodeChangeset,
 } from '@xyflow/react';
 import '@xyflow/react/dist/base.css';
 import { useEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react';
-import { canMove, moveNode } from '../model/graph';
+import { canMove, framed, moveNode } from '../model/graph';
 import { CARD_W, freeSpot, GRID, onGrid } from '../model/layout';
 import { REGISTRY } from '../model/registry';
-import type { Edge, NodeId, NodeType, Port, Project } from '../model/types';
+import type { Edge, Frame, NodeId, NodeType, Port, Project } from '../model/types';
 import {
-  add, addFrom, atOf, canWire, disconnectNode, dropOnWire, hangsFrom, hinted, nameOf, offerFor, pictureFrom, place, redo, remove, select, tidyUp,
-  undo, unwire, wire, wireTargets, type End,
+  add, addFrame, addFrom, atOf, canWire, disconnectNode, dropOnWire, hangsFrom, hinted, moveFrame, nameOf, offerFor, pictureFrom, place, redo,
+  remove, removeFrame, select, tidyUp, undo, unwire, wire, wireTargets, type End,
 } from './actions';
+import { FrameBox } from './FrameBox';
 import { Icon } from './icons';
 import { Fits, NodeCard } from './NodeCard';
 import { Picker, type Box, type Point } from './Picker';
@@ -28,7 +30,10 @@ type Spot = { x: number; y: number; at: Point; box: Box; end?: End; clear?: bool
 // what a right-click menu is open on: a card, or a wire
 type Menu = { node: NodeId } | { at: At };
 
-const nodeTypes = { card: NodeCard };
+const nodeTypes = { card: NodeCard, frame: FrameBox };
+// A frame is drawn behind every wire and card, even selected (the library raises a selected node by 1000), and takes no
+// pointer itself: app.css gives its name bar and edge one back (see FrameBox).
+const BEHIND = -2000, THROUGH = { pointerEvents: 'none' } as const;
 const FIT = { padding: '10%' as const, maxZoom: 1 };
 const SNAP: [number, number] = [GRID, GRID];
 // a wire dragged from a round port (a number's output, a slider) is a number's colour; from a square one, a picture's
@@ -73,6 +78,7 @@ function Flow() {
   const box = useRef<HTMLDivElement>(null);
   const [chosen, setChosen] = useState<string | null>(null);   // the selected wire's id
   const [drag, setDrag] = useState<{ id: NodeId; x: number; y: number } | null>(null);
+  const [sizing, setSizing] = useState<Frame | null>(null);   // a frame's box while an edge or corner is dragged
   const [spot, setSpot] = useState<Spot | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [numberWire, setNumberWire] = useState(false);
@@ -96,12 +102,14 @@ function Flow() {
   const sizes = useRef(new Map<NodeId, { width: number; height: number }>());
   const cards = useRef(new Map<NodeId, Card>());
 
-  // the project is the truth; a card object is reused while nothing about it changed, and a drag in progress overrides its spot
+  // the project is the truth; a card object is reused while nothing about it changed, and a drag in progress overrides its
+  // spot. A frame being dragged takes the cards it held when the drag began along; frames go first, behind.
   const nodes = useMemo(() => {
     const next = new Map<NodeId, Card>();
     for (const id of sizes.current.keys()) if (!project.nodes[id]) sizes.current.delete(id);   // an id can come back as another type
+    const moving = drag && project.frames?.[drag.id], along = new Set(moving ? framed(project, moving.id) : []);
     for (const n of Object.values(project.nodes)) {
-      const at = drag?.id === n.id ? drag : n;
+      const at = drag?.id === n.id ? drag : moving && along.has(n.id) ? { x: n.x + drag.x - moving.x, y: n.y + drag.y - moving.y } : n;
       const old = cards.current.get(n.id);
       const on = n.id === selected;
       const name = nameOf(project, n.id);   // "kick 2" becomes "kick" when the first kick goes
@@ -111,8 +119,13 @@ function Flow() {
       });
     }
     cards.current = next;
-    return [...next.values()];
-  }, [project, selected, drag]);
+    const frames = Object.values(project.frames ?? {}).map((f): Card => {
+      const r = sizing?.id === f.id ? sizing : drag?.id === f.id ? { ...f, x: drag.x, y: drag.y } : f;
+      return { id: f.id, type: 'frame', position: { x: r.x, y: r.y }, width: r.w, height: r.h, measured: { width: r.w, height: r.h },
+        zIndex: BEHIND, style: THROUGH, selected: f.id === selected, ariaLabel: `frame ${f.name}`.trim(), data: {} };
+    });
+    return [...frames, ...next.values()];
+  }, [project, selected, drag, sizing]);
   const edges = useMemo(() => wiresOf(project, chosen), [project, chosen]);
 
   // a node chosen anywhere else (panel, picker) takes over from a chosen wire
@@ -134,7 +147,10 @@ function Flow() {
       // only from the canvas (not its tool buttons), or with nothing focused: a key meant for a button removes nothing
       else if ((e.key === 'Delete' || e.key === 'Backspace') && (t === document.body || (t?.closest('.canvas') && !t.closest('.tools')))) {
         if (wired) { unwire(wired.data!.at); setChosen(null); }
-        else if (store.get().selected) remove(store.get().selected!);
+        else if (store.get().selected) {
+          const id = store.get().selected!;
+          if (store.get().project.frames?.[id]) removeFrame(id); else remove(id);
+        }
       }
     };
     addEventListener('keydown', onKey);
@@ -143,14 +159,31 @@ function Flow() {
 
   const onNodesChange = (changes: NodeChangeset<Card>) => {
     for (const c of changes) {
-      if (c.type === 'dimensions' && c.dimensions) sizes.current.set(c.id, c.dimensions);
+      const f = store.get().project.frames?.[c.id];
+      if (f && c.type !== 'select') frameChange(f, c, changes);
+      else if (c.type === 'dimensions' && c.dimensions) sizes.current.set(c.id, c.dimensions);
       else if (c.type === 'select') {
-        if (c.selected && store.get().project.nodes[c.id]) select(c.id);
+        if (c.selected && (store.get().project.nodes[c.id] || f)) select(c.id);
         else if (!c.selected && store.get().selected === c.id) select(null);
       } else if (c.type === 'position' && c.position) {
         if (c.dragging) setDrag({ id: c.id, ...c.position });
         else { place(c.id, c.position.x, c.position.y); setDrag(null); }   // a finished drag, or an arrow key
       }
+    }
+  };
+  // A frame's edge or corner dragged comes as its size marked resizing, with its place when the top or left edge moves; the
+  // box is kept at the end by FrameBox. Any other place is the frame dragged, let go, or moved by an arrow key.
+  const frameChange = (f: Frame, c: NodeChange<Card>, all: NodeChangeset<Card>) => {
+    const resizing = all.getForNode(f.id).some((d) => d.type === 'dimensions' && d.resizing);
+    if (c.type === 'dimensions' && c.resizing && c.dimensions) {
+      const { width: w, height: h } = c.dimensions;
+      setSizing((s) => ({ ...(s?.id === f.id ? s : f), w, h }));
+    } else if (c.type === 'dimensions' && c.resizing === false) setSizing(null);
+    else if (c.type === 'position' && c.position) {
+      const { x, y } = c.position;
+      if (resizing) setSizing((s) => ({ ...(s?.id === f.id ? s : f), x, y }));
+      else if (c.dragging) setDrag({ id: f.id, x, y });
+      else { moveFrame(f.id, x, y); setDrag(null); }
     }
   };
   const onEdgesChange = (changes: EdgeChangeset<Wire<{ at: At }>>) => {
@@ -192,6 +225,11 @@ function Flow() {
     const { x, y } = spot.clear ? freeSpot(store.get().project, type, asked.x, asked.y) : asked;
     if (spot.end) addFrom(type, x, y, spot.end); else add(type, x, y);
   };
+  // a frame from the add menu: round the selected node, else at the middle of the view
+  const addFrameHere = () => {
+    const r = box.current!.getBoundingClientRect();
+    addFrame(flow.screenToFlowPosition({ x: r.left + r.width / 2, y: r.top + r.height / 2 }));
+  };
   const item = (word: string, act: () => void) => <ContextMenu.Item key={word} className="item" onSelect={act}>{word}</ContextMenu.Item>;
 
   // A right-click on a card or a wire opens its menu (the library says which was hit, before the menu opens); on empty
@@ -231,14 +269,16 @@ function Flow() {
             </ReactFlow>
           </Fits>
           {spot && <Picker key={spot.n} types={offerFor(spot.end)} from={pictureFrom(spot.end)} at={spot.at} box={spot.box}
-            onPick={pick} onClose={() => setSpot(null)} />}
+            onPick={pick} onFrame={spot.end ? undefined : addFrameHere} onClose={() => setSpot(null)} />}
         </div>
       </ContextMenu.Trigger>
       <ContextMenu.Portal>
         <ContextMenu.Content className="menu">
           {menu && 'at' in menu && item('remove', () => unwire(menu.at))}
-          {menu && 'node' in menu && menu.node !== 'source' && menu.node !== 'out' && item('remove', () => remove(menu.node))}
-          {menu && 'node' in menu && item('disconnect', () => disconnectNode(menu.node))}
+          {menu && 'node' in menu && project.frames?.[menu.node] && item('remove', () => removeFrame(menu.node))}
+          {menu && 'node' in menu && !project.frames?.[menu.node] && menu.node !== 'source' && menu.node !== 'out'
+            && item('remove', () => remove(menu.node))}
+          {menu && 'node' in menu && !project.frames?.[menu.node] && item('disconnect', () => disconnectNode(menu.node))}
         </ContextMenu.Content>
       </ContextMenu.Portal>
     </ContextMenu.Root>

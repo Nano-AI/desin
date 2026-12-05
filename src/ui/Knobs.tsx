@@ -1,8 +1,11 @@
 import { useRef, useState } from 'react';
 import { compile, MAX_CODE } from '../model/expr';
+import { MAX_FRAME_NAME } from '../model/graph';
 import { REGISTRY, type ParamDef } from '../model/registry';
 import type { Edge, GraphNode, NodeId, Port, Project } from '../model/types';
-import { canFold, foldCode, nameOf, pullFormula, setSliderFormula, setTemplate, shownParams, unwire, wire, wireOptions } from './actions';
+import {
+  canFold, foldCode, nameOf, pullFormula, renameFrame, setSliderFormula, setTemplate, shownParams, unwire, wire, wireOptions,
+} from './actions';
 import { CodeEditor, WordList } from './CodeEditor';
 import { Icon } from './icons';
 import { KeysEditor } from './KeysEditor';
@@ -11,7 +14,7 @@ import { Slider } from './Slider';
 import { useApp } from './store';
 import { Variables } from './Variables';
 import { WireList } from './WireList';
-import { HINT } from './words';
+import { FRAME_HINT, HINT } from './words';
 
 // Every wire can be made and removed here, without dragging: the list holds what the graph accepts at this spot.
 const wireList = (at: Edge | Port, label: string, value: NodeId | null) => (
@@ -73,6 +76,18 @@ export function Knobs() {
   const selected = useApp((s) => s.selected);
   const formula = useRef<HTMLTextAreaElement>(null);   // a code node's formula box, which its word list types into
   const node = selected ? project.nodes[selected] : null;
+  // a frame: its name, which can be changed here as well as on the canvas
+  const frame = selected ? project.frames?.[selected] : undefined;
+  if (frame) return (
+    <div className="knobs" role="group" aria-label={frame.name || 'frame'}>
+      <div className="title"><h2>{frame.name || 'frame'}</h2><p>{FRAME_HINT}</p></div>
+      <div className="slider"><div className="head">
+        <span>name</span>
+        <input className="field" aria-label="name" maxLength={MAX_FRAME_NAME} spellCheck={false} value={frame.name}
+          onChange={(e) => renameFrame(frame.id, e.target.value)} />
+      </div></div>
+    </div>
+  );
   if (!node) return (
     <div className="knobs">
       <div className="title">

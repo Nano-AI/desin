@@ -1,4 +1,4 @@
-import { addNode, allPictures, pictureOrder, setPosition, wiredInto } from './graph';
+import { addNode, allPictures, framed, pictureOrder, setFrame, setPosition, wiredInto } from './graph';
 import { paramDefs, REGISTRY } from './registry';
 import type { GraphNode, NodeId, NodeType, Project } from './types';
 
@@ -59,6 +59,7 @@ export function makeRoom(p: Project, node: NodeId, to: NodeId): Project {
 // gap below the tallest card of the row above (never less tall than a picture card with no rows, so plain rows stay 192
 // apart).
 export function tidy(p: Project): Project {
+  const held = Object.keys(p.frames ?? {}).map((id) => [id, framed(p, id)] as const);   // what each frame held before
   const col = new Map<NodeId, number>();
   const colOf = (id: NodeId): number => {
     if (!col.has(id)) {
@@ -111,5 +112,15 @@ export function tidy(p: Project): Project {
     const x = colOf(id) * COLUMN, y = top[row.get(id)!];
     if (n.x !== x || n.y !== y) { nodes[id] = { ...n, x, y }; moved = true; }
   }
-  return moved ? { ...p, nodes } : p;
+  // then each frame that held nodes goes round them where they are now; one that held none stays
+  return held.reduce((r, [id, ids]) => (ids.length ? setFrame(r, id, frameAround(r, ids)) : r), moved ? { ...p, nodes } : p);
+}
+
+// A frame fitted round nodes: their cards' bounding box, with 32 px of room each side and 48 above for its name.
+const ROOM = 32, NAME_ROOM = 48;
+export function frameAround(p: Project, ids: NodeId[]): { x: number; y: number; w: number; h: number } {
+  const boxes = ids.map((id) => box(p.nodes[id]));
+  const x = Math.min(...boxes.map((b) => b.x)), y = Math.min(...boxes.map((b) => b.y));
+  const right = Math.max(...boxes.map((b) => b.x + CARD_W)), bottom = Math.max(...boxes.map((b) => b.y + b.h));
+  return { x: x - ROOM, y: y - NAME_ROOM, w: right - x + 2 * ROOM, h: bottom - y + NAME_ROOM + ROOM };
 }

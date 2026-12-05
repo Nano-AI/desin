@@ -170,6 +170,31 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .wiring .card:not(.fits, :has(.connectingfrom)), .wiring .react-flow__edge { opacity: .4; }
 @media (prefers-reduced-motion: reduce) { .react-flow__handle.port.fits { transition: opacity 120ms var(--ease); } }
 
+/* frames */
+/* A frame (src/ui/FrameBox.tsx): a faintly lit box behind the cards and wires, its name at the top left. Its node takes
+   no pointer (Canvas.tsx): only its name bar, its edge (a ring 8 px wide over its outline) and, while it is selected, its
+   resize controls and remove button take one, so what is inside is used as if the box were not there. Selected, its
+   outline is a selected card's; it is resized by its edges (8 px wide, unseen) and its corners (8 px white squares). */
+.react-flow__node-frame { border-radius: var(--r-card); }   /* the focus ring follows the corners */
+.frame { position: absolute; inset: 0; border-radius: var(--r-card); background: rgb(255 255 255 / .03); outline: 1px solid var(--line);
+  outline-offset: -1px; }
+.react-flow__node-frame:hover .frame { outline-color: var(--text-2); }   /* its bar or edge pointed at */
+.react-flow__node-frame.selected .frame { outline: 2px solid var(--text); }
+.frame .bar, .frame .edge, .frame .remove, .react-flow__node-frame .react-flow__resize-control { pointer-events: auto; }
+.frame .bar { position: absolute; inset: 0 0 auto; height: 32px; display: flex; align-items: center; padding: 0 12px; font-size: 12px;
+  color: var(--text-2); }
+.frame .bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frame .bar input { width: 100%; padding: 2px 4px; background: var(--bg); border: 1px solid var(--line); font-size: 12px; }
+.frame .edge { position: absolute; inset: -4px; clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0,
+  8px 8px, 8px calc(100% - 8px), calc(100% - 8px) calc(100% - 8px), calc(100% - 8px) 8px, 8px 8px); }
+.frame .remove { position: absolute; top: -34px; right: 0; width: 28px; height: 28px; background: var(--surface); }
+.react-flow__node-frame .react-flow__resize-control.line { border-color: transparent; }
+.react-flow__node-frame .react-flow__resize-control.line:is(.left, .right) { width: 8px; }
+.react-flow__node-frame .react-flow__resize-control.line:is(.top, .bottom) { height: 8px; }
+.react-flow__node-frame .react-flow__resize-control.handle { width: 8px; height: 8px; border: 0; border-radius: 2px; background: var(--text); }
+/* a frame's name in the panel */
+.knobs .field { flex: 2; min-width: 0; padding: 2px 4px; background: var(--bg); border: 1px solid var(--line); }
+
 /* The add menu, over the canvas, which dims behind it so its tiles stand out from the cards: the hub (a floating
    circle saying what is pointed at), groups round it, the open group's types round them. Each tile stands at the menu's
    centre: `translate` moves it to its place (--x, --y), and it comes out of and folds back into --fx, --fy (the

@@ -1,5 +1,8 @@
 import { compile, MAX_CODE, MAX_VARS, validVar } from './expr';
-import { cleanKeys, MAX_KEYS, MAX_NODES, MAX_XY, secondMark, takesFormula, validId, wiredInto } from './graph';
+import {
+  cleanKeys, FRAME_MAX, FRAME_MIN, MAX_FRAME_NAME, MAX_FRAMES, MAX_KEYS, MAX_NODES, MAX_XY, secondMark, takesFormula, validFrameId, validId,
+  wiredInto,
+} from './graph';
 import { paramDefs, REGISTRY } from './registry';
 import type { GraphNode, NodeId, NodeType, Param, Project } from './types';
 
@@ -116,6 +119,7 @@ function parse(text: string): Project {
   // the desktop app's paths: kept when they are text no longer than 4096, else dropped
   const path = (v: unknown) => (typeof v === 'string' && v.length <= 4096 ? v : undefined);
   const sourcePath = path(media.sourcePath), songPath = path(media.songPath);
+  const frames = raw.frames === undefined ? {} : parseFrames(raw.frames);
   return {
     version: 2, nodes, duration, bpm,
     firstBeat: clamp(num(raw.firstBeat), 0, 60 / bpm), songOffset: clamp(num(raw.songOffset), 0, 86400),
@@ -123,5 +127,21 @@ function parse(text: string): Project {
       source: str(media.source), song: str(media.song),
       ...(sourcePath === undefined ? {} : { sourcePath }), ...(songPath === undefined ? {} : { songPath }),
     },
+    ...(Object.keys(frames).length ? { frames } : {}),
   };
+}
+
+// At most MAX_FRAMES frames, each under its own id, named with text of at most MAX_FRAME_NAME; its place and size are
+// kept in bounds, as a node's place is.
+function parseFrames(raw: unknown): NonNullable<Project['frames']> {
+  if (!isObj(raw) || Object.keys(raw).length > MAX_FRAMES) return fail();
+  const frames: NonNullable<Project['frames']> = {};
+  for (const [id, f] of Object.entries(raw)) {
+    if (!validFrameId(id) || !isObj(f) || f.id !== id || typeof f.name !== 'string' || f.name.length > MAX_FRAME_NAME) return fail();
+    frames[id] = {
+      id, name: f.name, x: clamp(num(f.x), -MAX_XY, MAX_XY), y: clamp(num(f.y), -MAX_XY, MAX_XY),
+      w: clamp(num(f.w), FRAME_MIN, FRAME_MAX), h: clamp(num(f.h), FRAME_MIN, FRAME_MAX),
+    };
+  }
+  return frames;
 }

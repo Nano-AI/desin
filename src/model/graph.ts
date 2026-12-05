@@ -1,7 +1,8 @@
 import { MAX_CODE, MAX_VARS, renameIn, tokens, validVar } from './expr';
+import { CARD_W, cardHeight } from './layout';   // which imports this module too: each uses the other's only inside functions
 import { paramDefs, REGISTRY, type ParamDef } from './registry';
 import { holesIn, renameInHoles, TEMPLATE } from './text';
-import type { Edge, GraphNode, Key, NodeId, NodeType, Param, Port, Project } from './types';
+import type { Edge, Frame, GraphNode, Key, NodeId, NodeType, Param, Port, Project } from './types';
 
 // the most nodes a project holds; evaluation and the file's loop check recurse once per node, so this bounds their depth
 export const MAX_NODES = 500;
@@ -299,4 +300,64 @@ export const needsVideo = (p: Project): boolean => pictureOrder(p).includes('sou
 
 export function allPictures(p: Project): NodeId[] {
   return visitPictures(p, ['out', ...Object.keys(p.nodes)]);
+}
+
+// Frames: named boxes round regions of the graph, drawn behind it. A frame keeps no list of nodes: it holds those whose
+// card's centre stands inside it (framed), so a node dragged in or out needs nothing else. Ids f1, f2, ... as nodes'.
+export const MAX_FRAMES = 100, MAX_FRAME_NAME = 40, FRAME_MIN = 96, FRAME_MAX = 8000;
+export const validFrameId = (id: string): boolean => /^f[1-9][0-9]{0,8}$/.test(id);
+
+// a frame with its name cut to MAX_FRAME_NAME and its place and size kept in bounds; null when a number is not one
+const bounded = (f: Frame): Frame | null => ([f.x, f.y, f.w, f.h].every(Number.isFinite) ? {
+  id: f.id, name: f.name.slice(0, MAX_FRAME_NAME), x: clamp(f.x, -MAX_XY, MAX_XY), y: clamp(f.y, -MAX_XY, MAX_XY),
+  w: clamp(f.w, FRAME_MIN, FRAME_MAX), h: clamp(f.h, FRAME_MIN, FRAME_MAX),
+} : null);
+const withFrame = (p: Project, f: Frame): Project => ({ ...p, frames: { ...p.frames, [f.id]: f } });
+
+// refused, as addNode is, with { project: p, id: '' }: a full project, an id no file could hold, a number that is not one
+export function addFrame(p: Project, x: number, y: number, w: number, h: number, name = ''): { project: Project; id: string } {
+  const ids = Object.keys(p.frames ?? {});
+  const id = `f${Math.max(0, ...ids.map((k) => Number(k.slice(1)))) + 1}`;
+  const f = bounded({ id, name, x, y, w, h });
+  return f && ids.length < MAX_FRAMES && validFrameId(id) ? { project: withFrame(p, f), id } : { project: p, id: '' };
+}
+
+// a number that is not one leaves that value as it was
+export function setFrame(p: Project, id: string, patch: Partial<Omit<Frame, 'id'>>): Project {
+  const f = p.frames?.[id];
+  if (!f) return p;
+  const keep = (v: number | undefined, old: number) => (v !== undefined && Number.isFinite(v) ? v : old);
+  const next = bounded({
+    id, name: patch.name ?? f.name, x: keep(patch.x, f.x), y: keep(patch.y, f.y), w: keep(patch.w, f.w), h: keep(patch.h, f.h),
+  })!;
+  return next.name === f.name && next.x === f.x && next.y === f.y && next.w === f.w && next.h === f.h ? p : withFrame(p, next);
+}
+
+// its nodes stay where they are
+export function removeFrame(p: Project, id: string): Project {
+  if (!p.frames?.[id]) return p;
+  const frames = { ...p.frames }, q: Project = { ...p, frames };
+  delete frames[id];
+  if (!Object.keys(frames).length) delete q.frames;
+  return q;
+}
+
+// the nodes whose card's centre is inside the frame, its edges included
+export function framed(p: Project, id: string): NodeId[] {
+  const f = p.frames?.[id];
+  if (!f) return [];
+  const inside = (n: GraphNode) => {
+    const x = n.x + CARD_W / 2, y = n.y + cardHeight(n) / 2;
+    return x >= f.x && x <= f.x + f.w && y >= f.y && y <= f.y + f.h;
+  };
+  return Object.values(p.nodes).filter(inside).map((n) => n.id);
+}
+
+// the frame to x, y and the nodes it holds by as much; refused, as setPosition is, when either is not a number
+export function moveFrame(p: Project, id: string, x: number, y: number): Project {
+  const f = p.frames?.[id];
+  const q = f && Number.isFinite(x) && Number.isFinite(y) ? setFrame(p, id, { x, y }) : p;
+  if (q === p) return p;
+  const dx = q.frames![id].x - f!.x, dy = q.frames![id].y - f!.y;
+  return framed(p, id).reduce((r, n) => setPosition(r, n, p.nodes[n].x + dx, p.nodes[n].y + dy), q);
 }

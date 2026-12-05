@@ -5,7 +5,8 @@ import { ALL_FORMATS, BlobSource, CanvasSink, Input } from 'mediabunny';
 import { canExport, exportMp4, exportSize } from '../export/exportMp4';
 import { compile, MAX_CODE, MAX_VARS, validVar, WORDS } from '../model/expr';
 import { parseProject, serialise } from '../model/file';
-import { MAX_NODES, pictureOrder, takesFormula, validId } from '../model/graph';
+import { MAX_FRAMES, MAX_NODES, pictureOrder, takesFormula, validId } from '../model/graph';
+import { frameAround } from '../model/layout';
 import { paramDefs, REGISTRY, type NodeDef, type ParamDef } from '../model/registry';
 import { sourceTime } from '../model/time';
 import type { GraphNode, NodeId, NodeType } from '../model/types';
@@ -26,9 +27,9 @@ const said = (n: GraphNode) => `${n.type} ${n.id}`;
 
 // One op of desin_build; the server has checked each op's fields against its kind.
 export interface Op {
-  op: 'add' | 'wire' | 'drive' | 'set' | 'remove' | 'tidy';
+  op: 'add' | 'wire' | 'drive' | 'set' | 'remove' | 'tidy' | 'frame';
   as?: string; type?: string; sliders?: Record<string, number>; text?: string; formula?: string; vars?: Record<string, string>;
-  from?: string; to?: string; input?: number; node?: string; slider?: string; start?: number; end?: number;
+  from?: string; to?: string; input?: number; node?: string; slider?: string; start?: number; end?: number; name?: string; around?: string[];
 }
 
 // a slider (or, with maps, a picture-only input) of these params by name; refused with the ones there are
@@ -173,6 +174,17 @@ export function runOps(a: typeof Actions, ops: Op[], given: Record<string, NodeI
         return;
       }
       case 'tidy': a.tidyUp(); return;
+      case 'frame': {
+        // as a person adds one, round a node selected, then fitted round them all and named
+        const ids = op.around!.map((ref) => node(ref).id);
+        a.select(ids[0]);
+        a.addFrame();
+        const id = store.get().selected!;
+        if (!now().frames?.[id]) fail(`the project holds ${MAX_FRAMES} frames, the most it can`);
+        a.resizeFrame(id, frameAround(now(), ids));
+        if (op.name) a.renameFrame(id, op.name);
+        return;
+      }
       default: fail(`unknown op '${String((op as { op: unknown }).op)}'`);
     }
   }

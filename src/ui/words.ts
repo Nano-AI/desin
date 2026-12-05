@@ -79,3 +79,7 @@ export const HINT: Record<NodeType, string> = {
 
 // the hint line's text while nothing is pointed at
 export const DEFAULT_HINT = 'Right-click the canvas to add a node. Drag from a dot to connect. Click a node to change it.';
+
+// a frame (src/ui/FrameBox.tsx): what it is, and what its name bar does
+export const FRAME_HINT = 'A named box round part of the graph.';
+export const FRAME_BAR_HINT = 'Drag to move the frame and what is in it. Double-click to rename it.';

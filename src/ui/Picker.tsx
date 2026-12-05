@@ -7,7 +7,7 @@ import { searchNodes } from './actions';
 import { Icon } from './icons';
 import { picking, registerThumb } from './preview';
 import { useApp } from './store';
-import { GROUP, HINT } from './words';
+import { FRAME_HINT, GROUP, HINT } from './words';
 
 export interface Point { x: number; y: number }
 export interface Box { width: number; height: number }
@@ -69,18 +69,20 @@ export const movedFrom = (at: Point, rect: { left: number; top: number }, x: num
 const byKeyboard = (e: FocusEvent<HTMLElement>) => e.currentTarget.matches(':focus-visible');
 // what the hub says: a name, and a line under it
 type Words = [string, string];
+const FRAME_WORDS: Words = ['frame', FRAME_HINT];
 
 // The add menu, round the spot `at` in the canvas `box`: the hub, a ring of groups, and round it the types of the
 // group pointed at. With one group to offer, its types are the only ring. A picture type shows its node's picture (an
 // effect on `from`), a number type its value over the next two beats; the one under the pointer, or reached by
 // keyboard, fills the result, and the hub says what it is. Letters and digits typed search what is offered, shown as
-// one ring.
+// one ring. Given onFrame, a frame is offered too: one tile after the groups (the menu is a little wider for it, about
+// 851 across), which adds one at once.
 // Every tile is always there, so a change of mind mid-motion carries on from where a tile is: those shown at their
 // places, the rest folded away and inert, into their group's tile (or the middle). Each stands at the centre c and CSS
 // moves it to its place (--x, --y) or folds it into --fx, --fy. Closing hands focus back at once, then folds
 // everything back for 160 ms, inert, before onClose.
-export function Picker({ types: offered, from, at, box, onPick, onClose }: {
-  types: NodeType[]; from: NodeId; at: Point; box: Box; onPick(type: NodeType): void; onClose(): void;
+export function Picker({ types: offered, from, at, box, onPick, onFrame, onClose }: {
+  types: NodeType[]; from: NodeId; at: Point; box: Box; onPick(type: NodeType): void; onFrame?: () => void; onClose(): void;
 }) {
   // What the menu offers is fixed when it opens. A pick changes the project while the menu folds away, and with it
   // what would be offered (a loose input end now taken); tiles must not vanish or jump mid-fold.
@@ -187,7 +189,7 @@ export function Picker({ types: offered, from, at, box, onPick, onClose }: {
   };
 
   const sizes = groups.map((g) => types.filter((t) => REGISTRY[t].group === g).length);
-  const main = rings(at, box, sizes, open === null ? null : groups.indexOf(open));
+  const main = rings(at, box, onFrame ? [...sizes, 0] : sizes, open === null ? null : groups.indexOf(open));
   // the matches' ring round the same centre: it is never bigger than the menu's, so it fits where the menu did
   const search = query ? rings(main.c, box, [found.length], 0) : null;
   const { c, k } = main, { hub } = search ?? main;
@@ -231,6 +233,16 @@ export function Picker({ types: offered, from, at, box, onPick, onClose }: {
               </button>
             );
           })}
+          {onFrame && (
+            <button role="menuitem" aria-label="frame" data-ring="0" className={query ? 'group away' : 'group'} inert={!!query}
+              style={{ ...place(query ? null : main.inner[groups.length], c, groups.length, groups.length + 1),
+                '--g': 'var(--text)' } as CSSProperties}
+              onPointerMove={onto(() => { clearTimeout(aim.current); setSaid(FRAME_WORDS); })} onPointerLeave={leave}
+              onFocus={(e) => { if (byKeyboard(e)) setSaid(FRAME_WORDS); }} onClick={() => { onFrame(); close(); }}>
+              <Icon name="fit" size={24} />
+              <span>frame</span>
+            </button>
+          )}
           {types.map((type) => {
             const turn = query ? found.indexOf(type) : shown.indexOf(type);
             const to = turn < 0 ? null : (search ?? main).outer[turn];

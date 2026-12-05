@@ -62,6 +62,7 @@ export const OPS = {
   set: { needs: ['node'], may: ['sliders', 'text', 'formula'] },
   remove: { needs: ['node'], may: [] },
   tidy: { needs: [], may: [] },
+  frame: { needs: ['around'], may: ['name'] },
 };
 // each op's fields against its kind, before anything is sent; the schema has checked their types
 export function checkOps(ops) {
@@ -231,6 +232,8 @@ THE GRAPH
 - Number nodes give one number at each moment: music (beat, kick, snare, hat: 1 on a hit, then fading; wobble),
   time (time, progress 0..1, beatcount, random, keys), maths (add, multiply, greater, between, ...) and code: a
   formula of your own. desin_node_types lists every type with its sliders (name, low..high, step, default).
+- A frame (desin_build op 'frame', with a name and the nodes it goes round) is a named box round part of the graph,
+  so a person reads a large graph as a few named parts; it changes nothing in the picture.
 
 NUMBERS MOVE SLIDERS (desin_build op 'drive')
 - A number wired into a picture node's slider moves it from 'start' (number 0) to 'end' (number 1); numbers past
@@ -343,6 +346,7 @@ export function makeTools(app) {
 {op:'set', node, sliders?, text?, formula?}: new start values, template or formula.
 {op:'remove', node}: removes a node; one with a single picture input is bridged (its input goes on to what it fed).
 {op:'tidy'}: lays the cards out for a person to read.
+{op:'frame', around, name?}: a named box (name: up to 40 characters) fitted round the nodes in around (refs, one at least), so a person reads the graph as named parts, e.g. {op:'frame', name:'grade', around:['glow', 'tone']}. It changes nothing in the picture; tidy fits each frame round its nodes again.
 A ref is an alias from an 'as' (in this call or an earlier one, until desin_new_project or desin_open_project), a node id such as 'n12', 'source' (the video) or 'out'. Unknown types, sliders, inputs and refs, values outside a slider's range, wires that would make a loop, and formulas that do not work are refused. On a refused op it stops, says which and why, and keeps the ops before it. Returns the aliases and the node count.`,
       inputSchema: {
         type: 'object', required: ['ops'], additionalProperties: false, properties: {
@@ -355,6 +359,8 @@ A ref is an alias from an 'as' (in this call or an earlier one, until desin_new_
                 vars: { type: 'object', additionalProperties: ref, description: '{variable name: ref of a number node}' },
                 from: ref, to: ref, input: { type: 'integer', minimum: 0, maximum: 1 }, node: ref,
                 slider: { type: 'string' }, start: { type: 'number' }, end: { type: 'number' },
+                name: { type: 'string', pattern: '^[\\s\\S]{0,40}$', description: "a frame's name: up to 40 characters" },
+                around: { type: 'array', minItems: 1, maxItems: 500, items: ref },
               },
             },
           },
@@ -372,7 +378,7 @@ A ref is an alias from an 'as' (in this call or an earlier one, until desin_new_
     },
     {
       name: 'desin_get_project',
-      description: 'Returns the whole project as JSON (each node with its type, picture inputs, sliders as {start, end, from} plus code for a slider\'s own formula, and a code node\'s code, a text node\'s text and their vars; duration, bpm, firstBeat, songOffset and the media names) and the aliases desin_build has given.',
+      description: 'Returns the whole project as JSON (each node with its type, picture inputs, sliders as {start, end, from} plus code for a slider\'s own formula, and a code node\'s code, a text node\'s text and their vars; duration, bpm, firstBeat, songOffset, the media names, and any frames as {id, name, x, y, w, h}) and the aliases desin_build has given.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       async run() { return json({ project: await page('project'), aliases }); },
     },

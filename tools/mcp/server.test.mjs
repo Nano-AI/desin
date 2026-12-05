@@ -82,7 +82,11 @@ test('every tool checks its arguments before the app is asked', async () => {
     ['desin_new_project', { video: dir }, 'is not a file'],
     ['desin_build', {}, 'arguments.ops is missing'],
     ['desin_build', { ops: [] }, 'arguments.ops must hold 1 to 2000 items'],
-    ['desin_build', { ops: [{ op: 'fly' }] }, 'arguments.ops[0].op must be one of add, wire, drive, set, remove, tidy'],
+    ['desin_build', { ops: [{ op: 'fly' }] }, 'arguments.ops[0].op must be one of add, wire, drive, set, remove, tidy, frame'],
+    ['desin_build', { ops: [{ op: 'frame', name: 'grade' }] }, 'ops[0] (frame) needs around. Nothing was applied.'],
+    ['desin_build', { ops: [{ op: 'frame', around: [] }] }, 'arguments.ops[0].around must hold 1 to 500 items'],
+    ['desin_build', { ops: [{ op: 'frame', around: ['a'], name: 'x'.repeat(41) }] }, 'arguments.ops[0].name is not valid'],
+    ['desin_build', { ops: [{ op: 'frame', around: ['a'], node: 'a' }] }, 'ops[0] (frame) takes around, name, not node'],
     ['desin_build', { ops: [{ op: 'tidy' }, { op: 'wire', from: 'a' }] }, 'ops[1] (wire) needs to. Nothing was applied.'],
     ['desin_build', { ops: [{ op: 'tidy', node: 'a' }] }, 'ops[0] (tidy) takes nothing else, not node'],
     ['desin_build', { ops: [{ op: 'drive', node: 'g', slider: 'amount' }] }, 'ops[0] (drive) needs exactly one of from and formula. Nothing was applied.'],
@@ -271,4 +275,13 @@ test('drive takes a formula in place of from, and the guide says so', async () =
   expect(app.sent[0].args.ops).toEqual([op]);
   const guide = (await tool(fakeApp(), 'desin_guide', {})).content[0].text;
   expect(guide).toContain("drive with formula in place of from");
+});
+
+test('frame puts a named box round nodes, and the guide says so', async () => {
+  const app = fakeApp();
+  const op = { op: 'frame', name: 'grade', around: ['a', 'n12'] };
+  expect((await tool(app, 'desin_build', { ops: [op, { op: 'frame', around: ['source'] }] })).isError).toBeUndefined();
+  expect(app.sent[0].args.ops[0]).toEqual(op);
+  const guide = (await tool(fakeApp(), 'desin_guide', {})).content[0].text;
+  expect(guide).toContain("A frame (desin_build op 'frame'");
 });
