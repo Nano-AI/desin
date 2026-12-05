@@ -27,9 +27,15 @@ export function sliceChannel(data: Float32Array, sampleRate: number, offset: num
   return out;
 }
 
+// past 0.8 a sum bends toward 1 instead of cutting off flat: a loud song under a loud sound distorts less
+const soft = (x: number): number => {
+  const a = Math.abs(x);
+  return a <= 0.8 ? x : Math.sign(x) * (0.8 + 0.2 * Math.tanh((a - 0.8) / 0.2));
+};
+
 // The audio track: the song (its channels cut to the project, or null for none) with the video's own sound under it,
 // both at `rate`. The sound is scaled by `levels`, the sound slider's value every 1/100 s (read linearly between), and
-// loops every `sourceLength` seconds as the picture does; the sum is kept within -1..1. The track has the song's
+// loops every `sourceLength` seconds as the picture does; the sum is kept within -1..1 (softly, see soft). The track has the song's
 // channels, else the sound's; a mono sound is copied into each.
 // ponytail: a stereo sound under a mono song keeps its left channel only; average them if that is ever heard
 export function mixSound(song: Float32Array[] | null, sound: Float32Array[], rate: number, sourceLength: number,
@@ -41,7 +47,7 @@ export function mixSound(song: Float32Array[] | null, sound: Float32Array[], rat
       const x = (i * 100) / rate, k = Math.min(Math.floor(x), last), lo = levels[k];
       const level = lo + (levels[Math.min(k + 1, last)] - lo) * (x - k);
       const s = from[Math.floor(sourceTime(i / rate, sourceLength) * rate)] ?? 0;
-      out[i] = Math.min(1, Math.max(-1, (song?.[c][i] ?? 0) + s * level));
+      out[i] = soft((song?.[c][i] ?? 0) + s * level);
     }
     return out;
   });

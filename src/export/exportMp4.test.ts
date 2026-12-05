@@ -32,9 +32,12 @@ test("the video's sound loops with the picture when the video is shorter than th
   const sound = [Float32Array.from([0.1, 0.2, 0.3, 0.9])];   // its last second is past the video's 3 s
   expect(out(mixSound([new Float32Array(7)], sound, 1, 3, levels(7, () => 1), 7))).toEqual([f32(0.1, 0.2, 0.3, 0.1, 0.2, 0.3, 0.1)]);
 });
-test('the sum is kept within -1..1', () => {
-  const mixed = mixSound([Float32Array.from([0.8, -0.8, 0.2])], [Float32Array.from([0.5, -0.5, 0.5])], 1, 10, levels(3, () => 1), 3);
-  expect(out(mixed)).toEqual([f32(1, -1, 0.7)]);
+test('the sum is kept within -1..1: untouched up to 0.8, bending toward 1 past it, never over', () => {
+  const [mixed] = mixSound([Float32Array.from([0.8, -0.8, 0.2, 1])], [Float32Array.from([0.5, -0.5, 0.5, 1])], 1, 10, levels(4, () => 1), 4);
+  expect(mixed[2]).toBeCloseTo(0.7, 6);
+  expect(mixed[0]).toBeGreaterThan(0.99); expect(mixed[0]).toBeLessThan(1);
+  expect(mixed[1]).toBe(-mixed[0]);
+  expect(mixed[3]).toBeGreaterThan(mixed[0]); expect(mixed[3]).toBeLessThanOrEqual(1);
 });
 test("with no song the track is the video's sound alone, in its own channels", () => {
   const sound = [Float32Array.from([0.25, 0.5]), Float32Array.from([-0.25, -0.5])];
