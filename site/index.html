@@ -1,6 +1,124 @@
 <!doctype html>
+<html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>desin</title>
-<meta http-equiv="refresh" content="0; url=./app/">
-<a href="./app/">Open desin</a>
+<title>desin: visuals that move with a song</title>
+<meta name="description" content="Turn a video into visuals that move with a song, by wiring a few nodes together. Free, open source, and it runs in your browser.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="desin">
+<meta property="og:description" content="Turn a video into visuals that move with a song, by wiring a few nodes together. Free, open source, and it runs in your browser.">
+<!-- the two addresses a preview fetcher needs in full; every link on the page itself is relative -->
+<meta property="og:url" content="https://bankoti.dev/desin/">
+<meta property="og:image" content="https://bankoti.dev/desin/media/editor.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="678">
+<meta property="og:image:alt" content="The desin editor: a rose video wired through ascii and glitch nodes, with a kick node driving the glitch.">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="media/icon.png">
+<link rel="stylesheet" href="styles.css">
+<script src="main.js" defer></script>
+</head>
+<body>
+<!-- the app's own icons (src/ui/icons.tsx): play, and the arrow into a tray -->
+<svg class="sprite" aria-hidden="true">
+  <symbol id="play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
+</svg>
+
+<main>
+  <header class="hero">
+    <h1>desin</h1>
+    <p class="says">Turn a video into visuals that move with a song, <span>by wiring a few nodes together.</span></p>
+    <p class="actions">
+      <a class="button primary" href="./app/"><svg class="icon" aria-hidden="true"><use href="#play"/></svg>Open the app</a>
+      <a class="button" href="#download"><svg class="icon" aria-hidden="true"><use href="#down"/></svg>Download</a>
+    </p>
+    <!-- The picture is a link to the app. main.js puts the app in a frame here instead when it is pressed; the frame is
+         never loaded before that. -->
+    <div class="stage">
+      <a href="./app/">
+        <img src="media/editor.webp" width="2400" height="1355" fetchpriority="high"
+          alt="The desin editor. On the canvas a rose video runs through an ascii node and a glitch node to the output, and a kick node is wired into the glitch. Beside it, the result: the rose drawn in green text characters.">
+        <span class="chip"><svg class="icon" aria-hidden="true"><use href="#play"/></svg><span>Press to start the real app</span></span>
+      </a>
+    </div>
+    <p class="note">Free and open source. Nothing leaves your machine: there is no server, no account and no upload. Chrome or Edge is recommended.</p>
+  </header>
+
+  <!-- Four of the editor's own panes. The wide pictures are its canvas, the narrow ones its right column, so each row
+       is the editor again. -->
+  <section class="panes" aria-label="What it does">
+    <article>
+      <div class="words">
+        <h2>Music as numbers</h2>
+        <p>desin finds the beat and the kick, snare and hat hits. Wire one into any slider and the slider moves with the song, between the two values you set.</p>
+      </div>
+      <img src="media/music.webp" width="1318" height="896" loading="lazy" decoding="async"
+        alt="The canvas: video, ascii, glitch and out nodes in a row, and a kick node whose pink wire runs into the glitch node's amount slider.">
+    </article>
+    <article>
+      <div class="words">
+        <h2>Change over time</h2>
+        <p>Any slider can run from a start value to an end value over the clip, or follow keys you place.</p>
+      </div>
+      <img src="media/time.webp" width="880" height="896" loading="lazy" decoding="async"
+        alt="The ascii node's settings under its picture: the size slider is set to change over time, from 12 at the start to 40 at the end.">
+    </article>
+    <article>
+      <div class="words">
+        <h2>Formulas</h2>
+        <p>A <code>code</code> node takes a short formula such as <code>within(bar, 4, 8) * kick</code>. Nothing you type is run as JavaScript.</p>
+      </div>
+      <img src="media/formula.webp" width="880" height="1160" loading="lazy" decoding="async"
+        alt="A code node's settings: the formula within(bar, 4, 8) * kick, and above it a plot of its value, flat at first and then a spike on every kick.">
+    </article>
+    <article>
+      <div class="words">
+        <h2>134 node types</h2>
+        <p>102 effects in eleven groups, 8 picture makers and 22 number nodes. Every node shows a live preview of its own picture.</p>
+      </div>
+      <img src="media/nodes.webp" width="1318" height="1160" loading="lazy" decoding="async"
+        alt="The add menu: a ring of groups with one open, and each effect in it shown on the rose video.">
+    </article>
+  </section>
+
+  <!-- main.js takes the controls off, hides the loops from screen readers and plays each while it is in view. Without
+       JavaScript, or when less motion is asked for, they stay on their posters with the browser's own play button. -->
+  <section class="looks">
+    <h2>One clip, six looks</h2>
+    <div class="sheet">
+      <video muted loop playsinline preload="none" controls poster="media/terminal.jpg" src="media/terminal.mp4" aria-label="The rose as green text characters"></video>
+      <video muted loop playsinline preload="none" controls poster="media/tape.jpg" src="media/tape.mp4" aria-label="The rose as worn video tape"></video>
+      <video muted loop playsinline preload="none" controls poster="media/neon.jpg" src="media/neon.mp4" aria-label="The rose as glowing outlines"></video>
+      <video muted loop playsinline preload="none" controls poster="media/print.jpg" src="media/print.mp4" aria-label="The rose as printed dots"></video>
+      <video muted loop playsinline preload="none" controls poster="media/depth.jpg" src="media/depth.mp4" aria-label="The rose on the faces of a cube"></video>
+      <video muted loop playsinline preload="none" controls poster="media/liquid.jpg" src="media/liquid.mp4" aria-label="The rose as liquid glass"></video>
+    </div>
+  </section>
+
+  <div class="more">
+    <section id="download">
+      <h2>Download</h2>
+      <p>A desktop app that opens and saves projects as files on disk.</p>
+      <!-- main.js points this at the file for the visitor's system and fills the list from the latest release; until
+           it can, this is the releases page and the list stays hidden -->
+      <p><a class="button primary" id="get" href="https://github.com/Nano-AI/desin/releases/latest"><svg class="icon" aria-hidden="true"><use href="#down"/></svg><span>Download from GitHub</span></a></p>
+      <ul id="files" hidden></ul>
+      <p class="note">The apps are not signed with a paid certificate. On macOS, right-click the app and choose Open the first time. On Windows, choose More info, then Run anyway.</p>
+    </section>
+    <section>
+      <h2>For agents</h2>
+      <p>An AI agent can build a graph, look at frames and export, through desin's MCP server. From a clone of the repo, with the dev server running:</p>
+      <pre><code>claude mcp add desin -- node tools/mcp/server.mjs</code></pre>
+      <p class="note"><a href="https://github.com/Nano-AI/desin/blob/main/tools/mcp/README.md">The tools and a worked example</a></p>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <p><a href="https://github.com/Nano-AI/desin">GitHub</a> <a href="https://github.com/Nano-AI/desin/blob/main/LICENSE">MIT licence</a></p>
+  <p>Demo clip: <a href="https://commons.wikimedia.org/wiki/File:Time-lapse_of_opening_red_rose_isolated_on_black_background.Blooming_red_roses_flower_buds.webm">rose time-lapse</a> by Alex Tr, <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a></p>
+</footer>
+</body>
+</html>

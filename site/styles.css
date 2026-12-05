@@ -1,0 +1,109 @@
+/* desin's front page. The colours, corners and curve are the app's (src/ui/app.css); the page is laid out as the app
+   is: black panes divided by one-pixel lines. Pink is the app's colour for a number and is used once, for the dot. */
+:root {
+  color-scheme: dark;
+  --bg: #000; --surface: #131316; --line: #2c2c31; --text: #fff; --text-2: #a1a1a8; --number: #ff3ea5;
+  --r-card: 10px; --r-control: 8px; --r-field: 4px; --ease: cubic-bezier(.22, 1, .36, 1);
+  --pad: clamp(16px, 2.5vw, 32px); --inset: clamp(20px, 2.2vw, 32px);
+}
+@media (prefers-contrast: more) { :root { --line: #8a8a8a; } }
+
+* { box-sizing: border-box; }
+html { background: var(--bg); color: var(--text); font: 17px/1.5 ui-rounded, "SF Pro Rounded", system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+body { margin: 0; }
+main, footer { max-width: 1440px; margin-inline: auto; padding-inline: var(--pad); }
+h1, h2, p, ul, pre { margin: 0; }
+h2 { font-size: 24px; line-height: 1.2; font-weight: 600; letter-spacing: -.01em; }
+p { max-width: 38em; text-wrap: pretty; }
+a { color: inherit; text-decoration-color: var(--text-2); text-underline-offset: 3px; }
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+code { font: .88em/1 ui-monospace, Menlo, Consolas, monospace; color: var(--text); white-space: nowrap; }
+p code { padding: .15em .4em; background: var(--surface); border-radius: var(--r-field); }
+.note { font-size: 14px; color: var(--text-2); }
+/* the icons' shapes, kept out of the layout (an svg does not obey `hidden`) */
+.sprite { position: absolute; width: 0; height: 0; }
+.icon { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+
+/* a button as in the app's top bar: its icon, then its word; one filled white */
+.button { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 18px 0 14px; background: var(--bg); border: 1px solid var(--line);
+  border-radius: var(--r-control); font-size: 15px; font-weight: 500; text-decoration: none; white-space: nowrap; transition: scale 120ms var(--ease); }
+.button:hover { border-color: var(--text-2); }
+.button:active { scale: .97; }
+.primary, .primary:hover { background: var(--text); border-color: var(--text); color: var(--bg); }
+
+/* the name with the icon's dot; the sentence and the two actions on one line under it; then the app */
+.hero { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 0 32px; padding-top: clamp(28px, 4vw, 56px); }
+h1 { grid-column: 1 / -1; font-size: clamp(64px, 10vw, 136px); line-height: .9; font-weight: 700; letter-spacing: -.045em; }
+h1::before { content: ""; display: inline-block; width: .5em; height: .5em; margin-right: .16em; border-radius: 50%; background: var(--number); }
+.says { max-width: none; margin-top: 20px; font-size: clamp(19px, 1.7vw, 24px); line-height: 1.35; font-weight: 500; }
+.says span { display: inline-block; } /* the sentence breaks at its comma or not at all */
+.actions { display: flex; gap: 8px; }
+.stage { grid-column: 1 / -1; position: relative; aspect-ratio: 2400 / 1355; margin-top: clamp(24px, 3vw, 40px); overflow: hidden; background: var(--bg);
+  border: 1px solid var(--line); border-radius: var(--r-card); }
+.stage:has(a:focus-visible) { outline: 2px solid var(--text); outline-offset: 2px; }
+.stage a { display: block; height: 100%; outline: 0; }
+.stage img, .stage iframe { display: block; width: 100%; height: 100%; }
+/* over the picture, in the middle: a floating layer as the app draws them, the only shadow on the page */
+.chip { position: absolute; left: 50%; top: 50%; translate: -50% -50%; display: flex; align-items: center; gap: 8px; padding: 12px 20px 12px 14px;
+  background: rgb(19 19 22 / .72); backdrop-filter: blur(20px) saturate(160%); border: 1px solid var(--line); border-radius: var(--r-card);
+  box-shadow: 0 8px 24px rgb(0 0 0 / .5); font-size: 15px; font-weight: 500; white-space: nowrap; transition: scale 120ms var(--ease); }
+.stage a:hover .chip { border-color: var(--text-2); }
+.stage a:active .chip { scale: .97; }
+@media (prefers-reduced-transparency: reduce) { .chip { background: var(--surface); backdrop-filter: none; } }
+/* the app's frame lies over the picture, clear until it has loaded */
+.stage iframe { position: absolute; inset: 0; border: 0; opacity: 0; transition: opacity 200ms var(--ease); }
+.stage iframe.on { opacity: 1; }
+.hero .note { grid-column: 1 / -1; max-width: none; margin-top: 12px; }
+
+/* four panes on a grid of five columns, 3 + 2 then 2 + 3; the lines between them are the grid's own colour showing
+   through its gaps */
+.panes, .sheet, .more { display: grid; gap: 1px; overflow: hidden; background: var(--line); border: 1px solid var(--line); border-radius: var(--r-card); }
+.panes { grid-template-columns: repeat(5, 1fr); margin-top: clamp(56px, 8vw, 112px); }
+.panes article { grid-column: span 3; display: flex; flex-direction: column; background: var(--bg); }
+.panes article:nth-child(2), .panes article:nth-child(3) { grid-column: span 2; }
+.words { padding: var(--inset); }
+.words p, .more p { margin-top: 8px; color: var(--text-2); }
+.panes img { display: block; width: 100%; height: auto; margin-top: auto; }
+
+.looks { margin-top: clamp(56px, 8vw, 112px); }
+.sheet { grid-template-columns: repeat(3, 1fr); margin-top: 20px; }
+.sheet video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--bg); }
+.sheet video:focus-visible { outline-offset: -2px; }
+
+.more { grid-template-columns: 3fr 2fr; margin-top: clamp(56px, 8vw, 112px); }
+.more section { padding: var(--inset); background: var(--bg); scroll-margin-top: 16px; }
+.more .button { margin-top: 12px; }
+.more .note { margin-top: 20px; }
+/* the release's files: what each is for, its name, its size */
+#files { max-width: 38em; margin-top: 20px; padding: 0; list-style: none; border-top: 1px solid var(--line); font-size: 14px; }
+#files li { display: flex; align-items: baseline; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+#files span { flex: none; width: 9.5em; color: var(--text-2); }
+#files a { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#files small { flex: none; font-size: inherit; color: var(--text-2); font-variant-numeric: tabular-nums; }
+pre { margin-top: 16px; padding: 12px 14px; background: var(--surface); border-radius: var(--r-control); font-size: 15px; white-space: pre-wrap; overflow-wrap: anywhere; }
+pre code { line-height: 1.5; white-space: inherit; }
+
+footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 32px; padding-block: 40px; font-size: 14px; color: var(--text-2); }
+footer a { color: var(--text); }
+footer p:first-child { display: flex; gap: 24px; }
+
+@media (max-width: 899px) {
+  .hero { grid-template-columns: 1fr; }
+  .actions { margin-top: 20px; flex-wrap: wrap; }
+  /* the app in a narrow frame stacks its panes and needs the height */
+  .stage.live { aspect-ratio: auto; height: 85svh; }
+  .panes { grid-template-columns: 1fr; }
+  .panes article, .panes article:nth-child(2), .panes article:nth-child(3) { grid-column: auto; }
+  /* the canvas with its nodes: on a narrow screen, without the empty band above and below them */
+  .panes article:first-child img { aspect-ratio: 2 / 1; object-fit: cover; }
+  .sheet { grid-template-columns: repeat(2, 1fr); }
+  .more { grid-template-columns: 1fr; }
+  #files li { flex-wrap: wrap; gap: 2px 12px; }
+  #files span { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .button, .chip { transition: opacity 120ms var(--ease); }
+  .button:active, .stage a:active .chip { scale: none; opacity: .7; }
+  .stage iframe { transition-duration: 120ms; }
+}
