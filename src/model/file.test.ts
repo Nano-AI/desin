@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { addNode, addVar, connectParam, createProject, disconnect, plugVar, setCode, setKeys, setParam, setText } from './graph';
+import { addNode, addVar, connectParam, createProject, disconnect, plugVar, setCode, setKeys, setParam, setParamCode, setText } from './graph';
 import { numberValue } from './params';
 import { parseProject, serialise } from './file';
 import { onWire } from './fixtures';
@@ -148,6 +148,14 @@ test.each([
   ['duration above 600', JSON.stringify({ ...createProject(), duration: 601 })],
   ['bpm below 40', JSON.stringify({ ...createProject(), bpm: 39 })],
   ['bpm above 240', JSON.stringify({ ...createProject(), bpm: 241 })],
+  ['a formula on a map', withNodes({ n3: { ...ascii(null), params: { colour: { start: 0, end: null, from: null, code: 't' } } } })],
+  ['a formula on a code node\'s variable', withNodes({ n7: code({ vars: ['x'], params: { x: { start: 0, end: null, from: null, code: 't' } } }) })],
+  ['a formula on a text node\'s variable', withNodes({ n8: text({ vars: ['speed'], params: { speed: { start: 0, end: null, from: null, code: 't' } } }) })],
+  ['a formula on a wired slider', withNodes({ n2: kick(), n1: glitch({ params: { amount: { start: 0.5, end: 1, from: 'n2', code: 't' } } }) })],
+  ['an empty formula', withNodes({ n1: glitch({ params: { amount: { start: 0.5, end: 1, from: null, code: '' } } }) })],
+  ['a formula too long', withNodes({ n1: glitch({ params: { amount: { start: 0.5, end: 1, from: null, code: 't'.repeat(2001) } } }) })],
+  ['a formula that is not text', withNodes({ n1: glitch({ params: { amount: { start: 0.5, end: 1, from: null, code: 5 } } }) })],
+  ['a formula that is null', withNodes({ n1: glitch({ params: { amount: { start: 0.5, end: 1, from: null, code: null } } }) })],
 ])('rejects %s', (_, text) => {
   expect(() => parseProject(text)).toThrow(BAD);
 });
@@ -260,4 +268,26 @@ test('a project with a text node, its template and a number wired into its varia
     params: { size: { start: 28, end: null, from: null }, type: { start: 1, end: null, from: null } } });
   const wired = parseProject(withNodes({ n2: kick(), n8: text({ vars: ['speed'], params: { speed: { start: 2, end: null, from: 'n2' } } }) }));
   expect(wired.nodes.n8.params.speed).toEqual({ start: 2, end: null, from: 'n2' });
+});
+
+test('sliders with formulas of their own survive a round trip; a formula saved with no second mark gets one', () => {
+  const g = onWire(createProject(), { to: 'out', index: 0 }, 'glitch');
+  const a = addNode(g.project, 'add', 10, 20); const r = addNode(a.project, 'text', 30, 40);
+  let p = setParamCode(setParamCode(r.project, g.id, 'amount', 'within(bar, 4, 8)\n* kick'), a.id, 'b', 'beat');
+  p = setParamCode(setParam(p, r.id, 'type', { end: 0.5 }), r.id, 'type', 'x = progress * 2; min(x, 1)');
+  p = setParamCode(p, 'source', 'sound', 't'.repeat(2000));
+  expect(p.nodes[g.id].params.amount).toEqual({ start: 0.5, end: 1, from: null, code: 'within(bar, 4, 8)\n* kick' });
+  expect(parseProject(serialise(p))).toEqual(p);
+  const saved = parseProject(withNodes({ n1: glitch({ params: { amount: { start: 0.5, end: null, from: null, code: 'kick' } } }) }));
+  expect(saved.nodes.n1.params.amount).toEqual({ start: 0.5, end: 1, from: null, code: 'kick' });
+  // a formula that does not compile, or has a loop, is still the person's text: it is kept, and the slider rests at its first mark
+  expect(parseProject(withNodes({ n1: glitch({ params: { amount: { start: 0.5, end: 1, from: null, code: 'for i in 1..2 {' } } }) })).nodes.n1.params.amount.code)
+    .toBe('for i in 1..2 {');
+});
+test('a project without formulas is saved exactly as before: no param holds a code field', () => {
+  const g = onWire(createProject(), { to: 'out', index: 0 }, 'glitch'); const k = addNode(g.project, 'kick', 0, 0);
+  const text = serialise(setParam(connectParam(k.project, k.id, { node: g.id, param: 'amount' }), g.id, 'amount', { start: 0.1 }));
+  const p = parseProject(text);
+  expect(serialise(p)).toBe(text);
+  expect(Object.values(p.nodes).flatMap((n) => Object.values(n.params)).filter((v) => 'code' in v)).toEqual([]);
 });

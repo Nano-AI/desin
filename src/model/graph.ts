@@ -94,7 +94,28 @@ export function connectParam(p: Project, from: NodeId, port: Port): Project {
   // an effect slider gets its second mark, so the wire has somewhere to push it
   const end = isPicture(target) && !d.map && !own && cur.end === null ? secondMark(d, cur.start) : cur.end;
   if (cur.from === from && cur.end === end) return p;
-  return withNode(p, { ...target, params: { ...target.params, [port.param]: { ...cur, end, from } } });
+  // the wire takes the place of a formula the slider held
+  return withNode(p, { ...target, params: { ...target.params, [port.param]: { start: cur.start, end, from } } });
+}
+
+// A slider may hold a formula of its own: any but a map or a variable (a code or text node's formula reads its
+// variables by name already).
+export const takesFormula = (n: GraphNode, d: ParamDef): boolean => !d.map && !n.vars?.includes(d.name);
+
+// A slider's own formula, which moves it as a code node with no variables wired into it would (params.ts): a string
+// sets it in place of the wire, giving a picture node's slider its second mark as a wire does; null or '' takes it
+// away, keeping the marks.
+export function setParamCode(p: Project, node: NodeId, name: string, code: string | null): Project {
+  const n = p.nodes[node];
+  const d = n && paramDefs(n).find((x) => x.name === name);
+  if (!d || !takesFormula(n, d)) return p;
+  const cur = n.params[name], next = code?.slice(0, MAX_CODE) || null;
+  if (next === null) {
+    return cur.code === undefined ? p : withNode(p, { ...n, params: { ...n.params, [name]: { start: cur.start, end: cur.end, from: cur.from } } });
+  }
+  if (cur.code === next) return p;
+  const end = isPicture(n) && cur.end === null ? secondMark(d, cur.start) : cur.end;
+  return withNode(p, { ...n, params: { ...n.params, [name]: { start: cur.start, end, from: null, code: next } } });
 }
 
 export function disconnect(p: Project, at: Edge | Port): Project {

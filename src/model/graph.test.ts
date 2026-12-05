@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import {
   addNode, addVar, allPictures, canMove, connectParam, connectPicture, createProject, disconnect, MAX_NODES, moveNode,
-  needsVideo, pictureOrder, plugVar, removeNode, removeVar, renameVar, setCode, setKeys, setParam, setPosition, setText, validId,
+  needsVideo, pictureOrder, plugVar, removeNode, removeVar, renameVar, setCode, setKeys, setParam, setParamCode, setPosition, setText, validId,
 } from './graph';
 import { MAX_CODE } from './expr';
 import { onWire } from './fixtures';
@@ -445,4 +445,44 @@ test('renaming a text node\'s variable renames it in the holes only, and refuses
   expect(renameVar(setText(p, r.id, 'kmh {speed}'), r.id, 'speed', 'kmh').nodes[r.id].text).toBe('kmh {kmh}');
   const full = setText(p, r.id, `${'x'.repeat(MAX_CODE - 7)}{speed}`);
   expect(renameVar(full, r.id, 'speed', 'speedy')).toBe(full);
+});
+
+test('setParamCode gives a slider a formula of its own in place of its wire, with a second mark on a picture node', () => {
+  const g = onWire(createProject(), { to: 'out', index: 0 }, 'glitch'); const k = addNode(g.project, 'kick', 0, 0);
+  const wired = connectParam(k.project, k.id, { node: g.id, param: 'amount' });
+  const p = setParamCode(wired, g.id, 'amount', 'sin(t)');
+  expect(p.nodes[g.id].params.amount).toEqual({ start: 0.5, end: 1, from: null, code: 'sin(t)' });   // unwired, marks kept
+  expect(setParamCode(g.project, g.id, 'amount', 'kick').nodes[g.id].params.amount).toEqual({ start: 0.5, end: 1, from: null, code: 'kick' });
+  expect(setParamCode(p, g.id, 'amount', 'sin(t)')).toBe(p);
+  expect(setParamCode(p, g.id, 'amount', 'x'.repeat(MAX_CODE + 5)).nodes[g.id].params.amount.code).toHaveLength(MAX_CODE);
+  // null, or an empty box, takes it away and leaves the marks; the field is gone, not undefined
+  for (const gone of [null, '']) {
+    const q = setParamCode(p, g.id, 'amount', gone);
+    expect(q.nodes[g.id].params.amount).toStrictEqual({ start: 0.5, end: 1, from: null });
+    expect(setParamCode(q, g.id, 'amount', gone)).toBe(q);
+  }
+  // the marks move as ever, and keep the formula
+  expect(setParam(p, g.id, 'amount', { start: 0.1 }).nodes[g.id].params.amount).toEqual({ start: 0.1, end: 1, from: null, code: 'sin(t)' });
+  // a number node's param keeps one mark
+  const a = addNode(p, 'add', 0, 0);
+  expect(setParamCode(a.project, a.id, 'b', 'beat').nodes[a.id].params.b).toEqual({ start: 0, end: null, from: null, code: 'beat' });
+});
+test('a map, a variable, an unknown param or node take no formula; a wire into a slider takes the formula\'s place', () => {
+  const a = onWire(createProject(), { to: 'out', index: 0 }, 'ascii'); const c = addNode(a.project, 'code', 0, 0);
+  const r = addNode(addVar(c.project, c.id, 'x'), 'text', 0, 0); const k = addNode(addVar(r.project, r.id, 'speed'), 'kick', 0, 0);
+  const p = k.project;
+  expect(setParamCode(p, a.id, 'colour', 't')).toBe(p);        // a map
+  expect(setParamCode(p, c.id, 'x', 't')).toBe(p);             // a code node's variable
+  expect(setParamCode(p, r.id, 'speed', 't')).toBe(p);             // a text node's variable
+  expect(setParamCode(p, a.id, 'nope', 't')).toBe(p);
+  expect(setParamCode(p, a.id, 'constructor', 't')).toBe(p);
+  expect(setParamCode(p, 'ghost', 'size', 't')).toBe(p);
+  // a text node's own sliders, and the video's sound, take one
+  expect(setParamCode(p, r.id, 'type', 'progress').nodes[r.id].params.type.code).toBe('progress');
+  expect(setParamCode(p, 'source', 'sound', 'kick').nodes.source.params.sound.code).toBe('kick');
+  // a number or a picture wired in removes the formula and keeps the marks
+  const f = setParam(setParamCode(p, a.id, 'size', 'beat'), a.id, 'size', { end: 30 });
+  expect(connectParam(f, k.id, { node: a.id, param: 'size' }).nodes[a.id].params.size).toStrictEqual({ start: 12, end: 30, from: k.id });
+  expect(connectParam(f, 'source', { node: a.id, param: 'size' }).nodes[a.id].params.size).toStrictEqual({ start: 12, end: 30, from: 'source' });
+  expect(disconnect(f, { node: a.id, param: 'size' })).toBe(f);   // a formula is no wire
 });

@@ -6,7 +6,7 @@ import {
   toggleRamp, unwire, usable, openProject, restore, undo, redo, newProject, sortDrop, missingSong, stillSize,
   wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad, hint, spacePlays, scrub, snap, searchNodes,
   wireTargets, addToLibrary, removeFromLibrary, relink, openMedia, useFromLibrary, saveProject, dragItem, dropItem, windowDrag,
-  openDroppedPaths, loadSong, OFFER, videoSound,
+  openDroppedPaths, loadSong, OFFER, videoSound, setSliderFormula, foldCode, canFold, pullFormula,
 } from './actions';
 import { readPath } from './desktop';
 import { idOf, setBackend, type Backend, type Item, type Kind } from './library';
@@ -15,15 +15,17 @@ import { GROUP, HINT } from './words';
 import { compile, MAX_CODE } from '../model/expr';
 import { SCRIPT_WORDS } from './CodeEditor';
 import { createProject, MAX_NODES, needsVideo } from '../model/graph';
+import { drivesOf, numberValue } from '../model/params';
 import { serialise } from '../model/file';
 import { EFFECTS, REGISTRY } from '../model/registry';
 import { PACK } from '../effects';
 import { TEMPLATES } from '../model/templates';
-import type { NodeId, NodeType, PictureType, Project } from '../model/types';
+import type { NodeId, NodeType, PictureType, Project, Timing } from '../model/types';
 import { media, timing } from './media';
 import { GROUPS, movedFrom, rings, type Point } from './Picker';
 import { curve } from './Plot';
 import { format, Slider } from './Slider';
+import { Knob } from './Knobs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { clockText, lengthText, shouldCommit } from './Timeline';
@@ -190,6 +192,8 @@ test("the video's own sound is decoded for the export only when its slider can b
   expect(videoSound()).toBeNull();
   wire(add('kick', 0, 0), { node: 'source', param: 'sound' });
   expect(videoSound()).not.toBeNull();                               // wired
+  setSliderFormula('source', 'sound', 'kick');
+  expect(videoSound()).not.toBeNull();                               // a formula of its own
   media.video = null;
   expect(videoSound()).toBeNull();                                   // a picture has no sound
 });
@@ -1064,6 +1068,7 @@ test('R4: undo keys are left to the fields you type in', () => {
   // the formula box takes words the browser never saw typed: its undo is the app's; a text node's box keeps to the same
   expect(hasOwnUndo('textarea', 'textarea', 'formula')).toBe(false);
   expect(hasOwnUndo('textarea', 'textarea', 'Text')).toBe(false);
+  expect(hasOwnUndo('textarea', 'textarea', 'amount formula')).toBe(false);   // a slider's formula box: the same
   expect(hasOwnUndo('input', 'text', 'formula')).toBe(true);
   expect(hasOwnUndo('input', 'number')).toBe(true);
   expect(hasOwnUndo('input', 'text')).toBe(true);
@@ -1509,4 +1514,102 @@ test('each file relink looks for stands alone: a song that cannot be read leaves
   waiting[0](); await run;
   expect(media.sourceFile?.name).toBe('clip.mp4');
   expect(missingSong()).toBe('beat.wav');
+});
+
+test('a slider\'s formula, typed, is one undo step a burst; taking it away is another', () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(5000);
+  const g = onOut('glitch');
+  const amount = () => store.get().project.nodes[g].params.amount;
+  for (const typed of ['k', 'ki', '', 'k', 'kick']) setSliderFormula(g, 'amount', typed);
+  expect(amount()).toEqual({ start: 0.5, end: 1, from: null, code: 'kick' });
+  setSliderFormula(g, 'amount', null);
+  expect(amount()).toStrictEqual({ start: 0.5, end: 1, from: null });
+  undo(); expect(amount().code).toBe('kick');
+  undo(); expect(amount()).toStrictEqual({ start: 0.5, end: null, from: null });
+  redo(); redo(); expect(amount()).toStrictEqual({ start: 0.5, end: 1, from: null });
+  now.mockRestore();
+});
+
+const SONG: Timing = { bpm: 120, firstBeat: 0, songOffset: 0, hits: { kick: [0.6, 1.1, 2.3], snare: [], hat: [] } };
+test('a code node with no variables moves into the sliders it drives, which keep their marks and values, in one undo step', () => {
+  const g = onOut('glitch'), r = add('text', 0, 0), a = add('add', 0, 0), c = add('code', 0, 0);
+  const code = 'within(bar, 0.25, 1) * kick';
+  setCodeText(c, code);
+  wire(c, { node: g, param: 'amount' }); setSlider(g, 'amount', { start: 0.2, end: 0.8 });
+  wire(c, { node: r, param: 'type' }); wire(c, { node: a, param: 'a' });
+  const before = store.get().project, steps = history.undo.length;
+  const values = (p: Project) => [0, 0.7, 1.2, 2.4].flatMap((t) =>
+    [drivesOf(p, g, t, SONG).amount.value, drivesOf(p, r, t, SONG).type.value, numberValue(p, a, t, SONG)]);
+  expect(canFold(c)).toBe(true);
+  expect(foldCode(c)).toBe(true);
+  const p = store.get().project;
+  expect(p.nodes[c]).toBeUndefined();
+  expect(p.nodes[g].params.amount).toEqual({ start: 0.2, end: 0.8, from: null, code });
+  expect(p.nodes[r].params.type).toEqual({ start: 1, end: 0, from: null, code });   // type starts at its max: its second mark is the min
+  expect(p.nodes[a].params.a).toEqual({ start: 0, end: null, from: null, code });
+  expect(values(p)).toEqual(values(before));
+  expect(values(p).some((v) => v !== values(p)[0])).toBe(true);   // the values move
+  expect(history.undo).toHaveLength(steps + 1);
+  undo(); expect(store.get().project).toEqual(before);
+});
+test('a code node with variables, a loop or a formula that does not work, or one feeding a variable or nothing, stays', () => {
+  const driving = (code: string) => {
+    const id = add('code', 0, 0);
+    setCodeText(id, code);
+    wire(id, { node: add('glitch', 0, 0), param: 'amount' });
+    return id;
+  };
+  const vars = driving('a * 2'); addVariable(vars);
+  const intoCode = driving('beat'); wire(intoCode, { node: add('code', 0, 0), param: '+' });
+  const intoText = driving('beat'); wire(intoText, { node: add('text', 0, 0), param: '+' });
+  const loop = driving('n = 0\nfor i in 1..4 { n += i }\nn'), broken = driving('sin('), alone = add('code', 0, 0);
+  const kick = add('kick', 0, 0); wire(kick, { node: add('glitch', 0, 0), param: 'amount' });
+  for (const id of [vars, intoCode, intoText, loop, broken, alone, kick, 'ghost']) {
+    const p = store.get().project;
+    expect(canFold(id), id).toBe(false);
+    expect(foldCode(id), id).toBe(false);
+    expect(store.get().project).toBe(p);
+  }
+});
+test('a slider\'s formula pulled out is a code node beside it, wired in, the marks kept, in one undo step', () => {
+  const g = onOut('glitch'); place(g, 480, 96);
+  setSliderFormula(g, 'amount', 'kick * 2'); setSlider(g, 'amount', { start: 0.2 });
+  const before = store.get().project, steps = history.undo.length;
+  const c = pullFormula(g, 'amount');
+  const p = store.get().project;
+  expect(p.nodes[c]).toMatchObject({ type: 'code', code: 'kick * 2', vars: [] });
+  expect(p.nodes[c].x).toBeLessThan(480);
+  expect(p.nodes[g].params.amount).toStrictEqual({ start: 0.2, end: 1, from: c });
+  for (const t of [0.5, 0.6, 0.8]) expect(drivesOf(p, g, t, SONG)).toEqual(drivesOf(before, g, t, SONG));
+  expect(store.get().selected).toBe(c);
+  expect(history.undo).toHaveLength(steps + 1);
+  undo(); expect(store.get().project).toEqual(before);
+  // a slider with no formula, or none to pull out of, gives nothing
+  const back = store.get().project;
+  for (const [node, param] of [[g, 'nope'], ['source', 'sound'], ['ghost', 'amount']]) {
+    expect(pullFormula(node, param)).toBe('');
+    expect(store.get().project).toBe(back);
+  }
+});
+
+test('a slider holding a formula shows it in a box, with the parser\'s message under it, between low and high', () => {
+  const g = onOut('glitch'), a = add('add', 0, 0);
+  const row = (node: NodeId, param: string) => {
+    const p = store.get().project, n = p.nodes[node];
+    return renderToStaticMarkup(createElement(Knob, { project: p, node: n, d: shownParams(n).find((d) => d.name === param)! }));
+  };
+  setSliderFormula(g, 'amount', 'sin(');
+  const html = row(g, 'amount');
+  expect(html).toMatch(/<button class="word" aria-pressed="true"><svg [^>]*>.*?<\/svg><span>Formula<\/span><\/button><textarea class="formula" aria-label="amount formula"[^>]*>sin\(<\/textarea>/);
+  expect(html).toContain('<span class="error">line 1: missing bracket</span>');
+  expect(html).toContain('<span>Pull out as a node</span>');
+  expect(html.match(/aria-label="amount (low|high)"/g)).toEqual(['aria-label="amount low"', 'aria-label="amount high"']);
+  expect(html).not.toContain('Over time');
+  setSliderFormula(g, 'amount', 'for i in 1..2 { i }');
+  expect(row(g, 'amount')).toContain('<span class="error">Loops need a code node.</span>');
+  setSliderFormula(g, 'amount', 'beat');
+  expect(row(g, 'amount')).not.toContain('class="error"');
+  // a number node takes the value as it is: no slider
+  setSliderFormula(a, 'a', 'beat');
+  expect(row(a, 'a')).not.toContain('type="range"');
 });

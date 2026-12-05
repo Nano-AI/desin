@@ -1,9 +1,10 @@
-import { useRef } from 'react';
-import { MAX_CODE } from '../model/expr';
-import { REGISTRY } from '../model/registry';
-import type { Edge, NodeId, Port } from '../model/types';
-import { nameOf, setTemplate, shownParams, unwire, wire, wireOptions } from './actions';
+import { useRef, useState } from 'react';
+import { compile, MAX_CODE } from '../model/expr';
+import { REGISTRY, type ParamDef } from '../model/registry';
+import type { Edge, GraphNode, NodeId, Port, Project } from '../model/types';
+import { canFold, foldCode, nameOf, pullFormula, setSliderFormula, setTemplate, shownParams, unwire, wire, wireOptions } from './actions';
 import { CodeEditor, WordList } from './CodeEditor';
+import { Icon } from './icons';
 import { KeysEditor } from './KeysEditor';
 import { Plot } from './Plot';
 import { Slider } from './Slider';
@@ -16,6 +17,51 @@ import { HINT } from './words';
 const wireList = (at: Edge | Port, label: string, value: NodeId | null) => (
   <WireList label={label} value={value} options={wireOptions(at)} onChange={(id) => (id === null ? unwire(at) : wire(id, at))} />
 );
+
+// A param's row. A slider shows its marks: start and end over the clip, or low and high while a number or its own formula
+// moves it (dark and bright for a picture). A map, and a number node's param that a number or a formula fills as it is,
+// show only what fills them. Any slider but a variable (which Variables shows) may hold a formula, typed in a box in
+// place of the wire list. `open`: Formula was pressed and nothing typed yet, so the empty box stays until it is left;
+// `keep`: Formula is being pressed, so leaving the box for it does not close it only for the press to open it again.
+export function Knob({ project, node, d }: { project: Project; node: GraphNode; d: ParamDef }) {
+  const [open, setOpen] = useState(false);
+  const keep = useRef(false);
+  const prm = node.params[d.name], code = prm.code;
+  const number = REGISTRY[node.type].family === 'number';
+  const from = prm.from === null ? null : REGISTRY[project.nodes[prm.from].type].family;
+  const shown = code !== undefined || open;
+  const toggle = !d.map && (
+    <button className="word" aria-pressed={shown} onPointerDown={() => { keep.current = true; }}
+      onClick={() => { keep.current = false; setOpen(!shown); if (shown) setSliderFormula(node.id, d.name, null); }}>
+      <Icon name="maths" size={16} /><span>Formula</span>
+    </button>
+  );
+  // emptied, the formula is gone (the model keeps none empty); left empty, the box goes too
+  const fill = shown
+    ? <textarea className="formula" aria-label={`${d.name} formula`} spellCheck={false} wrap="off" autoFocus={open}
+        rows={Math.min(12, (code ?? '').split('\n').length)} maxLength={MAX_CODE} value={code ?? ''}
+        onChange={(e) => setSliderFormula(node.id, d.name, e.target.value)} onBlur={() => { if (!keep.current) setOpen(false); }} />
+    : wireList({ node: node.id, param: d.name }, `${d.name} wire`, prm.from);
+  // the parser's message, as the formula box gives it; a loop works only in a code node
+  const c = code === undefined ? null : compile(code);
+  const error = !c || (c.ok && !c.loops) ? null : c.ok ? 'Loops need a code node.' : `line ${c.line}: ${c.error}`;
+  const below = code !== undefined && (
+    <div className="note">
+      {error && <span className="error">{error}</span>}
+      <button className="word" onClick={() => pullFormula(node.id, d.name)}><Icon name="earlier" size={16} /><span>Pull out as a node</span></button>
+    </div>
+  );
+  if (d.map || (number && (from !== null || shown))) {
+    return <div className="slider" role="group" aria-label={d.name}><div className="head"><span>{d.name}</span>{toggle}{fill}</div>{below}</div>;
+  }
+  const marks: [string, string] | null = number ? null
+    : from === 'picture' ? ['dark', 'bright'] : from === 'number' || code !== undefined ? ['low', 'high'] : prm.end !== null ? ['start', 'end'] : null;
+  return (
+    <Slider node={node.id} def={d} param={prm} marks={marks} ramp={!number && from === null && code === undefined} below={below}>
+      {toggle}{fill}
+    </Slider>
+  );
+}
 
 export function Knobs() {
   const project = useApp((s) => s.project);
@@ -47,27 +93,17 @@ export function Knobs() {
       {/* a code or text node's variables, with their names, above the formula or the text that reads them */}
       {node.vars && <Variables key={`vars-${node.id}`} node={node} />}
       {node.type === 'code' && <CodeEditor ref={formula} node={node} />}
+      {node.type === 'code' && canFold(node.id) && <button className="fold" onClick={() => foldCode(node.id)}>
+        <Icon name="later" size={16} /><span>Move into sliders</span>
+      </button>}
       {node.type === 'text' && <section className="template">
         <h3>Text</h3>
         <textarea aria-label="Text" spellCheck={false} wrap="off" rows={Math.min(12, Math.max(3, (node.text ?? '').split('\n').length))}
           maxLength={MAX_CODE} value={node.text ?? ''} onChange={(e) => setTemplate(node.id, e.target.value)} />
       </section>}
-      {node.type !== 'code' && shownParams(node).filter((d) => !node.vars?.includes(d.name)).map((d) => {
-        const prm = node.params[d.name];
-        const from = prm.from === null ? null : REGISTRY[project.nodes[prm.from].type].family;
-        const select = wireList({ node: node.id, param: d.name }, `${d.name} wire`, prm.from);
-        // a map has no slider, and a number node uses a wired number as it is
-        if (d.map || (def.family === 'number' && from !== null)) {
-          return <div key={d.name} className="slider" role="group" aria-label={d.name}><div className="head"><span>{d.name}</span>{select}</div></div>;
-        }
-        const marks: [string, string] | null = def.family === 'number' ? null
-          : from === 'picture' ? ['dark', 'bright'] : from === 'number' ? ['low', 'high'] : prm.end !== null ? ['start', 'end'] : null;
-        return (
-          <Slider key={d.name} node={node.id} def={d} param={prm} marks={marks} ramp={def.family === 'picture' && from === null}>
-            {select}
-          </Slider>
-        );
-      })}
+      {/* keyed by node too, so a row's open box stays with its node */}
+      {node.type !== 'code' && shownParams(node).filter((d) => !node.vars?.includes(d.name))
+        .map((d) => <Knob key={`${node.id} ${d.name}`} project={project} node={node} d={d} />)}
       {/* the word list is reference: last, after the inputs a formula reads */}
       {node.type === 'code' && <WordList node={node} formula={formula} />}
     </div>

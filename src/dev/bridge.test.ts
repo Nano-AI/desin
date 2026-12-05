@@ -79,3 +79,35 @@ test('aliases carry over between calls, cannot be taken twice, and go with their
   expect(third.aliases).toEqual({ b: first.aliases.b });
   expect(nodes().out.inputs).toEqual(['source']);   // a removed one-input effect is bridged
 });
+
+test('drive puts a formula of its own into a slider in place of a wire, as one undo step with the rest', () => {
+  const before = store.get().project;
+  const r = runOps(actions, [
+    { op: 'add', as: 'k', type: 'kick' }, { op: 'add', as: 'g', type: 'glow' }, { op: 'add', as: 'a', type: 'add' },
+    { op: 'drive', from: 'k', node: 'g', slider: 'amount' },
+    { op: 'drive', formula: 'within(bar, 4, 8) * kick', node: 'g', slider: 'amount', start: 0.1, end: 0.9 },
+    { op: 'drive', formula: 'beat', node: 'a', slider: 'a' },
+  ], {});
+  expect(r.error).toBeNull();
+  const id = r.aliases;
+  expect(nodes()[id.g].params.amount).toEqual({ start: 0.1, end: 0.9, from: null, code: 'within(bar, 4, 8) * kick' });
+  expect(nodes()[id.a].params.a).toEqual({ start: 0, end: null, from: null, code: 'beat' });
+  expect(history.undo).toEqual([before]);
+  // a wire takes the formula's place again
+  expect(runOps(actions, [{ op: 'drive', from: 'k', node: 'g', slider: 'amount' }], id).error).toBeNull();
+  expect(nodes()[id.g].params.amount).toStrictEqual({ start: 0.1, end: 0.9, from: id.k });
+});
+
+test('a formula that does not work, a loop, a map and a variable are refused for drive', () => {
+  const id = runOps(actions, [
+    { op: 'add', as: 'k', type: 'kick' }, { op: 'add', as: 'g', type: 'glow' }, { op: 'add', as: 'd', type: 'displace' },
+    { op: 'add', as: 'c', type: 'code', formula: 'x * 2', vars: { x: 'k' } },
+  ], {}).aliases;
+  const one = (op: Op) => runOps(actions, [op], id).error;
+  const p = store.get().project;
+  expect(one({ op: 'drive', formula: 'sin(', node: 'g', slider: 'amount' })).toBe('formula: missing bracket (line 1, character 5)');
+  expect(one({ op: 'drive', formula: 'for i in 1..2 { i }', node: 'g', slider: 'amount' })).toMatch(/^Loops need a code node/);
+  expect(one({ op: 'drive', formula: 'beat', node: 'd', slider: 'by' })).toMatch(/'by' on displace n\d+ takes only a picture/);
+  expect(one({ op: 'drive', formula: 'beat', node: 'c', slider: 'x' })).toMatch(/^'x' is a variable of code n\d+: it takes a number node, not a formula/);
+  expect(store.get().project).toBe(p);
+});

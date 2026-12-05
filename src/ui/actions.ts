@@ -1,12 +1,12 @@
 import { analyse, type Analysis } from '../audio/analyse';
 import type * as Exporter from '../export/exportMp4';
-import { MAX_CODE } from '../model/expr';
+import { compile, MAX_CODE } from '../model/expr';
 import { parseProject, serialise } from '../model/file';
 import {
   addNode, addVar, connectParam, connectPicture, disconnect, MAX_NODES, moveNode, needsVideo, plugVar, removeNode, removeVar, renameVar,
-  setCode, setKeys, setParam, setPosition, setText,
+  setCode, setKeys, setParam, setParamCode, setPosition, setText,
 } from '../model/graph';
-import { makeRoom, tidy } from '../model/layout';
+import { freeSpot, makeRoom, tidy } from '../model/layout';
 import { EFFECTS, MAKERS, NUMBERS, paramDefs, REGISTRY, type NodeDef, type ParamDef } from '../model/registry';
 import { TEMPLATES } from '../model/templates';
 import type { Edge, Key, NodeId, NodeType, Port, Project } from '../model/types';
@@ -88,9 +88,9 @@ export const undo = () => step(true);
 export const redo = () => step(false);
 // A field that keeps the browser's own undo: a textarea, or an input typed into (a slider has no undo of its own). Not
 // the formula box: the word list puts text in it that the browser never saw typed, so there undo is the app's; nor a
-// text node's box, which undoes as the formula box does.
+// text node's box or a slider's formula box ('<slider> formula'), which undo as the formula box does.
 export const hasOwnUndo = (tag: string, type: string, label: string | null = null): boolean =>
-  (tag === 'textarea' && label !== 'formula' && label !== 'Text') || (tag === 'input' && !['range', 'checkbox', 'button'].includes(type));
+  (tag === 'textarea' && label !== 'Text' && !/(^| )formula$/.test(label ?? '')) || (tag === 'input' && !['range', 'checkbox', 'button'].includes(type));
 // Space plays and pauses from the page, the canvas pane and the timeline, whose scrub bar is a range input. A field, a
 // button (Space presses it), a card or a wire (the canvas selects them with Space), the panel, a menu and a dialog keep
 // the key. closest: the focused element's own, to look round it.
@@ -287,6 +287,43 @@ export function scrub(node: NodeId, name: string, from: number, dx: number, fine
   const d = n && paramDefs(n).find((x) => x.name === name);
   if (d) setSlider(node, name, { start: snap(from + dx * d.step * (fine ? 0.1 : 1), d) });
 }
+// A slider's own formula, typed: one undo step a burst, as the formula box's; null takes it away, a step of its own
+export function setSliderFormula(node: NodeId, param: string, code: string | null): void {
+  commit(setParamCode(now(), node, param, code), {}, code === null ? '' : `formula:${node}:${param}`);
+}
+// A code node with no variables and a formula that works without a loop, driving sliders only (one at least): each of
+// them takes the formula, keeping its marks, and the node goes. p when refused.
+function folded(p: Project, id: NodeId): Project {
+  const n = p.nodes[id];
+  const c = n?.type === 'code' && !n.vars?.length ? compile(n.code ?? '') : null;
+  if (!c?.ok || c.loops) return p;
+  let q = p;
+  for (const m of Object.values(p.nodes)) {
+    for (const [param, v] of Object.entries(m.params)) {
+      if (v.from !== id) continue;
+      const r = setParamCode(q, m.id, param, n.code!);
+      if (r === q) return p;   // a variable: it takes none
+      q = r;
+    }
+  }
+  return q === p ? p : removeNode(q, id);
+}
+export const canFold = (node: NodeId): boolean => folded(now(), node) !== now();
+// one undo step; false, with nothing changed, when refused. The first node that took the formula is selected.
+export function foldCode(node: NodeId): boolean {
+  const p = now(), q = folded(p, node);
+  const took = Object.keys(q.nodes).find((id) => q.nodes[id] !== p.nodes[id]) ?? null;
+  return commit(q, { selected: took });
+}
+// The reverse: a new code node holding the slider's formula, beside its node (to its left, where it feeds from), wired
+// into the slider in the formula's place, the marks kept; selected. '' when there is no formula or no room.
+export function pullFormula(node: NodeId, param: string): NodeId {
+  const p = now(), n = p.nodes[node], code = n?.params[param]?.code;
+  if (code === undefined) return '';
+  const at = freeSpot(p, 'code', n.x - 240, n.y);
+  const { project, id } = addNode(p, 'code', at.x, at.y);
+  return id && commit(connectParam(setCode(project, id, code), id, { node, param }), { selected: id }) ? id : '';
+}
 export function toggleRamp(node: NodeId, name: string): void {
   const { start, end } = now().nodes[node].params[name];
   commit(setParam(now(), node, name, { end: end === null ? start : null }));
@@ -409,12 +446,12 @@ async function decode(file: File, rate = 44100): Promise<AudioBuffer | null> {
 }
 
 // The video's own sound for an export, decoded at the song's rate (48000 with no song), when the source's sound slider
-// can be above 0 (wired, or set or ramped above 0) and the song is not that sound already; else null, as for a video with
-// no sound or one that fails to decode. Null at once, not a promise, when there is nothing to decode, so such an export
-// starts as it always did.
+// can be above 0 (wired, moved by its own formula, or set or ramped above 0) and the song is not that sound already;
+// else null, as for a video with no sound or one that fails to decode. Null at once, not a promise, when there is
+// nothing to decode, so such an export starts as it always did.
 export function videoSound(): Promise<AudioBuffer | null> | null {
   const s = now().nodes.source.params.sound;
-  const on = s.from !== null || s.start > 0 || (s.end ?? 0) > 0;
+  const on = s.from !== null || s.code !== undefined || s.start > 0 || (s.end ?? 0) > 0;
   return on && media.video && media.sourceFile && media.songFrom !== 'video' ? decode(media.sourceFile, media.songBuffer?.sampleRate ?? 48000) : null;
 }
 

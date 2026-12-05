@@ -85,6 +85,9 @@ test('every tool checks its arguments before the app is asked', async () => {
     ['desin_build', { ops: [{ op: 'fly' }] }, 'arguments.ops[0].op must be one of add, wire, drive, set, remove, tidy'],
     ['desin_build', { ops: [{ op: 'tidy' }, { op: 'wire', from: 'a' }] }, 'ops[1] (wire) needs to. Nothing was applied.'],
     ['desin_build', { ops: [{ op: 'tidy', node: 'a' }] }, 'ops[0] (tidy) takes nothing else, not node'],
+    ['desin_build', { ops: [{ op: 'drive', node: 'g', slider: 'amount' }] }, 'ops[0] (drive) needs exactly one of from and formula. Nothing was applied.'],
+    ['desin_build', { ops: [{ op: 'drive', from: 'k', formula: 'kick', node: 'g', slider: 'amount' }] }, 'ops[0] (drive) needs exactly one of from and formula.'],
+    ['desin_build', { ops: [{ op: 'drive', formula: 3, node: 'g', slider: 'amount' }] }, 'arguments.ops[0].formula must be a string'],
     ['desin_build', { ops: [{ op: 'add', type: 'glow', as: '9lives' }] }, 'arguments.ops[0].as is not valid'],
     ['desin_build', { ops: [{ op: 'add', type: 'glow', sliders: { amount: 'high' } }] }, 'arguments.ops[0].sliders.amount must be a number'],
     ['desin_build', { ops: [{ op: 'wire', from: 'a', to: 'b', input: 2 }] }, 'arguments.ops[0].input must be from 0 to 1'],
@@ -259,4 +262,13 @@ test('the guide lists the app\'s own word list, with each function\'s arguments'
   expect(guide).toContain('within(_, _, _)');
   expect(guide).toContain('pulse(_, _)');
   expect(guide.indexOf('THE APP\'S WORD LIST')).toBeLessThan(guide.indexOf('TEXT\n'));
+});
+
+test('drive takes a formula in place of from, and the guide says so', async () => {
+  const app = fakeApp();
+  const op = { op: 'drive', formula: 'within(bar, 4, 8)', node: 'pick', slider: 'pick', start: 0, end: 1 };
+  expect((await tool(app, 'desin_build', { ops: [op] })).isError).toBeUndefined();
+  expect(app.sent[0].args.ops).toEqual([op]);
+  const guide = (await tool(fakeApp(), 'desin_guide', {})).content[0].text;
+  expect(guide).toContain("drive with formula in place of from");
 });

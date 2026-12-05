@@ -86,20 +86,21 @@ export function NodeCard({ id }: NodeProps) {
       {node.type !== 'out' && <Handle id="out" type="source" position={Position.Right} className={`port ${def.family}${fit('out')}`} {...OUT}
         style={{ top: picture ? HEAD + THUMB / 2 : HEAD / 2 }} />}
       {shownParams(node).map((d) => {
-        const { start, end, from } = node.params[d.name];
+        const { start, end, from, code } = node.params[d.name];
         const kind = from === null ? '' : ` from-${REGISTRY[project.nodes[from].type].family}`;
-        // only a value of its own, not moving between two marks, is dragged
-        const free = from === null && end === null && !d.map;
+        // only a value of its own, not moving between two marks nor moved by a formula, is dragged
+        const free = from === null && code === undefined && end === null && !d.map;
         return (
           <div key={d.name} className="row">
             <Handle id={`p:${d.name}`} type="target" position={Position.Left}
               className={`port param${d.map ? ' map' : ''}${kind}${fit(`p:${d.name}`)}`}
               {...(d.map ? MAP_IN : NUMBER_IN)} />
             <span>{d.name}</span>
-            <span className={`value${kind}${free ? ' nodrag nopan' : ''}`}
+            {/* a formula of its own reads as a wired number does, in the number's colour, cut short with an ellipsis */}
+            <span className={`value${code === undefined ? kind : ' from-number'}${free ? ' nodrag nopan' : ''}`}
               onPointerDown={free ? (e) => startScrub(e, id, d.name, start) : undefined}>
-              {from !== null ? nameOf(project, from)
-                : d.map ? '' : end === null ? format(start, d.step) : `${format(start, d.step)} → ${format(end, d.step)}`}
+              {code ?? (from !== null ? nameOf(project, from)
+                : d.map ? '' : end === null ? format(start, d.step) : `${format(start, d.step)} → ${format(end, d.step)}`)}
             </span>
           </div>
         );

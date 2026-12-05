@@ -42,7 +42,7 @@ Environment:
 | `desin_guide` | A short guide: the graph, how numbers drive sliders, formulas (with the app's word list), text templates, sections, the order of work. Call it first. |
 | `desin_node_types` | Every node type with its group, label, hint, picture inputs, sliders (name, low..high, step, default) and maps. Optional `group`. |
 | `desin_new_project` | Starts an empty project (source into out), loads `video` and `song` (absolute paths) and waits until they are loaded and analysed. Applies `bpm`, `firstBeat` and `duration` if given. Returns duration, bpm, first beat and frame size. |
-| `desin_build` | `ops`, run in order as one undo step: `add`, `wire`, `drive`, `set`, `remove`, `tidy`. It stops at the first bad op and says why. Aliases (`as`) last until the next new or opened project. |
+| `desin_build` | `ops`, run in order as one undo step: `add`, `wire`, `drive`, `set`, `remove`, `tidy`. `drive` takes `from` (a node) or `formula` (the slider's own, in place of a code node and its wire). It stops at the first bad op and says why. Aliases (`as`) last until the next new or opened project. |
 | `desin_get_project` | The project JSON and the aliases. |
 | `desin_open_project` | Opens a project file (`path`), optionally with `video` and `song`. |
 | `desin_save_project` | Writes the project JSON to `path` (`overwrite` to replace a file). |
@@ -70,11 +70,10 @@ Each step is one tool call. A kick flash on the video, a caption over it, and a 
   { "op": "drive", "from": "kick", "node": "glow", "slider": "amount", "start": 0.1, "end": 0.9 },
   { "op": "add", "as": "ascii", "type": "ascii" },
   { "op": "wire", "from": "glow", "to": "ascii" },
-  { "op": "add", "as": "section", "type": "code", "formula": "within(bar, 4, 8)" },
   { "op": "add", "as": "pick", "type": "switch" },
   { "op": "wire", "from": "glow", "to": "pick", "input": 0 },
   { "op": "wire", "from": "ascii", "to": "pick", "input": 1 },
-  { "op": "drive", "from": "section", "node": "pick", "slider": "pick", "start": 0, "end": 1 },
+  { "op": "drive", "formula": "within(bar, 4, 8)", "node": "pick", "slider": "pick", "start": 0, "end": 1 },
   { "op": "add", "as": "words", "type": "text", "text": "BAR {floor(bar) + 1}\nKICK {k * 100}%", "vars": { "k": "kick" }, "sliders": { "size": 36 } },
   { "op": "add", "as": "over", "type": "mix", "sliders": { "mode": 1, "amount": 1 } },
   { "op": "wire", "from": "pick", "to": "over", "input": 0 },

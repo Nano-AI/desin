@@ -58,14 +58,27 @@ function loopShare(p: Project): number {
 // then its value (so a number read twice is worked out once).
 type Seen = Map<NodeId, number>;
 
+// A slider's own formula at time t: what a code node with no variables holding it gives (compute), or null where it does
+// not compile or has a loop (loops need a code node, so the loop budget counts code nodes only).
+function formulaAt(p: Project, code: string, t: number, timing: Timing): number | null {
+  const c = compile(code);
+  if (!c.ok || c.loops) return null;
+  spend(32 + code.length);   // as value() spends for that code node
+  return finite(c.run(builtins(p, t, timing)));
+}
+
 function param(p: Project, n: GraphNode, name: string, t: number, timing: Timing, seen: Seen): number {
   const prm = n.params[name];
   const d = paramDefs(n).find((x) => x.name === name)!;
-  const v = prm.from === null ? progress(p, t) : value(p, prm.from, t, timing, seen);
+  // what moves it: its own formula, or the number wired in; null for neither, and for a formula that does not work,
+  // which leaves it at its first mark
+  const by = prm.code !== undefined ? formulaAt(p, prm.code, t, timing) : prm.from === null ? null : value(p, prm.from, t, timing, seen);
   let out: number;
   // a number node's params, and a variable on any node, take a wired number as it is
-  if (REGISTRY[n.type].family === 'number' || n.vars?.includes(name)) out = prm.from === null ? prm.start : v;
-  else out = prm.from === null && prm.end === null ? prm.start : prm.start + ((prm.end ?? d.max) - prm.start) * v;
+  if (REGISTRY[n.type].family === 'number' || n.vars?.includes(name)) out = by ?? prm.start;
+  // with nothing moving it, two marks mean the start and end of the clip
+  else if (by === null) out = prm.end === null || prm.code !== undefined ? prm.start : prm.start + (prm.end - prm.start) * progress(p, t);
+  else out = prm.start + ((prm.end ?? d.max) - prm.start) * by;
   return clamp(finite(out), d.min, d.max);
 }
 

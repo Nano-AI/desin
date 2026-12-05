@@ -58,7 +58,7 @@ export function validate(s, v, at = 'arguments') {
 export const OPS = {
   add: { needs: ['type'], may: ['as', 'sliders', 'text', 'formula', 'vars'] },
   wire: { needs: ['from', 'to'], may: ['input'] },
-  drive: { needs: ['from', 'node', 'slider'], may: ['start', 'end'] },
+  drive: { needs: ['node', 'slider'], may: ['from', 'formula', 'start', 'end'] },   // from or formula, one of the two
   set: { needs: ['node'], may: ['sliders', 'text', 'formula'] },
   remove: { needs: ['node'], may: [] },
   tidy: { needs: [], may: [] },
@@ -71,6 +71,7 @@ export function checkOps(ops) {
     for (const k of Object.keys(o)) {
       if (k !== 'op' && !needs.includes(k) && !may.includes(k)) throw new Error(`ops[${i}] (${o.op}) takes ${[...needs, ...may].join(', ') || 'nothing else'}, not ${k}. Nothing was applied.`);
     }
+    if (o.op === 'drive' && (o.from === undefined) === (o.formula === undefined)) throw new Error(`ops[${i}] (drive) needs exactly one of from and formula. Nothing was applied.`);
   });
 }
 
@@ -240,6 +241,8 @@ NUMBERS MOVE SLIDERS (desin_build op 'drive')
   a picture.
 - Into a number node's own slider, or a code or text node's variable, a number goes in as it is, with no start/end.
 - An unwired slider holds its start value ('set' changes it).
+- A slider can hold a formula of its own instead (drive with formula in place of from): it moves the slider exactly
+  as a code node with that formula wired in would, and takes no loops.
 
 FORMULAS (a code node's formula, and the holes in a text node's template)
 - Values: t (seconds), progress (0..1 through the project), length (its seconds), beat (beats since the first beat,
@@ -336,7 +339,7 @@ export function makeTools(app) {
       description: `Edits the graph with ops run in order, all as one undo step. Ops:
 {op:'add', type, as?, sliders?, text?, formula?, vars?}: a new node of a type from desin_node_types. as names it (an alias) for later ops and calls. sliders: {name: value} start values. text: a text node's template, e.g. 'BAR {floor(bar) + 1}'. formula: a code node's formula, e.g. 'within(bar, 4, 8) * k'. vars: {name: ref}, a code or text node's own named number inputs, each wired from a number node, which its formula or template reads by that name.
 {op:'wire', from, to, input?}: a picture into a picture input (input 0 unless given; mix and switch also have 1). to may be 'out'.
-{op:'drive', from, node, slider, start?, end?}: a number (or a picture) into a slider: on a picture node the number's 0..1 moves the slider from start to end. Also puts a picture into a picture-only input (no start or end).
+{op:'drive', from | formula, node, slider, start?, end?}: a number (or a picture) into a slider: on a picture node the number's 0..1 moves the slider from start to end. Also puts a picture into a picture-only input (no start or end). formula in place of from: the slider's own formula, e.g. 'within(bar, 4, 8)', which moves it as a code node with that formula wired in would (no loops); a later drive from a node replaces it.
 {op:'set', node, sliders?, text?, formula?}: new start values, template or formula.
 {op:'remove', node}: removes a node; one with a single picture input is bridged (its input goes on to what it fed).
 {op:'tidy'}: lays the cards out for a person to read.
@@ -369,7 +372,7 @@ A ref is an alias from an 'as' (in this call or an earlier one, until desin_new_
     },
     {
       name: 'desin_get_project',
-      description: 'Returns the whole project as JSON (each node with its type, picture inputs, sliders as {start, end, from}, and a code node\'s code, a text node\'s text and their vars; duration, bpm, firstBeat, songOffset and the media names) and the aliases desin_build has given.',
+      description: 'Returns the whole project as JSON (each node with its type, picture inputs, sliders as {start, end, from} plus code for a slider\'s own formula, and a code node\'s code, a text node\'s text and their vars; duration, bpm, firstBeat, songOffset and the media names) and the aliases desin_build has given.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
       async run() { return json({ project: await page('project'), aliases }); },
     },

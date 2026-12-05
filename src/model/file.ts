@@ -1,5 +1,5 @@
 import { compile, MAX_CODE, MAX_VARS, validVar } from './expr';
-import { cleanKeys, MAX_KEYS, MAX_NODES, MAX_XY, secondMark, validId, wiredInto } from './graph';
+import { cleanKeys, MAX_KEYS, MAX_NODES, MAX_XY, secondMark, takesFormula, validId, wiredInto } from './graph';
 import { paramDefs, REGISTRY } from './registry';
 import type { GraphNode, NodeId, NodeType, Param, Project } from './types';
 
@@ -82,10 +82,14 @@ function parse(text: string): Project {
       // node's as a code node's) takes a number as it is
       const slider = def.family === 'picture' && !node.vars?.includes(d.name);
       const from = r.from === undefined ? null : link(r.from, slider, !d.map);
-      // a map keeps no marks; a wired effect slider always has its second one, as connectParam gives it
+      // a slider's own formula, on one that may hold it and has no wire: kept as written, whether it works or not
+      const code = r.code === undefined ? undefined
+        : typeof r.code === 'string' && r.code.length >= 1 && r.code.length <= MAX_CODE && takesFormula(node, d) && from === null ? r.code : fail();
+      // a map keeps no marks; a wired effect slider, or one with a formula, always has its second one, as connectParam
+      // and setParamCode give it
       const end = d.map ? null : r.end !== undefined && r.end !== null ? clamp(num(r.end), d.min, d.max)
-        : from !== null && slider ? secondMark(d, start) : null;
-      params[d.name] = { start, end, from };
+        : (from !== null || code !== undefined) && slider ? secondMark(d, start) : null;
+      params[d.name] = code === undefined ? { start, end, from } : { start, end, from, code };
     }
     nodes[id] = node;
   }

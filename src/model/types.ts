@@ -7,7 +7,8 @@ export type PictureType = 'source'|'out'|'ascii'|'glitch'|'crt'|'pixelate'|'colo
 export type NumberType = 'beat'|'kick'|'snare'|'hat'|'wobble'|'time'|'progress'|'beatcount'|'random'|'keys'
   |'add'|'multiply'|'invert'|'greater'|'pick'|'every'|'between'|'code'|'value'|'count'|'total'|'normalize';
 export type NodeType = PictureType | NumberType;
-export interface Param { start: number; end: number | null; from: NodeId | null }   // from = the number or picture node wired in
+// from = the number or picture node wired in; code = the slider's own formula, only while it holds one (from is then null)
+export interface Param { start: number; end: number | null; from: NodeId | null; code?: string }
 export interface Key { t: number; v: number }                                        // t: 0..1 through the clip
 export interface GraphNode {
   id: NodeId; type: NodeType; inputs: (NodeId | null)[]; params: Record<string, Param>;

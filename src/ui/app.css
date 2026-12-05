@@ -254,8 +254,14 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .exact::-webkit-inner-spin-button, .exact::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .slider button { width: 24px; height: 24px; color: var(--text-2); }
 .slider button[aria-pressed=true] { color: var(--text); }
-/* Over time: its icon, then its word */
-.slider .ramp { width: auto; gap: 4px; padding: 0 8px 0 4px; }
+/* Over time, Formula and Pull out as a node: an icon, then a word */
+.slider .ramp, .slider .word { width: auto; gap: 4px; padding: 0 8px 0 4px; }
+/* a slider's own formula, in place of its wire list on a line of its own; under it, what is wrong with it */
+.slider .formula { flex: 1 1 100%; min-width: 0; box-sizing: border-box; padding: 2px 4px; resize: none;
+  font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; }
+.slider .note { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.slider .note .error { flex: 1; }
+.slider .note .word { margin-left: auto; }
 .glyph { display: inline-block; width: 8px; height: 8px; }
 .glyph.picture { background: var(--picture); }
 .glyph.number { background: var(--number); border-radius: 50%; }
@@ -277,7 +283,8 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .vars h3, .template h3 { margin: 0; font-size: 13px; font-weight: normal; }
 .vars p { margin: 0; font-size: 13px; color: var(--text-2); }
 .vars .name { flex: 1; min-width: 0; padding: 2px 4px; background: var(--bg); border: 1px solid var(--line); }
-.vars .add { align-self: flex-start; height: 32px; gap: 6px; padding: 0 10px 0 6px; }
+/* Add variable, and a code node's Move into sliders under its formula */
+.vars .add, .knobs .fold { align-self: flex-start; height: 32px; gap: 6px; padding: 0 10px 0 6px; }
 /* Add variable at eight (aria-disabled, so still focusable): drawn as a disabled button is */
 .vars .add[aria-disabled=true] { color: var(--text-2); cursor: default; border-color: var(--line); scale: none; opacity: 1; }
 /* a text node's template: what it says is what is drawn, in the face it is drawn in */

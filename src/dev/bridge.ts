@@ -5,7 +5,7 @@ import { ALL_FORMATS, BlobSource, CanvasSink, Input } from 'mediabunny';
 import { canExport, exportMp4, exportSize } from '../export/exportMp4';
 import { compile, MAX_CODE, MAX_VARS, validVar, WORDS } from '../model/expr';
 import { parseProject, serialise } from '../model/file';
-import { MAX_NODES, pictureOrder, validId } from '../model/graph';
+import { MAX_NODES, pictureOrder, takesFormula, validId } from '../model/graph';
 import { paramDefs, REGISTRY, type NodeDef, type ParamDef } from '../model/registry';
 import { sourceTime } from '../model/time';
 import type { GraphNode, NodeId, NodeType } from '../model/types';
@@ -130,21 +130,29 @@ export function runOps(a: typeof Actions, ops: Op[], given: Record<string, NodeI
         return;
       }
       case 'drive': {
-        const from = node(op.from), n = node(op.node);
-        if (from.id === 'out') fail('out gives nothing to wire');
-        const d = findParam(paramDefs(n), said(n), op.slider, true);
-        if (d.map && !isPicture(from)) fail(`'${d.name}' on ${said(n)} takes only a picture; ${said(from)} is a number`);
-        if (isPicture(from) && (!isPicture(n) || n.vars?.includes(d.name))) fail(`a picture drives only a picture node's slider; '${d.name}' on ${said(n)} takes a number`);
-        if (d.map && (op.start !== undefined || op.end !== undefined)) fail(`'${d.name}' takes only a picture: it has no start or end`);
-        const port = { node: n.id, param: d.name };
-        if (n.params[d.name].from !== from.id && !a.canWire(from.id, port)) fail(`driving ${said(n)} from ${said(from)} would make a loop`);
+        // from a node, or (the server lets through exactly one of the two) by a formula of the slider's own
+        const from = op.formula === undefined ? node(op.from) : null, n = node(op.node);
+        if (from?.id === 'out') fail('out gives nothing to wire');
+        const d = findParam(paramDefs(n), said(n), op.slider, from !== null);
+        if (from === null) {
+          if (!takesFormula(n, d)) fail(`'${d.name}' is a variable of ${said(n)}: it takes a number node, not a formula; put the formula in the node's own`);
+          checkFormula(op.formula!, []);
+          const c = compile(op.formula!);
+          if (c.ok && c.loops) fail('Loops need a code node: add one with this formula and drive from it');
+        } else {
+          if (d.map && !isPicture(from)) fail(`'${d.name}' on ${said(n)} takes only a picture; ${said(from)} is a number`);
+          if (isPicture(from) && (!isPicture(n) || n.vars?.includes(d.name))) fail(`a picture drives only a picture node's slider; '${d.name}' on ${said(n)} takes a number`);
+          if (d.map && (op.start !== undefined || op.end !== undefined)) fail(`'${d.name}' takes only a picture: it has no start or end`);
+          if (n.params[d.name].from !== from.id && !a.canWire(from.id, { node: n.id, param: d.name })) fail(`driving ${said(n)} from ${said(from)} would make a loop`);
+        }
         const patch = {
           ...(op.start !== undefined ? { start: inRange(d, op.start, 'start') } : {}),
           ...(op.end !== undefined ? { end: inRange(d, op.end, 'end') } : {}),
         };
-        // the marks first: a wire gives a slider with no end its own second mark
+        // the marks first: a wire or a formula gives a slider with no end its own second mark
         if (Object.keys(patch).length) a.setSlider(n.id, d.name, patch);
-        a.wire(from.id, port);
+        if (from === null) a.setSliderFormula(n.id, d.name, op.formula!);
+        else a.wire(from.id, { node: n.id, param: d.name });
         return;
       }
       case 'set': {

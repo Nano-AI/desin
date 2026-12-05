@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 import { compile, MAX_CODE, MAX_STEPS } from './expr';
-import { addNode, addVar, connectParam, createProject, plugVar, setCode, setParam } from './graph';
+import { addNode, addVar, connectParam, createProject, plugVar, setCode, setParam, setParamCode } from './graph';
 import { beatPosition, drivesOf, keysAt, numberValue, samples, valuesAt } from './params';
 import { parseProject, serialise } from './file';
 import { onWire } from './fixtures';
@@ -415,4 +415,37 @@ test('an ascii node from before it had a character set reads set 0, the characte
   const p = parseProject(serialise({ ...a.project, nodes: { ...a.project.nodes, [a.id]: { ...a.project.nodes[a.id], params: old } } }));
   expect(p.nodes[a.id].params.set).toEqual({ start: 0, end: null, from: null });
   expect(drivesOf(p, a.id, 0, T).set).toEqual({ value: 0, span: 0, map: null });
+});
+
+// the same formula as a slider's own, and in a code node with no variables wired into that slider
+const SONG: Timing = { bpm: 128, firstBeat: 0.1, songOffset: 0.3, hits: { kick: [0.5, 1.5, 2.25], snare: [1, 3], hat: [0.75, 2] } };
+const FORMULAS = ['sin(t)', 'within(bar, 1, 2) * kick', 'saw(beat) * 2 - 0.5', 'x = beat * 2; fract(x) > 0.5', 'progress * length / 4 + hat - snare',
+  'easeInOut(progress) * bpm', '1 / 0'];
+test('a slider\'s own formula moves it exactly as the same formula in a code node wired into it: preview, traces and export alike', () => {
+  const a = addNode(g.project, 'add', 0, 0);   // a number node takes the value as it is
+  const base = setParam(a.project, g.id, 'amount', { start: 0.2, end: 0.8 });
+  for (const code of FORMULAS) {
+    const c = addNode(base, 'code', 0, 0);
+    const wired = connectParam(connectParam(setCode(c.project, c.id, code), c.id, { node: g.id, param: 'amount' }), c.id, { node: a.id, param: 'a' });
+    const own = setParamCode(setParamCode(base, g.id, 'amount', code), a.id, 'a', code);
+    expect(own.nodes[g.id].params.amount).toEqual({ start: 0.2, end: 0.8, from: null, code });
+    for (const t of [0, 0.3, 1, 1.6, 2.5, 7.25, 10, 12]) {
+      expect(drivesOf(own, g.id, t, SONG), `${code} at ${t}`).toEqual(drivesOf(wired, g.id, t, SONG));
+      expect(numberValue(own, a.id, t, SONG), `${code} at ${t}`).toBe(numberValue(wired, a.id, t, SONG));
+    }
+    expect(samples(own, a.id, SONG, 40), code).toEqual(samples(wired, a.id, SONG, 40));
+  }
+});
+test('a formula that does not compile, or that has a loop, leaves the slider at its first mark', () => {
+  const a = addNode(g.project, 'add', 0, 0);
+  const base = setParam(setParam(a.project, g.id, 'amount', { start: 0.2, end: 0.8 }), a.id, 'a', { start: 3 });
+  for (const code of ['sin(', 'nope', 'n = 0\nfor i in 1..4 { n += i }\nn']) {
+    const p = setParamCode(setParamCode(base, g.id, 'amount', code), a.id, 'a', code);
+    for (const t of [0, 5, 10]) expect([valueOf(p, g.id, 'amount', t, T), valueOf(p, a.id, 'a', t, T)], `${code} at ${t}`).toEqual([0.2, 3]);
+  }
+});
+test('the loop budget counts code nodes only', () => {
+  const one = addNode(g.project, 'code', 0, 0);
+  const p = setParamCode(setCode(one.project, one.id, LOOP), g.id, 'amount', LOOP);
+  expect(numberValue(p, one.id, 0, T)).toBe(MAX_STEPS);
 });
