@@ -13,14 +13,18 @@ start.addEventListener('click', (e) => {
   const frame = document.createElement('iframe');
   frame.title = 'desin, the app';
   frame.allow = 'autoplay; fullscreen';
-  frame.addEventListener('load', () => { frame.classList.add('on'); start.remove(); frame.focus(); });
+  // the frame is shown, and the picture taken away, when it has loaded; or after 8 seconds whatever it then holds, so
+  // the label never stays on "Starting"
+  const show = () => { if (!start.isConnected) return; frame.classList.add('on'); start.remove(); frame.focus(); };
+  frame.addEventListener('load', show);
+  setTimeout(show, 8000);
   frame.src = start.href;
   stage.append(frame);
 });
 
-// 2. The six loops are decoration that plays while it is in view. Someone who asked for less motion keeps the posters
-// and the controls the page came with.
-if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+// 2. The six loops are decoration that plays while it is in view. Someone who asked for less motion, or whose browser
+// cannot tell what is in view, keeps the posters and the controls the page came with.
+if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
   const seen = new IntersectionObserver((entries) => {
     for (const { target: video, isIntersecting } of entries) {
       if (!isIntersecting) video.pause();
@@ -37,11 +41,15 @@ if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
 
 // 3. Downloads. The files of a release, in the order they are listed: how a name ends, what it is for.
 const KINDS = [['.dmg', 'macOS'], ['-setup.exe', 'Windows'], ['.msi', 'Windows, MSI'], ['.appimage', 'Linux, AppImage'], ['.deb', 'Linux, deb'], ['.rpm', 'Linux, rpm']];
-// A release's assets as rows { label, name, url, size }, in KINDS' order; files of no listed kind (signatures,
-// archives) are left out.
+// An address from the API as a link's href: only an https address on github.com, as the URL parser reads it; else ''.
+function checked(url) {
+  try { const u = new URL(url); return u.protocol === 'https:' && u.hostname === 'github.com' ? u.href : ''; } catch { return ''; }
+}
+// A release's assets as rows { label, name, url, size }, in KINDS' order. Files of no listed kind (signatures,
+// archives) are left out, and so is a file whose address is not a checked one.
 function downloads(assets) {
-  return KINDS.flatMap(([end, label]) => assets.filter((a) => a.name.toLowerCase().endsWith(end))
-    .map((a) => ({ label, name: a.name, url: a.browser_download_url, size: a.size })));
+  return KINDS.flatMap(([end, label]) => assets.filter((a) => String(a.name).toLowerCase().endsWith(end))
+    .map((a) => ({ label, name: String(a.name), url: checked(a.browser_download_url), size: a.size })).filter((r) => r.url));
 }
 // 'macOS', 'Windows' or 'Linux'; '' for a phone, a tablet (an iPad says it is a Mac, with touch) or anything else
 function system(ua = navigator.userAgent, touch = navigator.maxTouchPoints) {
@@ -61,14 +69,14 @@ function showDownloads(rows) {
     const li = document.createElement('li'), label = document.createElement('span'), a = document.createElement('a'), size = document.createElement('small');
     label.textContent = r.label;
     a.href = r.url; a.textContent = r.name;
-    size.textContent = `${(r.size / 1048576).toFixed(1)} MB`;
-    li.append(label, a, size);
+    li.append(label, a);
+    if (Number.isFinite(r.size)) { size.textContent = `${(r.size / 1048576).toFixed(1)} MB`; li.append(size); }
     list.append(li);
   }
   list.hidden = false;
 }
-// Before the first release GitHub answers 404; that, a failed request or an answer of another shape all leave the
-// button as the link to the releases page that it is in the HTML.
+// Before the first release GitHub answers 404; that, a failed request, an answer of another shape or a release with
+// no file that passes all leave the button as the link to the releases page that it is in the HTML.
 fetch('https://api.github.com/repos/Nano-AI/desin/releases/latest')
   .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
   .then((release) => showDownloads(downloads(release.assets)))

@@ -37,9 +37,9 @@
     <!-- The picture is a link to the app. main.js puts the app in a frame here instead when it is pressed; the frame is
          never loaded before that. -->
     <div class="stage">
-      <a href="./app/">
+      <a href="./app/" aria-label="Press to start the real app">
         <img src="media/editor.webp" width="2400" height="1355" fetchpriority="high"
-          alt="The desin editor. On the canvas a rose video runs through an ascii node and a glitch node to the output, and a kick node is wired into the glitch. Beside it, the result: the rose drawn in green text characters.">
+          alt="The desin editor: a rose video wired through ascii and glitch nodes, with a kick node driving the glitch.">
         <span class="chip"><svg class="icon" aria-hidden="true"><use href="#play"/></svg><span>Press to start the real app</span></span>
       </a>
     </div>
@@ -76,7 +76,7 @@
     <article>
       <div class="words">
         <h2>134 node types</h2>
-        <p>102 effects in eleven groups, 8 picture makers and 22 number nodes. Every node shows a live preview of its own picture.</p>
+        <p>102 effects in eleven groups, 8 picture makers and 22 number nodes, plus the video and the output. Every node shows a live preview of its own picture.</p>
       </div>
       <img src="media/nodes.webp" width="1318" height="1160" loading="lazy" decoding="async"
         alt="The add menu: a ring of groups with one open, and each effect in it shown on the rose video.">
