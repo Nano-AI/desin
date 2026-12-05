@@ -1593,6 +1593,7 @@ test('in the app, a folder project saves its media linked in and named inside it
   desktop.linkFails = true;
   await saveProject();
   expect(savedMedia()[1]).toEqual(['/p/rose/rose.desin', { source: null, song: null, sourcePath: '/m/clip.mp4' }]);
+  expect(store.get().message).toBe("clip.mp4 couldn't be put in the project folder");   // and it says so
   desktop.linkFails = false;
   // a lone project file
   await openProject(await onDisk('/p/A.desin', lasting(12)));
@@ -1638,7 +1639,20 @@ test('in the app, the projects folder is chosen in the folder dialog, kept, and 
   await chooseProjectsFolder();
   expect([store.get().projectsFolder, desktop.kept, store.get().projects]).toEqual(['/me/desin', '/me/desin', [rose]]);
 });
-test('the desktop start screen: with no projects folder only choosing one; with one, its projects, its actions, then the recent files not in it', () => {
+test('in the app, a Save pressed while one is being written does not start another; a project made meanwhile waits for it, then is written', async () => {
+  desktop.on = true;
+  await openProject(await onDisk('/p/A.desin', lasting(11)));
+  let write = () => {};
+  desktop.held = new Promise((r) => { write = r; });
+  const first = saveProject(), second = saveProject();
+  store.set({ projectsFolder: '/p' });
+  const made = newFolderProject('Rose', 'empty');
+  await new Promise((r) => setTimeout(r));
+  expect(desktop.written).toEqual([]);
+  write(); await Promise.all([first, second, made]);
+  expect(desktop.written.map(([path]) => path)).toEqual(['/p/A.desin', '/p/Rose/Rose.desin']);
+});
+test('the desktop start screen: with no projects folder, choosing one; with one, its projects and its actions; under them the recent files not listed', () => {
   // each button's first words, and the title
   const shown = () => {
     const html = renderToStaticMarkup(createElement(StartDialog, { ref: { current: null }, onClose: () => {} }));
@@ -1647,7 +1661,7 @@ test('the desktop start screen: with no projects folder only choosing one; with 
   expect(shown()).toEqual(['Start from', ...TEMPLATES.map((t) => t.name), 'Cancel']);   // the web's, as it was
   desktop.on = true;
   store.set({ recent: ['/x/lone.desin', '/p/rose/rose.desin'] });
-  expect(shown()).toEqual(['Projects', 'Choose a projects folder', 'Cancel']);
+  expect(shown()).toEqual(['Projects', 'Choose a projects folder', 'lone.desin', 'rose.desin', 'Cancel']);
   store.set({ projectsFolder: '/p', projects: [
     { name: 'tape', path: '/p/tape/tape.desin', changed: 2 }, { name: 'rose', path: '/p/rose/rose.desin', changed: 1 },
   ] });

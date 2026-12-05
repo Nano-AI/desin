@@ -39,17 +39,23 @@ fn link_with(src: &Path, dst: &Path, steps: &[Step]) -> Result<String, String> {
   Err(why)
 }
 
+// Both paths where they really are: src with its links followed (so a symbolic link points at the file itself), dst
+// as its folder resolves, joined to its own name (so neither a link nor .. leads out of what is checked). Fails for a
+// src that is not there, a dst with no file name, or a dst whose folder is not there.
+fn resolve(src: &Path, dst: &Path) -> Result<(PathBuf, PathBuf), String> {
+  let src = src.canonicalize().map_err(|e| e.to_string())?;
+  match (dst.parent(), dst.file_name()) {
+    (Some(dir), Some(name)) => Ok((src, dir.canonicalize().map_err(|e| e.to_string())?.join(name))),
+    _ => Err(format!("not a file's path: {}", dst.display())),
+  }
+}
+
 // A video, picture or song linked into a folder project's media folder (see link_with), which the fs plugin cannot do.
-// Only between two paths the app has been granted: src by the dialog or drop that picked it, dst by the projects
-// folder. Each is checked where it really is: src with its links followed (a symbolic link points at the file itself),
-// dst as its folder resolves, so neither a link nor .. leads out of the grant. Async, so a copy runs off the main thread.
+// Only between two paths the app has been granted, each checked where it really is (see resolve): src by the dialog or
+// drop that picked it, dst by the projects folder. Async, so a copy runs off the main thread.
 #[tauri::command]
 async fn link_media(app: tauri::AppHandle, src: PathBuf, dst: PathBuf) -> Result<String, String> {
-  let src = src.canonicalize().map_err(|e| e.to_string())?;
-  let dst = match (dst.parent(), dst.file_name()) {
-    (Some(dir), Some(name)) => dir.canonicalize().map_err(|e| e.to_string())?.join(name),
-    _ => return Err(format!("not a file's path: {}", dst.display())),
-  };
+  let (src, dst) = resolve(&src, &dst)?;
   let scope = app.fs_scope();
   if !scope.is_allowed(&src) || !scope.is_allowed(&dst) {
     return Err("not allowed".to_string());
@@ -87,13 +93,51 @@ mod tests {
   use super::*;
   use std::{fs, io, path::PathBuf};
 
-  // a new empty folder of the test's own, under the system's temporary folder, holding a.mp4
-  fn folder(name: &str) -> PathBuf {
+  // a new folder of the test's own, under the system's temporary folder, holding a.mp4; removed when the test ends
+  struct Folder(PathBuf);
+  impl Drop for Folder {
+    fn drop(&mut self) {
+      let _ = fs::remove_dir_all(&self.0);
+    }
+  }
+  impl std::ops::Deref for Folder {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+      &self.0
+    }
+  }
+  fn folder(name: &str) -> Folder {
     let dir = std::env::temp_dir().join(format!("desin-link-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     fs::write(dir.join("a.mp4"), "a").unwrap();
-    dir
+    Folder(dir)
+  }
+
+  #[test]
+  fn both_paths_where_they_really_are() {
+    let dir = folder("resolve");
+    let real = dir.canonicalize().unwrap();
+    fs::create_dir(dir.join("media")).unwrap();
+    assert_eq!(resolve(&dir.join("a.mp4"), &dir.join("media/b.mp4")), Ok((real.join("a.mp4"), real.join("media/b.mp4"))));
+    // .. is resolved, so the scope sees where the link would go
+    assert_eq!(resolve(&dir.join("a.mp4"), &dir.join("media/../b.mp4")).unwrap().1, real.join("b.mp4"));
+    // no file name, a folder that is not there, a file that is not there
+    assert!(resolve(&dir.join("a.mp4"), &dir.join("media/..")).is_err());
+    assert!(resolve(&dir.join("a.mp4"), Path::new("/")).is_err());
+    assert!(resolve(&dir.join("a.mp4"), &dir.join("gone/b.mp4")).is_err());
+    assert!(resolve(&dir.join("gone.mp4"), &dir.join("media/b.mp4")).is_err());
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn links_followed_to_what_they_lead_to() {
+    let dir = folder("resolve-links");
+    let real = dir.canonicalize().unwrap();
+    fs::create_dir(dir.join("elsewhere")).unwrap();
+    std::os::unix::fs::symlink(dir.join("elsewhere"), dir.join("media")).unwrap();   // a media folder that leads out
+    std::os::unix::fs::symlink(dir.join("a.mp4"), dir.join("link.mp4")).unwrap();
+    assert_eq!(resolve(&dir.join("link.mp4"), &dir.join("media/b.mp4")), Ok((real.join("a.mp4"), real.join("elsewhere/b.mp4"))));
   }
 
   #[cfg(unix)]

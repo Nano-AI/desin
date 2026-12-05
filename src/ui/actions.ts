@@ -564,9 +564,15 @@ function keepRecent(recent: string[]): void { store.set({ recent }); writeRecent
 
 // The web build downloads the project. The desktop app writes it to its file, asking where the first time, or every
 // time for Save as; with the paths of the video and song where they were read from disk, so opening it finds them. In
-// a folder project each is linked into its media folder first and named there, media/<name> (one that cannot be
-// linked keeps its own path).
-export async function saveProject(as = false): Promise<void> {
+// a folder project each is linked into its media folder first and named there, media/<name>; one that cannot be
+// linked keeps its own path, and the message line says so. One Save at a time: a Save while one is being written (a
+// long copy into a folder project) is that one.
+let saving: Promise<void> | null = null;
+export function saveProject(as = false): Promise<void> {
+  saving ??= writeProject(as).finally(() => { saving = null; });
+  return saving;
+}
+async function writeProject(as: boolean): Promise<void> {
   const p = now(), d = doc;
   if (!isDesktop) return download(new Blob([serialise(p)], { type: 'application/json' }), 'desin.json');
   const path = (!as && d.path) || await pickSave(named('desin'));
@@ -574,15 +580,17 @@ export async function saveProject(as = false): Promise<void> {
   const folder = path === d.path ? d.folder : await isFolderProject(path);
   // A slot with a file loaded takes that file's path (none for the demo); an empty one keeps the path it had, made
   // whole when saved elsewhere (a folder project's is inside its folder).
+  const unlinked = new Set<string>();
   const at = async (file: File | null, had?: string) => {
     const from = file ? pathOf(file) : had && d.path && path !== d.path ? resolveMedia(d.path, had) : had;
-    return file && from && folder ? linkMedia(file, path).catch(() => from) : from;
+    return file && from && folder ? linkMedia(file, path).catch(() => { unlinked.add(file.name); return from; }) : from;
   };
   try {
     const paths = { sourcePath: await at(media.sourceFile, p.media.sourcePath), songPath: await at(media.songFile, p.media.songPath) };
     await writePath(path, new Blob([serialise({ ...p, media: { ...p.media, ...paths } })]));
   } catch { return say("That file couldn't be saved"); }
   saved(d, path, folder);
+  if (unlinked.size) say(PROJECTS.unlinked([...unlinked]));
 }
 
 // the store's patch for a project replaced as a whole: the canvas fits it to the view
@@ -774,6 +782,7 @@ export async function newFolderProject(name: string, template: string): Promise<
   } catch { say(PROJECTS.unmade); return null; }
   newProject(template);
   opened(projectFile(folder, name.trim()), true);
+  await saving;   // a Save still being written is the other project's
   await saveProject();
   return null;
 }
@@ -876,7 +885,7 @@ export async function relink(): Promise<void> {
     const missing: string[] = [];
     const find = async (name: string | null, path: string | undefined, asSong: boolean): Promise<File | null> => {
       try {
-        const at = isDesktop && path && doc.path ? resolveMedia(doc.path, path) : path, linked = at !== path;
+        const at = isDesktop && path && doc.path ? resolveMedia(doc.path, path) : path, linked = isDesktop && at !== path;
         const named = !!at && (linked ? linksTo(path!, name!) : baseName(at) === name);
         const file = (isDesktop && named ? await readPath(at!, undefined, name!).catch(() => null) : null) ?? await fromLibrary(name, asSong);
         if (!file && linked) missing.push(name!);
@@ -896,6 +905,6 @@ export async function relink(): Promise<void> {
       Object.assign(history, { ...steps, key: '' });
       store.set({ project: { ...now(), duration, bpm, firstBeat, songOffset } });
     }
-    if (missing.length) say(PROJECTS.missing(missing));
+    if (isDesktop && missing.length) say(PROJECTS.missing(missing));
   } catch { /* the prompts stay */ }
 }

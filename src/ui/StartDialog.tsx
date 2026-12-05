@@ -1,4 +1,4 @@
-import { useState, type RefObject } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import { TEMPLATES } from '../model/templates';
 import { choose, chooseProjectsFolder, DEMO_CREDIT, DEMO_CREDIT_URL, newFolderProject, newProject, openRecent } from './actions';
 import { baseName, folderOf, isDesktop } from './desktop';
@@ -10,12 +10,17 @@ import { PROJECTS } from './words';
 // The starting points New offers, in a native modal dialog: it keeps focus inside while open, and Escape or a click on
 // the backdrop closes it without changes. onClose hands focus back to New, which a click does not focus in every browser.
 // The desktop app's is its start screen, shown as it starts: the projects folder's projects, newest first, and its
-// actions (with no folder yet, only choosing one); then the recent project files that are not in it. New project asks
+// actions (with no folder yet, only choosing one); under them the recent project files it does not list. New project asks
 // for a name over the starting points; one that cannot be used says why under the box, and Enter takes the first.
 export function StartDialog({ ref, onClose }: { ref: RefObject<HTMLDialogElement | null>; onClose(): void }) {
   const recent = useApp((s) => s.recent), folder = useApp((s) => s.projectsFolder), projects = useApp((s) => s.projects);
   const [naming, setNaming] = useState(false), [name, setName] = useState(''), [problem, setProblem] = useState<NameProblem | null>(null);
+  // a project being made: its starting points take no second press meanwhile (nor Enter, whose default button is the first)
+  const [making, setMaking] = useState(false);
+  const newButton = useRef<HTMLButtonElement>(null);
   const close = () => ref.current?.close();
+  // the button pressed goes once a folder is chosen: focus moves to New project, which takes its place
+  const pickFolder = () => chooseProjectsFolder().then(() => newButton.current?.focus());
   const lone = recent.filter((path) => !projects.some((p) => p.path === path));
   return (
     // its content fills it, so a click on the dialog element itself is a click on the backdrop
@@ -33,7 +38,8 @@ export function StartDialog({ ref, onClose }: { ref: RefObject<HTMLDialogElement
           <form onSubmit={async (e) => {
             e.preventDefault();
             const template = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value ?? TEMPLATES[0].id;
-            const why = await newFolderProject(name, template);
+            setMaking(true);
+            const why = await newFolderProject(name, template).finally(() => setMaking(false));
             if (why) setProblem(why); else close();
           }}>
             <h2 id="start-title">{PROJECTS.create}</h2>
@@ -43,7 +49,7 @@ export function StartDialog({ ref, onClose }: { ref: RefObject<HTMLDialogElement
             </label>
             {problem && <p id="name-problem" className="problem" role="alert">{PROJECTS.problem[problem]}</p>}
             <div className="templates">
-              {TEMPLATES.map((t) => <button key={t.id} value={t.id}><span>{t.name}</span><span>{t.hint}</span></button>)}
+              {TEMPLATES.map((t) => <button key={t.id} value={t.id} disabled={making}><span>{t.name}</span><span>{t.hint}</span></button>)}
             </div>
           </form>
         ) : <>
@@ -57,12 +63,12 @@ export function StartDialog({ ref, onClose }: { ref: RefObject<HTMLDialogElement
           </div>}
           <div className="actions">
             {folder ? <>
-              <button onClick={() => { setName(''); setProblem(null); setNaming(true); }}><Icon name="plus" /><span>{PROJECTS.create}</span></button>
+              <button ref={newButton} onClick={() => { setName(''); setProblem(null); setNaming(true); }}><Icon name="plus" /><span>{PROJECTS.create}</span></button>
               <button onClick={() => { choose('project'); close(); }}><Icon name="open" /><span>{PROJECTS.other}</span></button>
               <button onClick={chooseProjectsFolder}>{PROJECTS.change}</button>
-            </> : <button onClick={chooseProjectsFolder}><Icon name="open" /><span>{PROJECTS.choose}</span></button>}
+            </> : <button onClick={pickFolder}><Icon name="open" /><span>{PROJECTS.choose}</span></button>}
           </div>
-          {folder && lone.length > 0 && <div className="templates recent">
+          {lone.length > 0 && <div className="templates recent">
             {lone.map((path) => (
               <button key={path} onClick={() => { openRecent(path); close(); }}><span>{baseName(path)}</span><span>{folderOf(path)}</span></button>
             ))}

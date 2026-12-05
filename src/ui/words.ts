@@ -82,7 +82,8 @@ export const HINT: Record<NodeType, string> = {
 export const DEFAULT_HINT = 'Right-click the canvas to add a node. Drag from a dot to connect. Click a node to change it.';
 
 // The desktop app's project folders: the start screen's words, why a new project cannot have a name (said under the
-// name box), and in the message line the files a project opened could not find, and a project the disk refused.
+// name box), and in the message line the files a project opened could not find, a project the disk refused, and the
+// files a Save could not put in the project's folder.
 export const PROJECTS = {
   title: 'Projects', choose: 'Choose a projects folder', create: 'New project', other: 'Open another', change: 'Change folder',
   name: 'Name',
@@ -94,4 +95,5 @@ export const PROJECTS = {
   } satisfies Record<NameProblem, string>,
   missing: (names: string[]): string => `${names.join(' and ')} ${names.length > 1 ? 'are' : 'is'} missing`,
   unmade: 'That project couldn\'t be made',
+  unlinked: (names: string[]): string => `${names.join(' and ')} couldn't be put in the project folder`,
 };
