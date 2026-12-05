@@ -25,7 +25,7 @@ export const GROUP: Record<NodeDef['group'], { label: string; hint: string; icon
 
 // what each node does, in one short sentence
 export const HINT: Record<NodeType, string> = {
-  source: 'Your video or picture.',
+  source: 'Your video. The sound slider plays its sound under the song.',
   out: 'What gets exported. Wire the last node here.',
   ascii: 'Turns the picture into text characters.',
   crt: 'An old TV screen: scanlines and glow.',

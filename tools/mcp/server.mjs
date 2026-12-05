@@ -222,6 +222,7 @@ whatever is wired into 'out' is what you see and what is exported.
 THE GRAPH
 - 'source' is the video's frame at time t (the clip loops if the project is longer). 'out' shows the picture wired
   into it. A new project is just source -> out.
+- The video's own sound is the 'sound' slider on 'source' (0 silent, the default, to 1), played under the song.
 - Picture nodes take 0, 1 or 2 pictures in (inputs numbered from 0) and give one picture out: effects with 1 input
   (glow, ascii, crt, blur, move, ...), makers with none (fill, gradient, shape, noise, text, ...), and two-input nodes:
   mix (input 0 under, input 1 over; mode 0 over, 1 add, 2 multiply, 3 difference; by amount) and switch (shows input

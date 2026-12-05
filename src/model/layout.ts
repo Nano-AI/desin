@@ -13,7 +13,7 @@ const W = 240, GAP = 48;
 // and 6 px below.
 export const CARD_W = 176, HEAD = 28, THUMB = 99;
 const TRACE = 32, ROW = 22, FOOT = 6;
-const VIDEO = HEAD + THUMB + FOOT;   // a picture card with no rows
+const BARE = HEAD + THUMB + FOOT;   // a picture card with no rows (out's)
 export const cardHeight = (n: GraphNode) =>
   HEAD + (REGISTRY[n.type].family === 'picture' ? THUMB : TRACE) + ROW * (paramDefs(n).length + (n.vars ? 1 : 0)) + FOOT;
 
@@ -55,7 +55,8 @@ export function makeRoom(p: Project, node: NodeId, to: NodeId): Project {
 // number wire, so every wire runs left to right. Picture rows: a node shares its first input's row, and each
 // further input, then each map wired into its params, opens a new row below; pictures that do not reach out follow
 // in rows of their own, and number nodes sit below all of them, stacked by column. A row starts on the grid at least a
-// gap below the tallest card of the row above (never less tall than a video's, so plain rows stay 192 apart).
+// gap below the tallest card of the row above (never less tall than a picture card with no rows, so plain rows stay 192
+// apart).
 export function tidy(p: Project): Project {
   const col = new Map<NodeId, number>();
   const colOf = (id: NodeId): number => {
@@ -99,9 +100,9 @@ export function tidy(p: Project): Project {
   }
 
   const tallest: number[] = [];
-  for (const [id, r] of row) tallest[r] = Math.max(tallest[r] ?? VIDEO, cardHeight(p.nodes[id]));
+  for (const [id, r] of row) tallest[r] = Math.max(tallest[r] ?? BARE, cardHeight(p.nodes[id]));
   const top = [0];
-  for (let r = 1; r < tallest.length; r++) top[r] = Math.ceil((top[r - 1] + (tallest[r - 1] ?? VIDEO) + GAP) / GRID) * GRID;
+  for (let r = 1; r < tallest.length; r++) top[r] = Math.ceil((top[r - 1] + (tallest[r - 1] ?? BARE) + GAP) / GRID) * GRID;
 
   const nodes = { ...p.nodes };
   let moved = false;

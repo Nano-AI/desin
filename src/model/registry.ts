@@ -20,8 +20,9 @@ const PACKED = Object.entries(PACK as Record<string, Effect>).map(([type, e]): [
   { family: 'picture', group: e.group, label: e.label ?? type, inputs: e.inputs ?? 1, params: [...e.sliders.map((s) => p(...s)), ...(e.maps ?? []).map(map)] }]);
 
 export const REGISTRY: Record<NodeType, NodeDef> = {
-  // never offered: any group will do
-  source: pic('look', 'video', 0),
+  // never offered: any group will do. sound: the level of the video's own sound under the song; a file from before it
+  // reads 0, silent as it was
+  source: pic('look', 'video', 0, [p('sound', 0, 1, 0.01, 0)]),
   out: pic('look', 'out', 1),
   // set: the character set (src/render/shaders.ts SETS); a file from before it reads 0, the set there always was
   ascii: pic('look', 'ascii', 1, [p('size', 4, 48, 1, 12), p('green', 0, 1, 0.01, 1), p('set', 0, 5, 1, 0), map('colour')]),

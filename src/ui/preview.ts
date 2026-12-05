@@ -1,5 +1,5 @@
 import { addNode, allPictures, connectPicture, pictureOrder } from '../model/graph';
-import { valuesAt } from '../model/params';
+import { drivesOf, valuesAt } from '../model/params';
 import { REGISTRY } from '../model/registry';
 import { sourceTime } from '../model/time';
 import type { NodeId, NodeType, Project, Timing } from '../model/types';
@@ -96,8 +96,8 @@ export function startPreview(canvas: HTMLCanvasElement): () => void {
   snapshot = () => { engine.present('out'); return new Promise((resolve) => canvas.toBlob(resolve, 'image/png')); };
   let raf = 0, last = 0, frame = 0, w = 0, h = 0;
   let lastT = 0, lastOffset = 0, wasPlaying = false, blocked = false;
-  // Loading starts playback with no gesture (the demo, the library's files on reload), which the browser refuses the song:
-  // the next press or key lets it try again, and a refusal blocks it again.
+  // Loading starts playback with no gesture (the demo, the library's files on reload), which the browser refuses the song
+  // and the video's own sound: the next press or key lets them try again, and a refusal blocks them again.
   const unblock = () => { blocked = false; };
   addEventListener('pointerdown', unblock, true);
   addEventListener('keydown', unblock, true);
@@ -127,13 +127,18 @@ export function startPreview(canvas: HTMLCanvasElement): () => void {
     }
     lastT = clock.t; lastOffset = off;
 
-    const v = media.video;
+    const v = media.video, tm = timing();
     if (v) {
       const want = sourceTime(clock.t, media.sourceDuration);
       const d = Math.abs(v.currentTime - want);
       // ponytail: the preview video free-runs and is nudged; exact frames are export's job.
       if (playing ? d > 0.15 && d < media.sourceDuration - 0.15 : d > 0.01) v.currentTime = want;
-      if (playing && v.paused) v.play().catch(() => {});
+      // Its own sound at the sound slider's level (drivesOf keeps it within 0..1). Silent while paused, while the song is
+      // that sound already, and while the browser refuses sound without a press: then the picture plays on, muted.
+      const level = drivesOf(project, 'source', clock.t, tm).sound.value;
+      v.volume = level;
+      v.muted = !playing || blocked || media.songFrom === 'video' || level <= 0;
+      if (playing && v.paused) v.play().catch((e: DOMException) => { if (e.name === 'NotAllowedError') blocked = true; });
       else if (!playing && !v.paused) v.pause();
     }
 
@@ -165,7 +170,6 @@ export function startPreview(canvas: HTMLCanvasElement): () => void {
     const extra = allPictures(shown).filter((id) => !reachable.has(id));
     const el = v ?? media.image;
     const ready = el && (!v || v.readyState >= 2);
-    const tm = timing();
     engine.renderGraph(shown, clock.t, tm, ready ? el : null, media.sourceWidth, media.sourceHeight, extra, !v, project);
     // fit inside the thumbnail; the cleared bars show the black behind it
     const copy = (node: NodeId, c: HTMLCanvasElement) => {

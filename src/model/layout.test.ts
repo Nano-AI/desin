@@ -153,11 +153,12 @@ test('a card is its header, its picture or trace, and a row per param it shows',
   expect(cardHeight(one.nodes[text.id])).toBe(28 + 99 + 8 * 22 + 6);
   expect(paramDefs(one.nodes[text.id]).map((d) => d.name)).toEqual(['size', 'x', 'y', 'hue', 'colour', 'type', 'speed']);
 });
-test('cards no taller than a video keep rows 192 apart', () => {
+test('cards no taller than a picture with no rows keep rows 192 apart', () => {
   const k = addNode(createProject(), 'kick', 0, 0); const r = addNode(k.project, 'keys', 0, 0);
-  expect([cardHeight(r.project.nodes.source), cardHeight(r.project.nodes[k.id]), cardHeight(r.project.nodes[r.id])]).toEqual([133, 88, 66]);
+  // the video's card has its sound row, so the row below it starts lower
+  expect([cardHeight(r.project.nodes.source), cardHeight(r.project.nodes[k.id]), cardHeight(r.project.nodes[r.id])]).toEqual([155, 88, 66]);
   const t = tidy(r.project);
-  expect([xy(t, 'source'), xy(t, k.id), xy(t, r.id)]).toEqual([[0, 0], [0, 192], [0, 384]]);
+  expect([xy(t, 'source'), xy(t, k.id), xy(t, r.id)]).toEqual([[0, 0], [0, 208], [0, 400]]);
 });
 
 // source 0 -> glitch 240 -> out 480 on one row, a kick further right below, and a crt dropped on the glitch -> out wire at x

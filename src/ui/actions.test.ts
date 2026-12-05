@@ -6,7 +6,7 @@ import {
   toggleRamp, unwire, usable, openProject, restore, undo, redo, newProject, sortDrop, missingSong, stillSize,
   wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad, hint, spacePlays, scrub, snap, searchNodes,
   wireTargets, addToLibrary, removeFromLibrary, relink, openMedia, useFromLibrary, saveProject, dragItem, dropItem, windowDrag,
-  openDroppedPaths, loadSong, OFFER,
+  openDroppedPaths, loadSong, OFFER, videoSound,
 } from './actions';
 import { readPath } from './desktop';
 import { idOf, setBackend, type Backend, type Item, type Kind } from './library';
@@ -165,6 +165,33 @@ test('a second export press while one is starting or running does nothing', asyn
 test('a failed export says so and unlocks the interface', async () => {
   await exportVideo({ canExport: () => true, download() {}, exportMp4: async () => { throw new Error('boom'); } });
   expect(store.get().message).toBe("export didn't work"); expect(store.get().exporting).toBeNull();
+});
+test("the video's own sound is decoded for the export only when its slider can be above 0 and the song is not that sound", async () => {
+  const rates: number[] = [], sound = { sampleRate: 1 };
+  let fails = false;
+  vi.stubGlobal('OfflineAudioContext', class {
+    constructor(_channels: number, _length: number, rate: number) { rates.push(rate); }
+    async decodeAudioData() { if (fails) throw new Error('no sound'); return sound; }
+  });
+  Object.assign(media, { sourceFile: new File(['x'], 'v.mp4'), video: {} });
+  expect(videoSound()).toBeNull();                                   // the slider at 0: nothing decoded
+  setSlider('source', 'sound', { start: 0.5 });
+  expect(await videoSound()).toBe(sound);                            // no song: at 48000
+  Object.assign(media, { songBuffer: { sampleRate: 44100 }, songFrom: 'user' });
+  expect(await videoSound()).toBe(sound);                            // at the song's rate
+  expect(rates).toEqual([48000, 44100]);
+  media.songFrom = 'video';
+  expect(videoSound()).toBeNull();                                   // the song is that sound already
+  media.songFrom = 'user'; fails = true;
+  expect(await videoSound()).toBeNull();                             // a video with no sound
+  setSlider('source', 'sound', { start: 0, end: 0.3 });
+  expect(videoSound()).not.toBeNull();                               // ramped up
+  setSlider('source', 'sound', { end: 0 });
+  expect(videoSound()).toBeNull();
+  wire(add('kick', 0, 0), { node: 'source', param: 'sound' });
+  expect(videoSound()).not.toBeNull();                               // wired
+  media.video = null;
+  expect(videoSound()).toBeNull();                                   // a picture has no sound
 });
 test('reset forgets the song', () => {
   applyAnalysis({ bpm: 128, firstBeat: 0.1, hits: { kick: [0.1], snare: [], hat: [] } }, 180, 'song.mp3');
@@ -1154,7 +1181,7 @@ test('a number dragged out lights every number param it can drive and a code nod
   const { ascii, k, mix, c } = wiringScene();
   // not glitch's amount: that is kick's already, and a drop there changes nothing; nor kick's own decay
   expect(wireTargets({ from: k })).toEqual(new Set([
-    `${ascii} p:size`, `${ascii} p:green`, `${ascii} p:set`, `${mix} p:amount`, `${mix} p:mode`, `${c} p:a`, `${c} p:b`, `${c} p:+`,
+    'source p:sound', `${ascii} p:size`, `${ascii} p:green`, `${ascii} p:set`, `${mix} p:amount`, `${mix} p:mode`, `${c} p:a`, `${c} p:b`, `${c} p:+`,
   ]));
 });
 test('the video dragged out lights every picture input and every param that takes a picture, and nothing on a number node', () => {

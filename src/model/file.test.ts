@@ -39,6 +39,10 @@ test('a project survives a round trip', () => {
   expect(p.nodes[c.id]).toMatchObject({ vars: ['speed', 'constructor'], params: { speed: { from: ks.id } } });
   expect(parseProject(serialise(p))).toEqual(p);
 });
+test("a file from before the video's sound slider opens with it at 0, silent as before", () => {
+  const old = withNodes({ source: { ...createProject().nodes.source, params: {} } });
+  expect(parseProject(old).nodes.source.params.sound).toEqual({ start: 0, end: null, from: null });
+});
 test('a project with pictures wired into a slider and into a map survives a round trip', () => {
   const a = onWire(createProject(), { to: 'out', index: 0 }, 'ascii');
   const n = addNode(a.project, 'noise', 10, 20); const g = addNode(n.project, 'gradient', 30, 40);

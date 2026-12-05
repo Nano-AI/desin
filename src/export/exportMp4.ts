@@ -2,6 +2,7 @@ import {
   ALL_FORMATS, AudioSample, AudioSampleSource, BlobSource, BufferTarget, CanvasSink, CanvasSource,
   getFirstEncodableAudioCodec, Input, Mp4OutputFormat, Output, Quality,
 } from 'mediabunny';
+import { drivesOf } from '../model/params';
 import { frameTimes, sourceTime } from '../model/time';
 import type { Project, Timing } from '../model/types';
 import { Engine } from '../render/engine';
@@ -26,11 +27,33 @@ export function sliceChannel(data: Float32Array, sampleRate: number, offset: num
   return out;
 }
 
+// The audio track: the song (its channels cut to the project, or null for none) with the video's own sound under it,
+// both at `rate`. The sound is scaled by `levels`, the sound slider's value every 1/100 s (read linearly between), and
+// loops every `sourceLength` seconds as the picture does; the sum is kept within -1..1. The track has the song's
+// channels, else the sound's; a mono sound is copied into each.
+// ponytail: a stereo sound under a mono song keeps its left channel only; average them if that is ever heard
+export function mixSound(song: Float32Array[] | null, sound: Float32Array[], rate: number, sourceLength: number,
+  levels: Float32Array, duration: number): Float32Array[] {
+  const n = Math.max(0, Math.round(duration * rate)), last = levels.length - 1;
+  return Array.from({ length: song?.length ?? sound.length }, (_, c) => {
+    const out = new Float32Array(n), from = sound[Math.min(c, sound.length - 1)];
+    for (let i = 0; i < n; i++) {
+      const x = (i * 100) / rate, k = Math.min(Math.floor(x), last), lo = levels[k];
+      const level = lo + (levels[Math.min(k + 1, last)] - lo) * (x - k);
+      const s = from[Math.floor(sourceTime(i / rate, sourceLength) * rate)] ?? 0;
+      out[i] = Math.min(1, Math.max(-1, (song?.[c][i] ?? 0) + s * level));
+    }
+    return out;
+  });
+}
+
+// soundBuffer: the video's own sound, decoded at the song's rate (any, with no song); mixed under the song wherever the
+// source's sound slider is above 0
 export async function exportMp4(o: {
   project: Project; timing: Timing; sourceFile: File | null; image: HTMLCanvasElement | null;
-  songBuffer: AudioBuffer | null; onProgress(done: number, total: number): void; signal: AbortSignal;
+  songBuffer: AudioBuffer | null; soundBuffer?: AudioBuffer | null; onProgress(done: number, total: number): void; signal: AbortSignal;
 }): Promise<{ blob: Blob; frames: number }> {
-  const { project, timing, sourceFile, image, songBuffer, onProgress, signal } = o;
+  const { project, timing, sourceFile, image, songBuffer, soundBuffer, onProgress, signal } = o;
   signal.throwIfAborted();
   const canvas = document.createElement('canvas');
   const engine = new Engine(canvas);
@@ -52,22 +75,32 @@ export async function exportMp4(o: {
     const quality = new Quality('high');
     const video = new CanvasSource(canvas, { codec: 'avc', quality });
     output.addVideoTrack(video, { frameRate: fps });
+    // the video's sound only where its slider is ever above 0: else the audio is the song's alone, as it always was
+    const levels = soundBuffer && track ? Float32Array.from({ length: Math.ceil(project.duration * 100) + 1 },
+      (_, k) => drivesOf(project, 'source', k / 100, timing).sound.value) : null;
+    const sound = levels?.some((v) => v > 0) ? soundBuffer : null;
+    const heard = songBuffer ?? sound;   // what sets the track's channels and rate
     // no AAC or Opus encoder: the video still exports, without sound
-    const codec = songBuffer && await getFirstEncodableAudioCodec(['aac', 'opus'],
-      { numberOfChannels: songBuffer.numberOfChannels, sampleRate: songBuffer.sampleRate, quality });
+    const codec = heard && await getFirstEncodableAudioCodec(['aac', 'opus'],
+      { numberOfChannels: heard.numberOfChannels, sampleRate: heard.sampleRate, quality });
     const audio = codec ? new AudioSampleSource({ codec, quality }) : null;
     if (audio) output.addAudioTrack(audio);
     await output.start();
 
-    if (audio && songBuffer) {
-      // ponytail: the whole cut song is held in memory at once (~230 MB for 600 s of 48 kHz stereo); feed it in 1 s pieces if that bites
-      const channels = Array.from({ length: songBuffer.numberOfChannels },
+    if (audio && heard) {
+      // ponytail: the whole cut song is held in memory at once (~230 MB for 600 s of 48 kHz stereo, a copy more with the
+      // video's sound mixed in); feed it in 1 s pieces if that bites
+      const cut = songBuffer && Array.from({ length: songBuffer.numberOfChannels },
         (_, c) => sliceChannel(songBuffer.getChannelData(c), songBuffer.sampleRate, project.songOffset, project.duration));
+      // ponytail: the decoded sound is taken to start with the picture's first frame; offset it by the two tracks' first
+      // timestamps if a video's sound is ever heard early or late
+      const channels = sound && levels ? mixSound(cut, Array.from({ length: sound.numberOfChannels }, (_, c) => sound.getChannelData(c)),
+        heard.sampleRate, length, levels, project.duration) : cut!;   // with no sound mixed, heard is the song
       const n = channels[0].length;
       const data = new Float32Array(channels.length * n);
       channels.forEach((ch, c) => data.set(ch, c * n));
       // AudioSampleSource.add does not close what it is given
-      const sample = new AudioSample({ data, format: 'f32-planar', numberOfChannels: channels.length, sampleRate: songBuffer.sampleRate, timestamp: 0 });
+      const sample = new AudioSample({ data, format: 'f32-planar', numberOfChannels: channels.length, sampleRate: heard.sampleRate, timestamp: 0 });
       try { await audio.add(sample); } finally { sample.close(); }
       audio.close();
     }

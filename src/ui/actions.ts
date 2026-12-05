@@ -403,9 +403,19 @@ export async function loadSource(file: File, fit = false, still = () => true): P
   }
 }
 
-// an offline context decodes without opening the speakers, so it needs no user gesture
-async function decode(file: File): Promise<AudioBuffer | null> {
-  try { return await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await file.arrayBuffer()); } catch { return null; }
+// an offline context decodes without opening the speakers, so it needs no user gesture; it resamples to its rate
+async function decode(file: File, rate = 44100): Promise<AudioBuffer | null> {
+  try { return await new OfflineAudioContext(1, 1, rate).decodeAudioData(await file.arrayBuffer()); } catch { return null; }
+}
+
+// The video's own sound for an export, decoded at the song's rate (48000 with no song), when the source's sound slider
+// can be above 0 (wired, or set or ramped above 0) and the song is not that sound already; else null, as for a video with
+// no sound or one that fails to decode. Null at once, not a promise, when there is nothing to decode, so such an export
+// starts as it always did.
+export function videoSound(): Promise<AudioBuffer | null> | null {
+  const s = now().nodes.source.params.sound;
+  const on = s.from !== null || s.start > 0 || (s.end ?? 0) > 0;
+  return on && media.video && media.sourceFile && media.songFrom !== 'video' ? decode(media.sourceFile, media.songBuffer?.sampleRate ?? 48000) : null;
 }
 
 // A song the user chose always wins. A video's own sound replaces another video's sound or the demo beat standing in;
@@ -499,8 +509,9 @@ export async function exportVideo(given?: ExportDeps): Promise<void> {
     const { project } = store.get();
     // 30 fps until the exporter knows the source's own rate
     store.set({ exporting: { done: 0, total: Math.round(project.duration * 30) }, message: null });
+    const sound = videoSound();
     const { blob } = await deps.exportMp4({
-      project, timing: timing(), sourceFile: media.sourceFile, image: media.image, songBuffer: media.songBuffer,
+      project, timing: timing(), sourceFile: media.sourceFile, image: media.image, songBuffer: media.songBuffer, soundBuffer: sound && await sound,
       onProgress: (done, total) => store.set({ exporting: { done, total } }), signal: controller.signal,
     });
     if (to) await writePath(to, blob); else deps.download(blob, 'desin.mp4');

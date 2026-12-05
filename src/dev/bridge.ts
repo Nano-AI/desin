@@ -353,10 +353,11 @@ const COMMANDS: Record<string, (args: never, hub: Hub) => unknown> = {
   frames,
   async export(_: unknown, hub) {
     if (!canExport()) fail('this browser has no WebCodecs video encoder (VideoEncoder), so it cannot export');
-    const p = now();
+    const p = now(), soundBuffer = await actions.videoSound();
     let last = 0;
     const { blob, frames: count } = await exportMp4({
-      project: p, timing: timing(), sourceFile: media.sourceFile, image: media.image, songBuffer: media.songBuffer, signal: new AbortController().signal,
+      project: p, timing: timing(), sourceFile: media.sourceFile, image: media.image, songBuffer: media.songBuffer, soundBuffer,
+      signal: new AbortController().signal,
       onProgress: (done, total) => {
         if (done < total && Date.now() - last < 2000) return;
         last = Date.now();
