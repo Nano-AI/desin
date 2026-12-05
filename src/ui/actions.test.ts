@@ -25,7 +25,7 @@ import { media, timing } from './media';
 import { GROUPS, movedFrom, rings, type Point } from './Picker';
 import { curve } from './Plot';
 import { format, Slider } from './Slider';
-import { Knob } from './Knobs';
+import { boxShown, Knob } from './Knobs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { clockText, lengthText, shouldCommit } from './Timeline';
@@ -1612,4 +1612,23 @@ test('a slider holding a formula shows it in a box, with the parser\'s message u
   // a number node takes the value as it is: no slider
   setSliderFormula(a, 'a', 'beat');
   expect(row(a, 'a')).not.toContain('type="range"');
+});
+
+// The test set-up has no DOM (vitest's node environment, and no jsdom), so a row cannot be mounted and its box focused:
+// this follows the one piece that decides whether the box is up through what focusing and emptying a formula do to it.
+test('a formula emptied while its box is focused keeps the box until the box is left', () => {
+  const g = onOut('glitch');
+  setSliderFormula(g, 'amount', 'kick');                 // a formula typed earlier, or opened from a file
+  const code = () => store.get().project.nodes[g].params.amount.code;
+  let held = false;                                      // nothing pressed: the box is up for the formula alone
+  expect(boxShown(code(), held)).toBe(true);
+  held = true;                                           // the box is focused
+  setSliderFormula(g, 'amount', '');                     // Backspace to empty: the formula is gone
+  expect(code()).toBeUndefined();
+  expect(boxShown(code(), held)).toBe(true);             // the box stays to be typed in again
+  setSliderFormula(g, 'amount', 'k');
+  expect(boxShown(code(), held)).toBe(true);
+  setSliderFormula(g, 'amount', '');
+  held = false;                                          // left empty: the box goes, and the wire list is back
+  expect(boxShown(code(), held)).toBe(false);
 });

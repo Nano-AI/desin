@@ -6,7 +6,7 @@ import {
   addNode, addVar, connectParam, connectPicture, disconnect, MAX_NODES, moveNode, needsVideo, plugVar, removeNode, removeVar, renameVar,
   setCode, setKeys, setParam, setParamCode, setPosition, setText,
 } from '../model/graph';
-import { freeSpot, makeRoom, tidy } from '../model/layout';
+import { COLUMN, freeSpot, makeRoom, tidy } from '../model/layout';
 import { EFFECTS, MAKERS, NUMBERS, paramDefs, REGISTRY, type NodeDef, type ParamDef } from '../model/registry';
 import { TEMPLATES } from '../model/templates';
 import type { Edge, Key, NodeId, NodeType, Port, Project } from '../model/types';
@@ -320,7 +320,7 @@ export function foldCode(node: NodeId): boolean {
 export function pullFormula(node: NodeId, param: string): NodeId {
   const p = now(), n = p.nodes[node], code = n?.params[param]?.code;
   if (code === undefined) return '';
-  const at = freeSpot(p, 'code', n.x - 240, n.y);
+  const at = freeSpot(p, 'code', n.x - COLUMN, n.y);
   const { project, id } = addNode(p, 'code', at.x, at.y);
   return id && commit(connectParam(setCode(project, id, code), id, { node, param }), { selected: id }) ? id : '';
 }

@@ -5,8 +5,9 @@ import type { GraphNode, NodeId, NodeType, Project } from './types';
 // The canvas's grid (its dots): cards placed by the app stand on it, and a dragged card snaps to it.
 export const GRID = 16;
 export const onGrid = (v: number) => Math.round(v / GRID) * GRID;
-// tidy's column pitch and the least gap between its rows
-const W = 240, GAP = 48;
+// tidy's column pitch (one column right of a node is COLUMN further on) and the least gap between its rows
+export const COLUMN = 240;
+const GAP = 48;
 
 // A card's size on the canvas (src/ui/NodeCard.tsx and its rules in app.css): 176 wide; a 28 px header, a picture's
 // 99 px thumbnail or a number's 32 px trace, a 22 px row per param it shows and a code or text node's + variable row,
@@ -48,7 +49,7 @@ export function makeRoom(p: Project, node: NodeId, to: NodeId): Project {
   const dropped = box(p.nodes[node]);
   if (!others.some((id) => covers(dropped, box(p.nodes[id])))) return p;
   const x = p.nodes[to].x;
-  return others.reduce((q, id) => (p.nodes[id].x >= x ? setPosition(q, id, p.nodes[id].x + W, p.nodes[id].y) : q), p);
+  return others.reduce((q, id) => (p.nodes[id].x >= x ? setPosition(q, id, p.nodes[id].x + COLUMN, p.nodes[id].y) : q), p);
 }
 
 // Sets every node's x and y on a grid. A node's column is one past the furthest node wired into it, by picture or
@@ -107,7 +108,7 @@ export function tidy(p: Project): Project {
   const nodes = { ...p.nodes };
   let moved = false;
   for (const [id, n] of Object.entries(p.nodes)) {
-    const x = colOf(id) * W, y = top[row.get(id)!];
+    const x = colOf(id) * COLUMN, y = top[row.get(id)!];
     if (n.x !== x || n.y !== y) { nodes[id] = { ...n, x, y }; moved = true; }
   }
   return moved ? { ...p, nodes } : p;

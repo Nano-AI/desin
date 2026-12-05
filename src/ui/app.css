@@ -259,8 +259,8 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 /* a slider's own formula, in place of its wire list on a line of its own; under it, what is wrong with it */
 .slider .formula { flex: 1 1 100%; min-width: 0; box-sizing: border-box; padding: 2px 4px; resize: none;
   font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; }
-.slider .note { display: flex; align-items: center; gap: 8px; font-size: 12px; }
-.slider .note .error { flex: 1; }
+.slider .note { display: flex; align-items: center; gap: 8px; }
+.slider .note .error { flex: 1; font-size: 12px; }
 .slider .note .word { margin-left: auto; }
 .glyph { display: inline-block; width: 8px; height: 8px; }
 .glyph.picture { background: var(--picture); }

@@ -18,20 +18,24 @@ const wireList = (at: Edge | Port, label: string, value: NodeId | null) => (
   <WireList label={label} value={value} options={wireOptions(at)} onChange={(id) => (id === null ? unwire(at) : wire(id, at))} />
 );
 
+// The formula box is up while the slider holds a formula, or while the box is held open (see Knob).
+export const boxShown = (code: string | undefined, held: boolean): boolean => code !== undefined || held;
+
 // A param's row. A slider shows its marks: start and end over the clip, or low and high while a number or its own formula
 // moves it (dark and bright for a picture). A map, and a number node's param that a number or a formula fills as it is,
 // show only what fills them. Any slider but a variable (which Variables shows) may hold a formula, typed in a box in
-// place of the wire list. `open`: Formula was pressed and nothing typed yet, so the empty box stays until it is left;
-// `keep`: Formula is being pressed, so leaving the box for it does not close it only for the press to open it again.
+// place of the wire list. `open`: the box is held up, from a press of Formula or from focus, until it is left, so an
+// empty box (a formula not typed yet, or emptied while typing) stays; `keep`: Formula is being pressed, so leaving the
+// box for it does not close it only for the press to open it again.
 export function Knob({ project, node, d }: { project: Project; node: GraphNode; d: ParamDef }) {
   const [open, setOpen] = useState(false);
   const keep = useRef(false);
   const prm = node.params[d.name], code = prm.code;
   const number = REGISTRY[node.type].family === 'number';
   const from = prm.from === null ? null : REGISTRY[project.nodes[prm.from].type].family;
-  const shown = code !== undefined || open;
+  const shown = boxShown(code, open);
   const toggle = !d.map && (
-    <button className="word" aria-pressed={shown} onPointerDown={() => { keep.current = true; }}
+    <button className="word" aria-pressed={shown} onPointerDown={() => { keep.current = true; }} onPointerLeave={() => { keep.current = false; }}
       onClick={() => { keep.current = false; setOpen(!shown); if (shown) setSliderFormula(node.id, d.name, null); }}>
       <Icon name="maths" size={16} /><span>Formula</span>
     </button>
@@ -40,7 +44,8 @@ export function Knob({ project, node, d }: { project: Project; node: GraphNode; 
   const fill = shown
     ? <textarea className="formula" aria-label={`${d.name} formula`} spellCheck={false} wrap="off" autoFocus={open}
         rows={Math.min(12, (code ?? '').split('\n').length)} maxLength={MAX_CODE} value={code ?? ''}
-        onChange={(e) => setSliderFormula(node.id, d.name, e.target.value)} onBlur={() => { if (!keep.current) setOpen(false); }} />
+        onChange={(e) => setSliderFormula(node.id, d.name, e.target.value)} onFocus={() => setOpen(true)}
+        onBlur={() => { if (!keep.current) setOpen(false); keep.current = false; }} />
     : wireList({ node: node.id, param: d.name }, `${d.name} wire`, prm.from);
   // the parser's message, as the formula box gives it; a loop works only in a code node
   const c = code === undefined ? null : compile(code);
