@@ -13,12 +13,14 @@ import type { Edge, Key, NodeId, NodeType, Port, Project } from '../model/types'
 import {
   baseName, diskLibrary, isDesktop, pathOf, pick, pickSave, readPath, readRecent, remember, setTitle, withExt, writePath, writeRecent,
   type Choice,
+  isFolderProject, linkMedia, listProjects, makeProject, pickFolder, readProjectsFolder, writeProjectsFolder,
 } from './desktop';
+import { exportPath, linksTo, projectFile, resolveMedia, type NameProblem } from './folders';
 import { backend, idOf, kindOf, measure, order, setBackend, typeOf, type Item } from './library';
 import { media, noSong, timing, type SongFrom } from './media';
 import { resultPng } from './preview';
 import { clock, forget, history, store, type AppState } from './store';
-import { GROUP } from './words';
+import { GROUP, PROJECTS } from './words';
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const finite = (v: number, fallback: number) => (Number.isFinite(v) ? v : fallback);
@@ -36,12 +38,13 @@ export function pause(): void { store.set({ playing: false, message: null }); }
 // The desktop app's project file: the one the document on screen was opened from or last saved to, which Save writes
 // to; null when there is none, and then Save asks. A document is what Open or New begins, and every step of it in the
 // history shares its one holder, so Save and Save as move them all; undo and redo across an Open or New go back to the
-// other document's file. The window is titled with its name.
-let doc = { path: null as string | null };
+// other document's file. The window is titled with its name. `folder`: the file is a folder project's (see
+// isFolderProject), titled with the project's name, its media linked into its folder and its exports offered there.
+let doc = { path: null as string | null, folder: false };
 const docs = new WeakMap<Project, typeof doc>();
 function showDoc(next: typeof doc): void {
   doc = next;
-  if (isDesktop) void setTitle(doc.path);
+  if (isDesktop) void setTitle(doc.path, doc.folder);
 }
 
 // A graph function that refuses, or changes nothing, returns the same project: then the store is left untouched.
@@ -80,7 +83,7 @@ function step(back: boolean): void {
   clock.t = Math.min(clock.t, project.duration);
   const { selected } = store.get();
   store.set({ project, selected: selected && project.nodes[selected] ? selected : null, message: null });
-  showDoc(docs.get(then) ?? { path: null });
+  showDoc(docs.get(then) ?? { path: null, folder: false });
   // within one project the names, and so the demo it wants, stay the same: a demo still on its way is not fetched again
   void (project.media.source === cur.media.source && project.media.song === cur.media.song ? relink() : follow());
 }
@@ -504,7 +507,7 @@ export async function exportVideo(given?: ExportDeps): Promise<void> {
     const deps = given ?? { ...(await import('../export/exportMp4')), download };
     if (!deps.canExport()) return say('export needs a newer browser');
     // the desktop app asks where first, so a long export is not followed by a question
-    const to = isDesktop ? await pickSave(named('mp4')) : null;
+    const to = isDesktop ? await pickSave(offered('mp4')) : null;
     if (isDesktop && !to) return;
     const { project } = store.get();
     // 30 fps until the exporter knows the source's own rate
@@ -529,7 +532,7 @@ export async function savePng(): Promise<void> {
   const blob = await resultPng();
   if (!blob) return;
   if (!isDesktop) return download(blob, 'desin.png');
-  const to = await pickSave(named('png'));
+  const to = await pickSave(offered('png'));
   if (to) await writePath(to, blob).catch(() => say("That file couldn't be saved"));
 }
 
@@ -542,32 +545,44 @@ export async function loadSong(file: File, still = () => true, from: SongFrom = 
 
 // what is saved or exported is offered the project file's name; a file opened or saved goes to the top of the recents
 const named = (ext: string) => withExt(doc.path ?? 'Untitled', ext);
-// Open and New begin a document, with the file it came from or none
-function opened(path: string | null): void {
-  showDoc({ path });
-  if (path) keepRecent(remember(store.get().recent, path));
+// an export or snapshot of a folder project is offered its exports folder
+const offered = (ext: string) => (doc.folder && doc.path ? exportPath(doc.path, ext) : named(ext));
+// Open and New begin a document, with the file it came from or none. A folder project's file is not a recent one: it
+// is listed with its folder.
+function opened(path: string | null, folder = false): void {
+  showDoc({ path, folder });
+  if (path && !folder) keepRecent(remember(store.get().recent, path));
 }
 // Save and Save as move the document saved, every step of it, to the file written; the title, if it is still on screen
 // (an undo or redo may have moved on while the file was written)
-function saved(d: typeof doc, path: string): void {
-  d.path = path;
+function saved(d: typeof doc, path: string, folder: boolean): void {
+  Object.assign(d, { path, folder });
   if (d === doc) showDoc(doc);
-  keepRecent(remember(store.get().recent, path));
+  if (!folder) keepRecent(remember(store.get().recent, path));
 }
 function keepRecent(recent: string[]): void { store.set({ recent }); writeRecent(recent); }
 
 // The web build downloads the project. The desktop app writes it to its file, asking where the first time, or every
-// time for Save as; with the paths of the video and song where they were read from disk, so opening it finds them.
+// time for Save as; with the paths of the video and song where they were read from disk, so opening it finds them. In
+// a folder project each is linked into its media folder first and named there, media/<name> (one that cannot be
+// linked keeps its own path).
 export async function saveProject(as = false): Promise<void> {
   const p = now(), d = doc;
   if (!isDesktop) return download(new Blob([serialise(p)], { type: 'application/json' }), 'desin.json');
   const path = (!as && d.path) || await pickSave(named('desin'));
   if (!path) return;
-  // a slot with a file loaded takes that file's path (none for the demo); an empty one keeps the path it had
-  const at = (file: File | null, had?: string) => (file ? pathOf(file) : had);
-  const paths = { sourcePath: at(media.sourceFile, p.media.sourcePath), songPath: at(media.songFile, p.media.songPath) };
-  try { await writePath(path, new Blob([serialise({ ...p, media: { ...p.media, ...paths } })])); } catch { return say("That file couldn't be saved"); }
-  saved(d, path);
+  const folder = path === d.path ? d.folder : await isFolderProject(path);
+  // A slot with a file loaded takes that file's path (none for the demo); an empty one keeps the path it had, made
+  // whole when saved elsewhere (a folder project's is inside its folder).
+  const at = async (file: File | null, had?: string) => {
+    const from = file ? pathOf(file) : had && d.path && path !== d.path ? resolveMedia(d.path, had) : had;
+    return file && from && folder ? linkMedia(file, path).catch(() => from) : from;
+  };
+  try {
+    const paths = { sourcePath: await at(media.sourceFile, p.media.sourcePath), songPath: await at(media.songFile, p.media.songPath) };
+    await writePath(path, new Blob([serialise({ ...p, media: { ...p.media, ...paths } })]));
+  } catch { return say("That file couldn't be saved"); }
+  saved(d, path, folder);
 }
 
 // the store's patch for a project replaced as a whole: the canvas fits it to the view
@@ -586,8 +601,9 @@ function adopt(text: string): Project {
 // its media comes from where the project file says (the desktop app), or from the library where it is there, or from
 // the demo where it wants it (see follow)
 export async function openProject(file: File): Promise<void> {
+  const path = isDesktop ? pathOf(file) ?? null : null, folder = !!path && await isFolderProject(path);
   try { commit(adopt(await file.text()), { selected: null, playing: false, ...replaced() }); } catch { return say("that file isn't a desin project"); }
-  if (isDesktop) opened(pathOf(file) ?? null);
+  if (isDesktop) opened(path, folder);
   await follow();
 }
 
@@ -670,8 +686,8 @@ export async function loadDemo(want: { source: boolean; song: boolean }, keep: b
 // first visit's project takes the clip's length; an autosave takes it only by the usual rule (a bare graph), as when
 // its video is dropped again.
 export async function start(saved: string | null): Promise<void> {
-  // the desktop app's library leaves its files on disk; its recent projects are in its storage
-  if (isDesktop) { setBackend(diskLibrary()); store.set({ recent: readRecent() }); }
+  // the desktop app's library leaves its files on disk; its recent projects and projects folder are in its storage
+  if (isDesktop) { setBackend(diskLibrary()); store.set({ recent: readRecent(), projectsFolder: readProjectsFolder() }); }
   if (saved === null) {
     store.set({ project: TEMPLATES.find((t) => t.id === 'terminal')!.build(), ...replaced() });
     forget();
@@ -729,6 +745,37 @@ export async function openRecent(path: string): Promise<void> {
   if (file) return openProject(file);
   keepRecent(store.get().recent.filter((p) => p !== path));
   say('That project has moved or been deleted');
+}
+
+// The desktop start screen's projects: the projects folder's, newest first; none when there is none or it cannot be
+// read. A list read for a folder changed meanwhile is dropped.
+export async function refreshProjects(): Promise<void> {
+  const folder = store.get().projectsFolder;
+  const projects = folder ? await listProjects(folder).catch(() => []) : [];
+  if (store.get().projectsFolder === folder) store.set({ projects });
+}
+// the projects folder, picked in the system's folder dialog and kept; cancelled, nothing changes
+export async function chooseProjectsFolder(): Promise<void> {
+  const folder = await pickFolder();
+  if (!folder) return;
+  writeProjectsFolder(folder);
+  store.set({ projectsFolder: folder });
+  await refreshProjects();
+}
+// A new project in the projects folder, called `name` (trimmed), from a template: its folders made, then begun as New
+// begins one (the files loaded stay attached) and saved to its file at once, its media linked in. Returns why the name
+// cannot be used, and then nothing is made or written; else null (a disk that refuses is said in the message line).
+export async function newFolderProject(name: string, template: string): Promise<NameProblem | null> {
+  const folder = store.get().projectsFolder;
+  if (!folder) return null;
+  try {
+    const problem = await makeProject(folder, name);
+    if (problem) return problem;
+  } catch { say(PROJECTS.unmade); return null; }
+  newProject(template);
+  opened(projectFile(folder, name.trim()), true);
+  await saveProject();
+  return null;
 }
 
 // A file the user chose (dropped, or picked in a file dialog) loaded as the video or picture, or as the song; then kept
@@ -807,7 +854,9 @@ export function windowDrag(type: 'enter' | 'drop' | 'leave', paths: string[]): b
 // name (the newest). A song that is the video's own sound comes back with the video; the demo is never in the library
 // (start and follow load it). Nothing is stored again. The media is loaded and the project stays as it was: the undo
 // steps, the length (a load fits a bare graph to its clip) and the timing are put back. A file that cannot be read, or
-// a library that cannot be, leaves its prompt.
+// a library that cannot be, leaves its prompt. A path that is not absolute is a folder project's media link, inside
+// the project file's folder and perhaps numbered (read under the name the project gives it); a file not found there
+// nor in the library is named in the message line.
 // ponytail: undo steps and length or timing changes made while the files load are replaced by those kept (graph edits
 // stay); a video's own sound, analysed after relink is done, clears the undo steps as it does for a dropped video
 export async function relink(): Promise<void> {
@@ -824,9 +873,14 @@ export async function relink(): Promise<void> {
       return i ? backend.file(i.id) : null;
     };
     // each file stands alone: one that cannot be found or read is left to its prompt, and the other still loads
+    const missing: string[] = [];
     const find = async (name: string | null, path: string | undefined, asSong: boolean): Promise<File | null> => {
       try {
-        return (isDesktop && path && baseName(path) === name ? await readPath(path).catch(() => null) : null) ?? await fromLibrary(name, asSong);
+        const at = isDesktop && path && doc.path ? resolveMedia(doc.path, path) : path, linked = at !== path;
+        const named = !!at && (linked ? linksTo(path!, name!) : baseName(at) === name);
+        const file = (isDesktop && named ? await readPath(at!, undefined, name!).catch(() => null) : null) ?? await fromLibrary(name, asSong);
+        if (!file && linked) missing.push(name!);
+        return file;
       } catch { return null; }
     };
     const [s, g] = await Promise.all([wantSource ? find(source, sourcePath, false) : null, wantSong ? find(song, songPath, true) : null]);
@@ -842,5 +896,6 @@ export async function relink(): Promise<void> {
       Object.assign(history, { ...steps, key: '' });
       store.set({ project: { ...now(), duration, bpm, firstBeat, songOffset } });
     }
+    if (missing.length) say(PROJECTS.missing(missing));
   } catch { /* the prompts stay */ }
 }

@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { needsVideo } from '../model/graph';
 import {
   cancelExport, choose, DEMO, demoWanted, dropItem, exportVideo, hasOwnUndo, hint, hinted, loadDemo, openDropped, openMedia, openProject, pause,
-  play, redo, saveProject, savePng, showLibrary, spacePlays, undo, windowDrag,
+  play, redo, refreshProjects, saveProject, savePng, showLibrary, spacePlays, undo, windowDrag,
 } from './actions';
 import { Canvas } from './Canvas';
 import { isDesktop, listenDrops } from './desktop';
@@ -36,6 +36,9 @@ export function App() {
   const depth = useRef(0);
   const [over, setOver] = useState(false);
   useEffect(() => startPreview(canvas.current!), []);
+  // the start dialog, the desktop app's projects in it read again each time; the desktop app starts on it
+  const showStart = () => { if (isDesktop) void refreshProjects(); startDialog.current?.showModal(); };
+  useEffect(() => { if (isDesktop) showStart(); }, []);
   // the desktop app's window hears of drags in place of the page: files from outside, with their paths, and library items
   useEffect(() => (isDesktop ? listenDrops((type, paths) => setOver(windowDrag(type, paths))) : undefined), []);
   // Fields you type in keep the browser's own undo, except the formula box (see hasOwnUndo). Nothing is undone under an open menu, list or dialog: the add
@@ -80,7 +83,7 @@ export function App() {
       }}>
       <div className="top">
         {/* each button's word hides on a narrow window, and only then does its tooltip show; its label stays */}
-        <Tip label="New" narrow><button ref={newButton} aria-label="new" inert={busy} onClick={() => startDialog.current?.showModal()}
+        <Tip label="New" narrow><button ref={newButton} aria-label="new" inert={busy} onClick={showStart}
           {...hinted('Start a new project from a template.')}><Icon name="new" /><span>New</span></button></Tip>
         <Tip label="Open" narrow><button aria-label="open" inert={busy} onClick={() => (isDesktop ? choose('project') : projectPicker.current?.click())}
           {...hinted('Open a saved project file.')}><Icon name="open" /><span>Open</span></button></Tip>

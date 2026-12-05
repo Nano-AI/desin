@@ -1,5 +1,9 @@
 // The desktop app (Tauri): the system's file dialogs, files read and written where they are on disk, the window's
-// title, files dropped on the window, recent projects, and a library that leaves its files where they are.
+// title, files dropped on the window, recent projects, a library that leaves its files where they are, and project
+// folders.
+import {
+  baseName, folderOf, inMedia, join, linkNames, listed, nameProblem, namedAfterFolder, projectFile, type FolderProject, type NameProblem,
+} from './folders';
 import { extensions, isItem, typeOf, type Backend, type Item } from './library';
 
 // A desktop build (Tauri sets TAURI_ENV_PLATFORM for the commands that build it) running in the app. A web build has
@@ -8,18 +12,15 @@ export const isDesktop: boolean = !!import.meta.env.TAURI_ENV_PLATFORM && !!(glo
 
 async function tauri() {
   if (!import.meta.env.TAURI_ENV_PLATFORM) throw new Error('not the desktop app');
-  const [dialog, fs, window, webview] = await Promise.all([
+  const [dialog, fs, window, webview, core] = await Promise.all([
     import('@tauri-apps/plugin-dialog'), import('@tauri-apps/plugin-fs'), import('@tauri-apps/api/window'), import('@tauri-apps/api/webview'),
+    import('@tauri-apps/api/core'),
   ]);
-  return { dialog, fs, window, webview };
+  return { dialog, fs, window, webview, core };
 }
 
-const cut = (path: string) => Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'));
-// a path's file name, and the folder it is in
-export const baseName = (path: string): string => path.slice(cut(path) + 1);
-export const folderOf = (path: string): string => path.slice(0, Math.max(1, cut(path)));
-// a file name or path with its extension (the last) replaced by ext, or ext added where it has none
-export const withExt = (path: string, ext: string): string => path.replace(/(\.[^./\\]*)?$/, `.${ext}`);
+// a path's file name, the folder it is in, and a name given another extension (in folders.ts, which also needs them)
+export { baseName, folderOf, withExt } from './folders';
 
 // what the open dialogs offer
 export type Choice = 'project' | 'source' | 'song' | 'library';
@@ -52,8 +53,9 @@ export const pathOf = (file: File): string | undefined => paths.get(file);
 // has picked it in a dialog or dropped it on the window (on this machine, in any launch); otherwise this rejects.
 // ponytail: the whole file is read into memory, so a video of some gigabytes may not load; reading it through the
 // asset protocol (convertFileSrc), streamed, lifts that ceiling
-export async function readPath(path: string, fs = disk): Promise<File> {
-  const file = new File([await (await fs()).readFile(path)], baseName(path), { type: typeOf(path) });
+// `name`: the File's own, for a file read through a link named otherwise (see linkMedia).
+export async function readPath(path: string, fs = disk, name = baseName(path)): Promise<File> {
+  const file = new File([await (await fs()).readFile(path)], name, { type: typeOf(path) });
   paths.set(file, path);
   return file;
 }
@@ -61,9 +63,9 @@ export async function writePath(path: string, blob: Blob): Promise<void> {
   await (await tauri()).fs.writeFile(path, new Uint8Array(await blob.arrayBuffer()));
 }
 
-// the window's title: the project file's name, or the app's when it has none
-export async function setTitle(path: string | null): Promise<void> {
-  await (await tauri()).window.getCurrentWindow().setTitle(path ? baseName(path) : 'desin');
+// the window's title: a folder project's name, else the project file's name, or the app's when it has none
+export async function setTitle(path: string | null, folder = false): Promise<void> {
+  await (await tauri()).window.getCurrentWindow().setTitle(path ? baseName(folder ? folderOf(path) : path) : 'desin');
 }
 
 // What the window hears of a drag, in place of the page: its enter, drop and leave, with the paths of the files dragged
@@ -125,3 +127,78 @@ export function diskLibrary(fs = disk): Backend {
     async remove(id) { keep(kept().filter((i) => i.id !== id)); },
   };
 }
+
+// Project folders (the rules are in folders.ts). The projects folder is picked once in the system's folder dialog,
+// which lets the app read and write it and everything under it (kept across launches, as a picked file is); its path
+// is in the app's storage under desin.projects. What the folders need of the fs plugin:
+interface Dirs {
+  readDir(path: string): Promise<{ name: string; isDirectory: boolean }[]>;
+  stat(path: string): Promise<{ isFile: boolean; isDirectory: boolean; mtime: Date | null; dev: number | null; ino: number | null }>;
+  mkdir(path: string): Promise<void>;
+}
+const dirs = async (): Promise<Dirs> => (await tauri()).fs;
+// null when cancelled
+export async function pickFolder(): Promise<string | null> {
+  return (await tauri()).dialog.open({ directory: true, recursive: true });
+}
+export function readProjectsFolder(): string | null {
+  try {
+    const v = localStorage.getItem('desin.projects');
+    return isPath(v) ? v : null;
+  } catch { return null; }
+}
+export function writeProjectsFolder(path: string): void {
+  try { localStorage.setItem('desin.projects', path); } catch { /* full or blocked: kept for this session */ }
+}
+
+// the projects folder's projects, newest first: its folders holding a project file named after them and a media folder
+export async function listProjects(folder: string, fs = dirs): Promise<FolderProject[]> {
+  const f = await fs();
+  const found = (await f.readDir(folder)).filter((e) => e.isDirectory).map(async ({ name }) => {
+    const [file, media] = await Promise.all([f.stat(projectFile(folder, name)), f.stat(join(folder, name, 'media'))]).catch(() => []);
+    return { name, changed: file?.isFile && media?.isDirectory ? file.mtime?.getTime() ?? 0 : null };
+  });
+  return listed(folder, await Promise.all(found));
+}
+// a project file named after its folder, which has a media folder; one that cannot be checked (outside the app's reach) is not
+export async function isFolderProject(path: string, fs = dirs): Promise<boolean> {
+  if (!namedAfterFolder(path)) return false;
+  return (await fs()).stat(join(folderOf(path), 'media')).then((s) => s.isDirectory, () => false);
+}
+// A new project's folders, <name>/ (trimmed) in the projects folder with its media/ and exports/; or why the name
+// cannot be used, and then nothing is made. Throws when the disk refuses.
+export async function makeProject(folder: string, name: string, fs = dirs): Promise<NameProblem | null> {
+  const f = await fs();
+  const problem = nameProblem(name, (await f.readDir(folder)).map((e) => e.name));
+  if (problem) return problem;
+  const at = join(folder, name.trim());
+  await f.mkdir(at);   // not recursive: fails if one was made there meanwhile
+  await f.mkdir(join(at, 'media'));
+  await f.mkdir(join(at, 'exports'));
+  return null;
+}
+
+// What a file read from disk is called inside a folder project (whose file is `project`): media/<name>. One in the
+// media folder already is used where it is. Another is linked there under its own name (the app's link_media: a
+// symbolic link, else a hard link, else a copy), unless a name it would take is that same file already, which is used
+// instead; a name taken by another file is stepped round (see linkNames). From then on the file counts as read from
+// its link, so it is found in place the next time. Throws when it cannot be linked.
+// ponytail: "the same file" is the same device and inode, which Windows does not give: there a file added again in a
+// later session is linked again, numbered
+export async function linkMedia(file: File, project: string, fs = dirs, link = linkFile): Promise<string> {
+  const src = pathOf(file);
+  if (!src) throw new Error(`${file.name} is not a file on disk`);
+  const here = inMedia(project, src);
+  if (here) return here;
+  const f = await fs(), dir = join(folderOf(project), 'media');
+  const [entries, from] = await Promise.all([f.readDir(dir), f.stat(src).catch(() => null)]);
+  const names = linkNames(baseName(src), entries.map((e) => e.name));
+  const same = (name: string) => f.stat(join(dir, name)).then((s) => from?.ino != null && s.ino === from.ino && s.dev === from.dev, () => false);
+  let name = names[names.length - 1];
+  for (const taken of names.slice(0, -1)) if (await same(taken)) { name = taken; break; }
+  if (name === names[names.length - 1]) await link(src, join(dir, name));
+  paths.set(file, join(dir, name));
+  return `media/${name}`;
+}
+// how it linked: "symlink", "hardlink" or "copy"
+const linkFile = async (src: string, dst: string): Promise<string> => (await tauri()).core.invoke<string>('link_media', { src, dst });

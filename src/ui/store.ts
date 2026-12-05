@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { createProject } from '../model/graph';
 import type { NodeId, Project } from '../model/types';
+import type { FolderProject } from './folders';
 import type { Item } from './library';
 import { media, noSong } from './media';
 
@@ -13,11 +14,14 @@ export interface AppState {
   library: Item[];        // the media library as last read, the demo pair first (see refreshLibrary)
   libraryOpen: boolean;   // the library drawer is open
   recent: string[];       // the desktop app's recent projects, newest first; none on the web
+  projectsFolder: string | null;   // the desktop app's projects folder; null until one is chosen, and on the web
+  projects: FolderProject[];       // its projects as last listed, newest first (see refreshProjects)
 }
 
 const initial = (): AppState => ({
   project: createProject(), selected: null, playing: false, message: null, exporting: null, mediaVersion: 0, projectVersion: 0,
   hint: null, library: [], libraryOpen: false, recent: [],
+  projectsFolder: null, projects: [],
 });
 
 let state = initial();
@@ -38,6 +42,7 @@ export const store = {
   reset() { state = initial(); clock.t = 0; media.audio?.pause(); Object.assign(media, noSong()); forget(); emit(); },
 };
 
+// the same snapshot on a server render (a test's), so a component that reads the store renders there too
 export function useApp<T>(pick: (s: AppState) => T): T {
-  return useSyncExternalStore(store.subscribe, () => pick(state));
+  return useSyncExternalStore(store.subscribe, () => pick(state), () => pick(state));
 }

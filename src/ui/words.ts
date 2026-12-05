@@ -2,6 +2,7 @@ import { PACK, type PackType } from '../effects';
 import type { Effect } from '../effects/pack';
 import type { NodeDef } from '../model/registry';
 import type { NodeType } from '../model/types';
+import type { NameProblem } from './folders';
 import type { IconName } from './icons';
 
 // what each group of nodes is called on screen, what it holds, and its icon
@@ -79,3 +80,18 @@ export const HINT: Record<NodeType, string> = {
 
 // the hint line's text while nothing is pointed at
 export const DEFAULT_HINT = 'Right-click the canvas to add a node. Drag from a dot to connect. Click a node to change it.';
+
+// The desktop app's project folders: the start screen's words, why a new project cannot have a name (said under the
+// name box), and in the message line the files a project opened could not find, and a project the disk refused.
+export const PROJECTS = {
+  title: 'Projects', choose: 'Choose a projects folder', create: 'New project', other: 'Open another', change: 'Change folder',
+  name: 'Name',
+  problem: {
+    length: 'A name has 1 to 80 characters',
+    character: 'A name can\'t hold / \\ : * ? " < > | or invisible characters',
+    dot: 'A name can\'t start or end with a dot',
+    taken: 'There\'s a folder of that name here already',
+  } satisfies Record<NameProblem, string>,
+  missing: (names: string[]): string => `${names.join(' and ')} ${names.length > 1 ? 'are' : 'is'} missing`,
+  unmade: 'That project couldn\'t be made',
+};

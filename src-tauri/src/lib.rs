@@ -1,11 +1,68 @@
+use std::path::{Path, PathBuf};
 use tauri::{DragDropEvent, WindowEvent};
 use tauri_plugin_fs::FsExt;
 
+// one way to put a file at a new path, and its name
+type Step = (&'static str, fn(&Path, &Path) -> std::io::Result<()>);
+#[cfg(unix)]
+fn symlink(src: &Path, dst: &Path) -> std::io::Result<()> {
+  std::os::unix::fs::symlink(src, dst)
+}
+// fails without Developer Mode or elevation, hence the steps after it
+#[cfg(windows)]
+fn symlink(src: &Path, dst: &Path) -> std::io::Result<()> {
+  std::os::windows::fs::symlink_file(src, dst)
+}
+const STEPS: [Step; 3] = [
+  ("symlink", symlink),
+  ("hardlink", |src, dst| std::fs::hard_link(src, dst)),
+  ("copy", |src, dst| std::fs::copy(src, dst).map(|_| ())),
+];
+
+// The file at src put at dst by the first of `steps` that works: the name of that step, or why the last failed. Only
+// from a file, and never over anything at dst (a broken link included), so nothing is overwritten.
+// ponytail: a copy that fails part way (a full disk) leaves its part at dst, which a later link steps round
+fn link_with(src: &Path, dst: &Path, steps: &[Step]) -> Result<String, String> {
+  if !src.is_file() {
+    return Err(format!("not a file: {}", src.display()));
+  }
+  if dst.symlink_metadata().is_ok() {
+    return Err(format!("already there: {}", dst.display()));
+  }
+  let mut why = String::from("no way to link");
+  for (name, step) in steps {
+    match step(src, dst) {
+      Ok(()) => return Ok(name.to_string()),
+      Err(e) => why = e.to_string(),
+    }
+  }
+  Err(why)
+}
+
+// A video, picture or song linked into a folder project's media folder (see link_with), which the fs plugin cannot do.
+// Only between two paths the app has been granted: src by the dialog or drop that picked it, dst by the projects
+// folder. Each is checked where it really is: src with its links followed (a symbolic link points at the file itself),
+// dst as its folder resolves, so neither a link nor .. leads out of the grant. Async, so a copy runs off the main thread.
+#[tauri::command]
+async fn link_media(app: tauri::AppHandle, src: PathBuf, dst: PathBuf) -> Result<String, String> {
+  let src = src.canonicalize().map_err(|e| e.to_string())?;
+  let dst = match (dst.parent(), dst.file_name()) {
+    (Some(dir), Some(name)) => dir.canonicalize().map_err(|e| e.to_string())?.join(name),
+    _ => return Err(format!("not a file's path: {}", dst.display())),
+  };
+  let scope = app.fs_scope();
+  if !scope.is_allowed(&src) || !scope.is_allowed(&dst) {
+    return Err("not allowed".to_string());
+  }
+  link_with(&src, &dst, &STEPS)
+}
+
 // The desktop app: the web interface in a window, with the system's file dialogs and access to the files picked in
-// them or dropped on the window (and to nothing else; see capabilities/default.json).
+// them or dropped on the window, and to the projects folder chosen (and to nothing else; see capabilities/default.json).
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
   tauri::Builder::default()
+    .invoke_handler(tauri::generate_handler![link_media])
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_fs::init())
     // after fs, whose scope it keeps: a file picked or dropped stays readable in later launches
@@ -23,4 +80,65 @@ pub fn run() {
     })
     .run(tauri::generate_context!())
     .expect("error while running desin");
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use std::{fs, io, path::PathBuf};
+
+  // a new empty folder of the test's own, under the system's temporary folder, holding a.mp4
+  fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("desin-link-{name}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("a.mp4"), "a").unwrap();
+    dir
+  }
+
+  #[cfg(unix)]
+  #[test]
+  fn a_symbolic_link_first() {
+    let dir = folder("symlink");
+    assert_eq!(link_with(&dir.join("a.mp4"), &dir.join("b.mp4"), &STEPS), Ok("symlink".to_string()));
+    assert!(dir.join("b.mp4").symlink_metadata().unwrap().file_type().is_symlink());
+    assert_eq!(fs::read(dir.join("b.mp4")).unwrap(), b"a");
+  }
+
+  #[test]
+  fn never_over_what_is_there() {
+    let dir = folder("exists");
+    fs::write(dir.join("b.mp4"), "b").unwrap();
+    assert!(link_with(&dir.join("a.mp4"), &dir.join("b.mp4"), &STEPS).is_err());
+    assert_eq!(fs::read(dir.join("b.mp4")).unwrap(), b"b");
+    // nor over a broken link
+    #[cfg(unix)]
+    {
+      std::os::unix::fs::symlink(dir.join("gone.mp4"), dir.join("c.mp4")).unwrap();
+      assert!(link_with(&dir.join("a.mp4"), &dir.join("c.mp4"), &STEPS).is_err());
+    }
+  }
+
+  #[test]
+  fn only_from_a_file() {
+    let dir = folder("missing");
+    assert!(link_with(&dir.join("gone.mp4"), &dir.join("b.mp4"), &STEPS).is_err());
+    assert!(link_with(&dir, &dir.join("b.mp4"), &STEPS).is_err());   // a folder
+    assert!(dir.join("b.mp4").symlink_metadata().is_err());
+  }
+
+  #[test]
+  fn a_copy_when_neither_link_can_be_made() {
+    let dir = folder("copy");
+    let refuse: Step = ("never", |_, _| Err(io::Error::other("refused")));
+    let steps = [("symlink", refuse.1), ("hardlink", refuse.1), STEPS[2]];
+    assert_eq!(link_with(&dir.join("a.mp4"), &dir.join("b.mp4"), &steps), Ok("copy".to_string()));
+    assert!(!dir.join("b.mp4").symlink_metadata().unwrap().file_type().is_symlink());
+    assert_eq!(fs::read(dir.join("b.mp4")).unwrap(), b"a");
+    // and the hard link before the copy
+    let steps = [("symlink", refuse.1), STEPS[1], STEPS[2]];
+    assert_eq!(link_with(&dir.join("a.mp4"), &dir.join("c.mp4"), &steps), Ok("hardlink".to_string()));
+    // none works: why the last did not
+    assert_eq!(link_with(&dir.join("a.mp4"), &dir.join("d.mp4"), &[refuse]), Err("refused".to_string()));
+  }
 }
