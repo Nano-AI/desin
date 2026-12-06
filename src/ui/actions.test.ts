@@ -1809,17 +1809,21 @@ test('in the app, the projects folder is chosen in the folder dialog, kept, and 
 test('in the app, a Save pressed while one is being written waits for it, then writes the project as it was pressed; a project made meanwhile too', async () => {
   desktop.on = true;
   await openProject(await onDisk('/p/A.desin', lasting(11)));
+  media.sourceFile = await clipOnDisk();
+  const other = await readPath('/m/other.mp4', async () => ({ exists: async () => true, readFile: async () => new Uint8Array([1]) }));
   let write = () => {};
   desktop.held = new Promise((r) => { write = r; });
   const first = saveProject();
   setDuration(13);   // an edit while A is being written, then Save again
   const second = saveProject();
+  media.sourceFile = other;   // another video loaded before the second's turn: it writes the one loaded when pressed
   store.set({ projectsFolder: '/p' });
   const made = newFolderProject('Rose', 'empty');
   await new Promise((r) => setTimeout(r));
   expect(desktop.written).toEqual([]);   // none is written before the first is done
   write(); await Promise.all([first, second, made]);
   expect(writes().slice(0, 2)).toEqual([['/p/A.desin', 11], ['/p/A.desin', 13]]);
+  expect(savedMedia().slice(0, 2).map(([, m]) => m.sourcePath)).toEqual(['/m/clip.mp4', '/m/clip.mp4']);
   expect(desktop.written.map(([path]) => path).slice(2)).toEqual(['/p/Rose/Rose.desin']);
 });
 test('the desktop start screen: with no projects folder, choosing one; with one, its projects and its actions; under them the recent files not listed', () => {

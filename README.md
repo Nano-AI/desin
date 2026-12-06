@@ -22,7 +22,12 @@
     Free, open source, and it runs in your browser.
     <br />
     <br />
-    <a href="#usage">How to use it</a>
+    <a href="https://bankoti.dev/desin/"><strong>bankoti.dev/desin</strong></a>
+    <br />
+    <br />
+    <a href="https://bankoti.dev/desin/app/">Open the app</a>
+    &middot;
+    <a href="https://github.com/Nano-AI/desin/releases/latest">Download</a>
     &middot;
     <a href="https://github.com/Nano-AI/desin/issues/new?labels=bug">Report Bug</a>
     &middot;
@@ -59,7 +64,7 @@
 <!-- ABOUT THE PROJECT -->
 ## About The Project
 
-[![The desin editor: a rose video wired through ascii and glitch nodes, with a kick node driving the glitch][product-screenshot]](docs/images/screenshot.png)
+[![The desin editor: a rose video wired through ascii and glitch nodes, with a kick node driving the glitch][product-screenshot]](https://bankoti.dev/desin/)
 
 desin is a small node editor for music visuals. You give it a video and a song. It finds the beat and the kick, snare and hat hits. You wire effects between the video and the output, and wire the music into any slider, so the picture changes in time with the song without you setting the timing by hand. Then you export an MP4.
 
@@ -67,15 +72,16 @@ It is meant for people who would never learn TouchDesigner. The interface is bla
 
 What is in it:
 
-* **134 node types.** 102 effects in eleven groups (look, tone, blur, warp, blend, liquid, glass, light, print, tiles, 3D), 8 picture makers (fill, gradient, shape, noise and more), and 22 number nodes.
+* **134 node types.** 102 effects in eleven groups (look, tone, blur, warp, blend, liquid, glass, light, print, tiles, 3D), 8 picture makers (fill, gradient, shape, noise and more), 22 number nodes, plus the video and the output.
 * **Music as numbers.** `beat`, `kick`, `snare`, `hat` and `wobble` nodes plug into any slider. The tempo and first beat are detected, and you can correct them.
 * **Change over time.** Any slider can run from a start value to an end value over the clip, or follow keys you place.
-* **Formulas.** A `code` node takes a short formula such as `within(bar, 4, 8) * kick`. The formula language is a small parser of its own; nothing you type is run as JavaScript.
+* **Formulas.** A slider can hold a short formula such as `within(bar, 4, 8) * kick`, and a `code` node gives a formula a name and variables. The formula language is a small parser of its own; nothing you type is run as JavaScript.
+* **Frames.** A named box around part of a graph. Drag it and what is inside moves with it.
 * **On-screen text** with live numbers in it, six ASCII character sets, masks that select by colour, light or edges.
 * **The video's own sound.** A `sound` slider on the video node mixes the clip's audio under the song, in the preview and in the export.
 * **Export** to MP4 (H.264 with the song), up to 1920 pixels on the long side, encoded in the browser.
 * **Nothing leaves your machine.** It is a static page. There is no server, no account and no upload.
-* **A desktop app** (Tauri) that opens and saves projects as files on disk.
+* **A desktop app** (Tauri) for macOS, Windows and Linux. Each project is a folder: the project file, links to its media, and its exports.
 * **An MCP server**, so an AI agent can build a graph, look at frames and export. See [tools/mcp/README.md](tools/mcp/README.md).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
@@ -96,7 +102,11 @@ Also [React Flow](https://reactflow.dev/) for the canvas and [Mediabunny](https:
 <!-- GETTING STARTED -->
 ## Getting Started
 
-There is no hosted copy yet, so you run it from source.
+The quickest way is the browser: open [bankoti.dev/desin/app](https://bankoti.dev/desin/app/). Nothing is installed and nothing is uploaded.
+
+For the desktop app, download the file for your system from the [latest release](https://github.com/Nano-AI/desin/releases/latest). The apps are not signed with a paid certificate: on macOS, try to open the app once, then choose Open Anyway in System Settings, Privacy & Security (on macOS 14 and earlier, right-click the app and choose Open); on Windows, choose More info, then Run anyway.
+
+To run it from source:
 
 ### Prerequisites
 
@@ -130,7 +140,7 @@ Other commands:
 | `npm run app:dev` | runs the desktop app |
 | `npm run app:build` | builds the desktop app |
 
-`dist/` uses relative paths, so it can be served from any folder of any static host.
+`dist/` uses relative paths, so it can be served from any folder of any static host. The website is `site/` with the built app under `app/`; `.github/workflows/pages.yml` publishes both. Pushing a tag `v*` builds the desktop apps and publishes a release (`.github/workflows/release.yml`).
 
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
@@ -145,12 +155,12 @@ To make your own:
 2. Check the pink beat marks under the timeline. If they are off, change **bpm** or nudge **first beat**.
 3. **Add** an effect (or right-click the canvas). Drag from a dot on one node to a dot on another to connect them.
 4. Add a music node such as `kick` and drag from its dot to the dot beside a slider. The slider now moves with the song, between the two values you set.
-5. Click a node to change its sliders on the right. **Over time** makes a slider run from one value to another across the clip.
+5. Click a node to change its sliders on the right. **Over time** makes a slider run from one value to another across the clip. **Formula** lets you type one for that slider.
 6. **Export** writes an MP4. **Save** writes the project as a small JSON file; it holds the graph, not the media.
 
 **New** offers starting points: Terminal, Old tape, Print, Neon and Kaleidoscope.
 
-A formula in a `code` node can read `t`, `progress`, `beat`, `bar`, `bpm`, `kick`, `snare`, `hat` and any number you wire in. For example, this is 1 during bars 4 to 8 and 0 otherwise, which makes a `switch` node show a second look for that section:
+A formula can read `t`, `progress`, `beat`, `bar`, `bpm`, `kick`, `snare` and `hat`; a `code` node's can also read any number wired into it. For example, this is 1 during bars 4 to 8 and 0 otherwise, which makes a `switch` node show a second look for that section:
 
 ```
 within(bar, 4, 8)
@@ -175,7 +185,9 @@ The tools and a worked example are in [tools/mcp/README.md](tools/mcp/README.md)
 - [x] Desktop app
 - [x] MCP server
 - [x] The video's own sound in the mix
-- [ ] A hosted copy
+- [x] A formula in a slider, and frames
+- [x] Project folders in the desktop app
+- [x] A website with the app hosted on it, and releases built by GitHub Actions
 - [ ] A second video source, so two clips can be mixed
 - [ ] 3D model source (load a GLB) and a particle source
 - [ ] Saving a chain as one reusable node
