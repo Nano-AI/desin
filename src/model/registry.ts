@@ -25,7 +25,7 @@ export const REGISTRY: Record<NodeType, NodeDef> = {
   source: pic('look', 'video', 0, [p('sound', 0, 1, 0.01, 0)]),
   out: pic('look', 'out', 1),
   // set: the character set (src/render/shaders.ts SETS); a file from before it reads 0, the set there always was
-  ascii: pic('look', 'ascii', 1, [p('size', 4, 48, 1, 12), p('green', 0, 1, 0.01, 1), p('set', 0, 5, 1, 0), map('colour')]),
+  ascii: pic('look', 'ascii', 1, [p('size', 4, 48, 1, 12), p('green', 0, 1, 0.01, 1), p('set', 0, 6, 1, 0), map('colour')]),
   crt: pic('look', 'crt', 1, [p('amount', 0, 1, 0.01, 0.6)]),
   pixelate: pic('look', 'pixels', 1, [p('size', 1, 64, 1, 8)]),
   halftone: pic('look', 'halftone', 1, [p('size', 4, 64, 1, 10), p('angle', 0, 90, 1, 45), p('colour', 0, 1, 0.01, 0)]),

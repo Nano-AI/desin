@@ -516,12 +516,12 @@ const inGroups = (types: NodeType[]) => GROUPS.map((g) => types.filter((t) => RE
 // how many types each group shown offers, as the picker counts them: a group with none is left out
 const sizesOf = (types: NodeType[]) => inGroups(types).map((g) => g.length).filter((n) => n > 0);
 const GROUP_SIZES = sizesOf(OFFER);
-test('the menu\'s groups hold every type offered exactly once, and none more than ten', () => {
+test('the menu\'s groups hold every type offered exactly once, and none more than twelve', () => {
   expect(GROUPS).toEqual(['look', 'tone', 'light', 'blur', 'warp', 'depth', 'liquid', 'glass', 'print', 'tiles', 'blend', 'make', 'music', 'time',
     'logic']);
   const offer = offerFor();
   for (const t of offer) expect(GROUPS.filter((g) => REGISTRY[t].group === g), t).toHaveLength(1);
-  for (const g of inGroups(offer)) expect(g.length).toBeLessThanOrEqual(10);
+  for (const g of inGroups(offer)) expect(g.length).toBeLessThanOrEqual(12);
   expect(inGroups(old(offer))).toEqual([
     ['ascii', 'crt', 'pixelate', 'halftone', 'dither', 'vhs', 'glitch'], ['edge', 'glow', 'rgbsplit', 'exposure', 'colour', 'palette'],
     [], ['blur'], ['mirror', 'move', 'wave', 'displace'], [], [], [], [], [], ['mix', 'switch'], ['fill', 'gradient', 'shape', 'noise'],
@@ -543,10 +543,10 @@ const tilesOf = ({ inner, outer }: { inner: Point[]; outer: Point[] }): Tile[] =
 const overlap = (a: Tile, b: Tile) => Math.abs(a.x - b.x) < (a.w + b.w) / 2 && Math.abs(a.y - b.y) < (a.h + b.h) / 2;
 // how far a tile's nearest point is from p
 const gap = (p: Point, t: Tile) => Math.hypot(Math.max(0, Math.abs(t.x - p.x) - t.w / 2), Math.max(0, Math.abs(t.y - p.y) - t.h / 2));
-// The most the menu may hold, fifteen groups of ten, each open in turn; the eleven groups of ten a picture wire may
+// The most the menu may hold, fifteen groups of twelve, each open in turn; the eleven groups of twelve a picture wire may
 // offer; and the menu as the registry has it now, in full (with the frame's tile after the groups, as an empty one) and
 // from a picture.
-const FULL = GROUPS.map(() => 10);
+const FULL = GROUPS.map(() => 12);
 const PICTURE_FULL = FULL.slice(0, 11);
 const PICTURE_SIZES = sizesOf(EFFECTS);
 const cases: [number[], number | null][] = [...FULL.map((_, i): [number[], number] => [FULL, i]), [FULL, null],
@@ -589,7 +589,8 @@ test('pointing in the add menu counts once the pointer has moved 6 px from where
   expect(movedFrom(at, rect, 100, 50)).toBe(true);   // the canvas's own frame is not the page's
 });
 test('a canvas shorter than the menu draws it smaller, down to 0.7', () => {
-  // fifteen groups of ten need about 819 across; at 620 that is 0.757, still above the floor
+  // fifteen groups of twelve need about 819 across (the ring of groups sets the size, not a group's twelve); at 620 that
+  // is 0.757, still above the floor
   const k = (side: number) => rings({ x: 0, y: 0 }, { width: 1000, height: side }, FULL, 0).k;
   expect(k(900)).toBe(1);
   expect(k(820)).toBe(1);

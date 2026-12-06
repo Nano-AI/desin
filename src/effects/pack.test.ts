@@ -10,12 +10,13 @@ import { glass } from './glass';
 import { hud } from './hud';
 import { light } from './light';
 import { liquid } from './liquid';
+import { more } from './more';
 import type { Effect } from './pack';
 import { print } from './print';
 import { tiles } from './tiles';
 
 // Every entry of every pack, whatever it holds: these pass on empty packs and bind each pack as it fills.
-const PACKS: Record<string, Record<string, Effect>> = { liquid, bend, blurs, glass, light, print, tiles, depth, extras, hud };
+const PACKS: Record<string, Record<string, Effect>> = { liquid, bend, blurs, glass, light, print, tiles, depth, extras, hud, more };
 const ENTRIES = Object.entries(PACK as Record<string, Effect>);
 const twice = (names: string[]) => names.filter((n, i) => names.indexOf(n) !== i);
 
@@ -43,10 +44,16 @@ test('each pack entry has a short lowercase name, a one-sentence hint, two to si
     expect(e.inputs === 0, `${type}: inputs 0 and group make go together`).toBe(e.group === 'make');
   }
 });
-test('no group of the add menu holds more than ten types', () => {
+test('no group of the add menu holds more than twelve types', () => {
   const count: Record<string, number> = {};
   for (const t of [...EFFECTS, ...MAKERS, ...NUMBERS]) count[REGISTRY[t].group] = (count[REGISTRY[t].group] ?? 0) + 1;
-  for (const [group, n] of Object.entries(count)) expect(n, group).toBeLessThanOrEqual(10);
+  for (const [group, n] of Object.entries(count)) expect(n, group).toBeLessThanOrEqual(12);
+});
+test('the looks once missing: fourteen effects, each in its group, after every type there was', () => {
+  expect(Object.entries(more).map(([type, e]) => `${type} ${e.group}`)).toEqual(['braille look', 'mosh look', 'schematic look',
+    'blueprint print', 'woodcut print', 'popart tone', 'swatches tone', 'truchet tiles', 'lattice tiles', 'threads liquid', 'dust light',
+    'forensic light', 'shear warp', 'mirrorball depth']);
+  expect(Object.keys(PACK).slice(-14)).toEqual(Object.keys(more));
 });
 test('a body is the rest of one GLSL ES 3.00 shader: a main ending in opaque, loops with constant bounds, only its own uniforms', () => {
   for (const [type, { glsl }] of ENTRIES) {

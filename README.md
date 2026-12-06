@@ -72,7 +72,7 @@ It is meant for people who would never learn TouchDesigner. The interface is bla
 
 What is in it:
 
-* **134 node types.** 102 effects in eleven groups (look, tone, blur, warp, blend, liquid, glass, light, print, tiles, 3D), 8 picture makers (fill, gradient, shape, noise and more), 22 number nodes, plus the video and the output.
+* **148 node types.** 116 effects in eleven groups (look, tone, blur, warp, blend, liquid, glass, light, print, tiles, 3D), 8 picture makers (fill, gradient, shape, noise and more), 22 number nodes, plus the video and the output.
 * **Music as numbers.** `beat`, `kick`, `snare`, `hat` and `wobble` nodes plug into any slider. The tempo and first beat are detected, and you can correct them.
 * **Change over time.** Any slider can run from a start value to an end value over the clip, or follow keys you place.
 * **Formulas.** A slider can hold a short formula such as `within(bar, 4, 8) * kick`, and a `code` node gives a formula a name and variables. The formula language is a small parser of its own; nothing you type is run as JavaScript.

@@ -5,9 +5,10 @@ import type { PictureType } from '../model/types';
 
 export type ShaderType = Exclude<PictureType, 'source' | 'out'>;
 
-// ascii's character sets, each from dark to bright: the first set, then blocks, dots, binary, lines and slashes. The
-// engine draws its atlas a row of ten a set, top row first; a shorter set repeats its characters to fill ten.
-export const SETS = [' .:-=+*#%@', ' ░▒▓█', ' .·•●', ' 01', ' -=≡#', ' ./\\X']
+// ascii's character sets, each from dark to bright: the first set, then blocks, dots, binary, lines, slashes, and a ramp
+// mixing characters of the others. The engine draws its atlas a row of ten a set, top row first; a shorter set repeats
+// its characters to fill ten.
+export const SETS = [' .:-=+*#%@', ' ░▒▓█', ' .·•●', ' 01', ' -=≡#', ' ./\\X', ' .:░=+▒#▓█']
   .map((s) => Array.from({ length: 10 }, (_, i) => [...s][Math.floor((i * [...s].length) / 10)]).join(''));
 
 // No source here starts with `#version`: three.js prepends `#version 300 es` for a RawShaderMaterial with glslVersion GLSL3.
@@ -78,7 +79,7 @@ void main() {
   float h = max(1.0, floor(P_size * uScale + 0.5));
   float green = P_green;
   float set = floor(P_set + 0.5);
-  float row = set + step(0.5, set);   // the atlas row, 0 at its top: set 0, then past the blank row, sets 1 to 5
+  float row = set + step(0.5, set);   // the atlas row, 0 at its top: set 0, then past the blank row, sets 1 to 6
   vec2 cell = vec2(h * 0.6, h);
   vec2 at = floor(gl_FragCoord.xy / cell);
   vec2 centre = (at + 0.5) * cell / uRes;
