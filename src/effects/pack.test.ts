@@ -49,11 +49,24 @@ test('no group of the add menu holds more than twelve types', () => {
   for (const t of [...EFFECTS, ...MAKERS, ...NUMBERS]) count[REGISTRY[t].group] = (count[REGISTRY[t].group] ?? 0) + 1;
   for (const [group, n] of Object.entries(count)) expect(n, group).toBeLessThanOrEqual(12);
 });
-test('the looks once missing: fourteen effects, each in its group, after every type there was', () => {
+test('the looks once missing: sixteen effects, each in its group, after every type there was', () => {
+  // the fourteen of Task 6, then the audit's two (cmyk in Combine, as Print is full)
   expect(Object.entries(more).map(([type, e]) => `${type} ${e.group}`)).toEqual(['braille look', 'mosh look', 'schematic look',
     'blueprint print', 'woodcut print', 'popart tone', 'swatches tone', 'truchet tiles', 'lattice tiles', 'threads liquid', 'dust light',
-    'forensic light', 'shear warp', 'mirrorball depth']);
-  expect(Object.keys(PACK).slice(-14)).toEqual(Object.keys(more));
+    'forensic light', 'shear warp', 'mirrorball depth', 'cmyk blend', 'wind liquid']);
+  expect(Object.keys(PACK).slice(-16)).toEqual(Object.keys(more));
+  expect(EFFECTS).toHaveLength(118);
+  expect([...EFFECTS, ...MAKERS, ...NUMBERS].length + 2).toBe(150);   // and the video and the output
+});
+test('the audit\'s new sliders on pack effects come last, and each defaults to the look there was', () => {
+  const at = (type: string, name: string) => (PACK as Record<string, Effect>)[type].sliders.find(([n]) => n === name);
+  const last = (type: string) => (PACK as Record<string, Effect>)[type].sliders.at(-1)![0];
+  expect(at('stipple', 'ink')).toEqual(['ink', 0, 1, 1, 0]);   // 1: dots in the picture's colours on plain paper
+  expect(at('led', 'shape')).toEqual(['shape', 0, 3, 1, 0]);   // 1 round, 2 square, 3 marquee bulbs
+  expect(at('paint', 'stroke')).toEqual(['stroke', 0, 1, 0.01, 0]);
+  expect([last('stipple'), last('led'), last('paint')]).toEqual(['ink', 'shape', 'stroke']);
+  // glyphs gains a top value, mixed; its default stays the ring
+  expect(at('glyphs', 'shape')).toEqual(['shape', 0, 4, 1, 1]);
 });
 test('a body is the rest of one GLSL ES 3.00 shader: a main ending in opaque, loops with constant bounds, only its own uniforms', () => {
   for (const [type, { glsl }] of ENTRIES) {

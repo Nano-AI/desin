@@ -173,6 +173,43 @@ test('ascii at set 6 reads the second atlas, one row a set, at the same texels p
   expect(SHADERS.ascii).toContain('vec2(0.0, 1.0 / (cell.y * ROWS2))');
   expect(SHADERS.rain).not.toContain('uAtlas2');
 });
+test('the audit\'s new sliders on built-in effects come after the old ones and default to the old look', () => {
+  const names = (type: keyof typeof REGISTRY) => REGISTRY[type].params.map((d) => d.name);
+  expect(names('halftone')).toEqual(['size', 'angle', 'colour', 'paper']);
+  expect(names('dither')).toEqual(['size', 'levels', 'colour', 'kind']);
+  expect(names('rgbsplit')).toEqual(['amount', 'angle', 'radial']);
+  expect(names('displace')).toEqual(['amount', 'angle', 'soft', 'by']);   // sliders, then the map
+  const at = (type: keyof typeof REGISTRY, name: string) => REGISTRY[type].params.find((d) => d.name === name);
+  expect(at('halftone', 'paper')).toEqual({ name: 'paper', min: 0, max: 1, step: 1, default: 0 });     // 1: ink dots on paper
+  // 1 noise, 2 lines, 3 Floyd–Steinberg, 4 Atkinson (both true error diffusion within tiles of 4 x 4 dots)
+  expect(at('dither', 'kind')).toEqual({ name: 'kind', min: 0, max: 4, step: 1, default: 0 });
+  expect(SHADERS.dither).toContain('vec3(0.4375, 0.0, 0.1875)');   // 7/16 right, 3/16 below left, 5/16 below, 1/16 below right
+  expect(SHADERS.dither).toContain('vec3(0.3125, 0.0625, 0.0)');
+  expect(SHADERS.dither).toContain('atkinson ? vec3(0.125)');      // an eighth to each of six dots
+  expect(at('rgbsplit', 'radial')).toEqual({ name: 'radial', min: 0, max: 1, step: 1, default: 0 });   // 1: out from the middle
+  expect(at('displace', 'soft')).toEqual({ name: 'soft', min: 0, max: 1, step: 0.01, default: 0 });   // up: the map smoothed
+});
+test('at each new slider\'s default the old lines run, unchanged, behind a branch on it', () => {
+  const guarded = (type: ShaderType, guard: string, old: string[]) => {
+    const body = SHADERS[type];
+    expect(body, `${type} guard`).toContain(guard);
+    for (const line of old) expect(body.indexOf(line), `${type}: ${line}`).toBeGreaterThan(body.indexOf(guard));
+  };
+  guarded('halftone', 'if (paper < 0.5) {', ['float r = cell * sqrt(clamp(dot(c, LUMA), 0.0, 1.0) / PI);',
+    'float ink = clamp(r - length(q - at) + 0.5, 0.0, 1.0);', 'outColor = opaque(ink * mix(vec3(1.0), own, colour));']);
+  guarded('dither', 'if (kind < 0.5) {', ['outColor = opaque(clamp(floor(c * steps + bayer4(at) + 0.5 / 16.0) / steps, 0.0, 1.0));']);
+  guarded('rgbsplit', 'if (radial < 0.5) {', ['vec2 d = vec2(cos(a), sin(a)) * amount * 0.03 * uRes.x / uRes;',
+    'outColor = opaque(vec3(texture(uTex, uv + d).r, texture(uTex, uv).g, texture(uTex, uv - d).b));']);
+  // displace: the old push is worked out first, and only replaced when soft is above 0
+  expect(SHADERS.displace.indexOf('float push = (dot(texture(m_by, uv).rgb, LUMA) - 0.5) * 2.0 * k_by;'))
+    .toBeLessThan(SHADERS.displace.indexOf('if (soft > 0.0) {'));
+  guarded('stipple', 'if (dyed < 0.5) {', ['ink = max(ink, inkline(length(gl_FragCoord.xy - at), r));',
+    'vec3 look = mix(PAPER * mix(vec3(1.0), own(c), colour), INK, ink);']);
+  guarded('led', 'if (shape < 0.5) {', ['c += lit.r * RED + lit.g * GREEN + lit.b * BLUE + 0.06 * (disk.x + disk.y + disk.z);']);
+  guarded('glyphs', 'if (shape > 3.0) {', ['far = dot(d, max(1.0 - abs(vec4(0.0, 1.0, 2.0, 3.0) - shape), 0.0)) * cell;']);
+  expect(SHADERS.paint.indexOf('paint = mix(vec3(dot(paint, LUMA)), paint, 1.2);')).toBeLessThan(SHADERS.paint.indexOf('if (stroke > 0.0) {'));
+  expect(SHADERS.paint.indexOf('if (stroke > 0.0) {')).toBeLessThan(SHADERS.paint.indexOf('float weave = sin(p.x) * sin(p.y);'));
+});
 test('text is placed at a whole pixel, so its glyphs are not softened', () => {
   expect(SHADERS.text).toContain('vec2 at = floor(vec2(P_x, P_y) * uRes + 0.5) / uRes;');
 });

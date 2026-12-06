@@ -193,9 +193,18 @@ void main() {
 
   rgbsplit: `void main() {
   float a = radians(P_angle);
+  float amount = P_amount;
+  float radial = P_radial;
   vec2 uv = gl_FragCoord.xy / uRes;
-  vec2 d = vec2(cos(a), sin(a)) * P_amount * 0.03 * uRes.x / uRes;
-  outColor = opaque(vec3(texture(uTex, uv + d).r, texture(uTex, uv).g, texture(uTex, uv - d).b));
+  if (radial < 0.5) {
+    vec2 d = vec2(cos(a), sin(a)) * amount * 0.03 * uRes.x / uRes;
+    outColor = opaque(vec3(texture(uTex, uv + d).r, texture(uTex, uv).g, texture(uTex, uv - d).b));
+  } else {
+    // red and blue scaled the two ways about the middle, as a lens does: nothing there, at the sides of the picture as
+    // far apart as one way gives everywhere, half as far again in the corners
+    vec2 o = (uv - 0.5) * amount * 0.06 * (0.5 + 2.0 * dot(uv - 0.5, uv - 0.5));
+    outColor = opaque(vec3(texture(uTex, uv + o).r, texture(uTex, uv).g, texture(uTex, uv - o).b));
+  }
 }`,
 
   mirror: `const float TAU = 6.28318531;
@@ -235,11 +244,34 @@ void main() {
 }`,
 
   // the map's brightness moves each pixel along the angle: white the whole amount one way, black the other, mid-grey not at all
-  displace: `void main() {
+  // with soft, the map is smoothed first, so a hard-edged map bends the picture smoothly instead of tearing it
+  displace: `// the map's brightness round node n of a grid g pixels apart: nine reads half a square apart, the middle counting most
+float node(vec2 n, float g) {
+  float sum = 0.0;
+  for (int j = -1; j <= 1; j++) {
+    for (int i = -1; i <= 1; i++) {
+      float w = (2.0 - abs(float(i))) * (2.0 - abs(float(j)));
+      sum += w * dot(texture(m_by, (n + 0.5 * vec2(float(i), float(j))) * g / uRes).rgb, LUMA);
+    }
+  }
+  return sum / 16.0;
+}
+void main() {
   float amount = P_amount * uScale;
   float a = radians(P_angle);
+  float soft = P_soft;
   vec2 uv = gl_FragCoord.xy / uRes;
   float push = (dot(texture(m_by, uv).rgb, LUMA) - 0.5) * 2.0 * k_by;
+  if (soft > 0.0) {
+    // the map smoothed: read round the four corners of a square of a grid up to 32 pixels apart, and blended between
+    // them; the corners stay put as this pixel moves, so the push changes smoothly however hard the map's edges are
+    float g = max(soft * 32.0 * uScale, 1.0);
+    vec2 x = gl_FragCoord.xy / g;
+    vec2 n = floor(x);
+    vec2 f = x - n;
+    float m = mix(mix(node(n, g), node(n + vec2(1.0, 0.0), g), f.x), mix(node(n + vec2(0.0, 1.0), g), node(n + 1.0, g), f.x), f.y);
+    push = (m - 0.5) * 2.0 * k_by;
+  }
   outColor = opaque(texture(uTex, uv + push * amount * vec2(cos(a), sin(a)) / uRes).rgb);
 }`,
 
@@ -276,21 +308,33 @@ void main() {
   outColor = opaque(mix(c, e * mix(vec3(1.0), own, colour), amount));
 }`,
 
-  // round dots on a grid turned by the angle, each covering as much of its cell as the cell's centre is bright
+  // round dots on a grid turned by the angle, each covering as much of its cell as the cell's centre is bright; with
+  // paper, ink dots on a paper ground, each covering as much as the centre is dark
   halftone: `const float PI = 3.14159265;
+const vec3 PAPER = vec3(0.97, 0.96, 0.93);
+const vec3 INK = vec3(0.07, 0.07, 0.08);
 void main() {
   float cell = P_size * uScale;
   float a = radians(P_angle);
   float colour = P_colour;
+  float paper = P_paper;
   mat2 turn = mat2(cos(a), sin(a), -sin(a), cos(a));
   vec2 q = transpose(turn) * gl_FragCoord.xy;   // this pixel on the turned grid
   vec2 at = (floor(q / cell) + 0.5) * cell;      // the centre of its cell there
   vec3 c = texture(uTex, turn * at / uRes).rgb;
-  // dot area = brightness * cell area, with a soft edge one pixel wide
-  float r = cell * sqrt(clamp(dot(c, LUMA), 0.0, 1.0) / PI);
-  float ink = clamp(r - length(q - at) + 0.5, 0.0, 1.0);
-  vec3 own = c / max(max(c.r, max(c.g, c.b)), 0.05);
-  outColor = opaque(ink * mix(vec3(1.0), own, colour));
+  if (paper < 0.5) {
+    // dot area = brightness * cell area, with a soft edge one pixel wide
+    float r = cell * sqrt(clamp(dot(c, LUMA), 0.0, 1.0) / PI);
+    float ink = clamp(r - length(q - at) + 0.5, 0.0, 1.0);
+    vec3 own = c / max(max(c.r, max(c.g, c.b)), 0.05);
+    outColor = opaque(ink * mix(vec3(1.0), own, colour));
+  } else {
+    // dot area = darkness * cell area; the ink black, or the picture's own colour
+    float r = cell * sqrt(clamp(1.0 - dot(c, LUMA), 0.0, 1.0) / PI);
+    float ink = clamp(r - length(q - at) + 0.5, 0.0, 1.0);
+    vec3 own = c / max(max(c.r, max(c.g, c.b)), 0.05);
+    outColor = opaque(mix(PAPER, mix(INK, own, colour), ink));
+  }
 }`,
 
   // ordered dither on a 4 x 4 Bayer matrix, each dot size pixels square
@@ -298,15 +342,86 @@ void main() {
 float bayer2(vec2 a) { a = floor(a); return fract(a.x / 2.0 + a.y * a.y * 0.75); }
 // the 4 x 4 one, 0..15 / 16: the 2 x 2 one times four within each 2 x 2 block, plus the block's own place
 float bayer4(vec2 a) { return bayer2(a) + 0.25 * bayer2(0.5 * a); }
+// Kinds 3 and 4: error diffusion, true within each tile of 4 x 4 dots. Every dot of a tile runs the same pass, in
+// reading order (rows from the top, each from the left), from 3 rows above the tile and 3 columns either side of it,
+// and keeps its own dot's result, so a tile's dots are one error diffusion with its real order (checkerboards in the
+// mid-greys, short diagonal runs, lone dots in the lights and darks); errors from before that run are dropped and each
+// tile starts afresh. A window per dot does not work: error diffusion keeps its errors rather than letting them fade,
+// so every dot's window would start in the same phase (a flat grey turns all black). Floyd–Steinberg's weights, or
+// Atkinson's (an eighth to each of six dots; the quarter left over is dropped, so lights and darks come out clean).
+// The tone is each dot's colour, read as the other kinds read it (grey unless colour), quantised per channel; dots
+// past the picture read as its edge.
+// ponytail: up to 70 reads a dot (7 rows of 10), on these two kinds only; tiles of 6 (108 reads) were a little closer
+// to the unbounded texture in tests, not visibly
+const int TILE = 4;
+const int WARM = 3;
+const int SPAN = 10;   // TILE + 2 WARM columns
+vec3 diffuse(vec2 at, float px, float steps, float colour, bool atkinson) {
+  vec3 e0[SPAN];   // the errors carried to this row, the next and the one after, by column
+  vec3 e1[SPAN];
+  vec3 e2[SPAN];
+  for (int j = 0; j < SPAN; j++) {
+    e0[j] = vec3(0.0);
+    e1[j] = vec3(0.0);
+    e2[j] = vec3(0.0);
+  }
+  vec2 tile = floor(at / float(TILE)) * float(TILE);   // its lower left dot
+  float top = tile.y + float(TILE + WARM - 1);        // the first row run (rows run down the picture, so y falls)
+  float left = tile.x - float(WARM);
+  // the shares of the error to the dot after, the one after that and the one back in the row below; and to the dot
+  // below, the one after it and the one two rows below
+  vec3 wa = atkinson ? vec3(0.125) : vec3(0.4375, 0.0, 0.1875);
+  vec3 wb = atkinson ? vec3(0.125) : vec3(0.3125, 0.0625, 0.0);
+  vec3 last = vec3(0.0);
+  for (int r = 0; r < TILE + WARM; r++) {
+    float y = top - float(r);
+    if (y < at.y) break;
+    for (int j = 0; j < SPAN; j++) {
+      float x = left + float(j);
+      if (y == at.y && x > at.x) break;
+      vec3 c = textureLod(uTex, clamp((vec2(x, y) + 0.5) * px, vec2(0.5), uRes - 0.5) / uRes, 0.0).rgb;
+      vec3 v = mix(vec3(dot(c, LUMA)), c, colour) + e0[j];
+      vec3 o = clamp(floor(v * steps + 0.5) / steps, 0.0, 1.0);
+      vec3 d = v - o;
+      if (j + 1 < SPAN) {
+        e0[j + 1] += wa.x * d;
+        e1[j + 1] += wb.y * d;
+      }
+      if (j + 2 < SPAN) e0[j + 2] += wa.y * d;
+      if (j > 0) e1[j - 1] += wa.z * d;
+      e1[j] += wb.x * d;
+      e2[j] += wb.z * d;
+      last = o;
+    }
+    for (int j = 0; j < SPAN; j++) {
+      e0[j] = e1[j];
+      e1[j] = e2[j];
+      e2[j] = vec3(0.0);
+    }
+  }
+  return last;
+}
 void main() {
   // whole pixels per dot, so dots stay square and crisp; at 720 high a whole size is unchanged
   float px = max(1.0, floor(P_size * uScale + 0.5));
   float steps = floor(P_levels + 0.5) - 1.0;
   float colour = P_colour;   // a wired colour between its marks blends the two, on purpose, as gradient's radial does
+  float kind = floor(P_kind + 0.5);
   vec2 at = floor(gl_FragCoord.xy / px);
   vec3 c = texture(uTex, (at + 0.5) * px / uRes).rgb;
   c = mix(vec3(dot(c, LUMA)), c, colour);
-  outColor = opaque(clamp(floor(c * steps + bayer4(at) + 0.5 / 16.0) / steps, 0.0, 1.0));
+  if (kind < 0.5) {
+    outColor = opaque(clamp(floor(c * steps + bayer4(at) + 0.5 / 16.0) / steps, 0.0, 1.0));
+  } else if (kind < 2.5) {
+    // 1: interleaved gradient noise, even and with no grid; 2: thresholds rising across diagonal lines four dots apart,
+    // so tones are lines of a width
+    float t = kind < 1.5 ? fract(52.9829189 * fract(dot(at, vec2(0.06711056, 0.00583715))))
+      : (mod(at.x + at.y, 4.0) + 0.5) / 4.0;
+    outColor = opaque(clamp(floor(c * steps + t) / steps, 0.0, 1.0));
+  } else {
+    // 3: Floyd–Steinberg; 4: Atkinson
+    outColor = opaque(diffuse(at, px, steps, colour, kind > 3.5));
+  }
 }`,
 
   // rows shifted along the angle by a sine running across them, travelling at speed cycles a second

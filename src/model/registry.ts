@@ -28,15 +28,19 @@ export const REGISTRY: Record<NodeType, NodeDef> = {
   ascii: pic('look', 'ascii', 1, [p('size', 4, 48, 1, 12), p('green', 0, 1, 0.01, 1), p('set', 0, 6, 1, 0), map('colour')]),
   crt: pic('look', 'crt', 1, [p('amount', 0, 1, 0.01, 0.6)]),
   pixelate: pic('look', 'pixels', 1, [p('size', 1, 64, 1, 8)]),
-  halftone: pic('look', 'halftone', 1, [p('size', 4, 64, 1, 10), p('angle', 0, 90, 1, 45), p('colour', 0, 1, 0.01, 0)]),
-  dither: pic('look', 'dither', 1, [p('size', 1, 8, 1, 2), p('levels', 2, 8, 1, 2), p('colour', 0, 1, 1, 0)]),
+  // paper (later): 0 light dots on black, as there always were; 1 ink dots on paper
+  halftone: pic('look', 'halftone', 1, [p('size', 4, 64, 1, 10), p('angle', 0, 90, 1, 45), p('colour', 0, 1, 0.01, 0), p('paper', 0, 1, 1, 0)]),
+  // kind (later): 0 the 4 x 4 Bayer there always was; 1 even noise, 2 lines; 3 Floyd–Steinberg and 4 Atkinson error
+  // diffusion, each true within tiles of 4 x 4 dots
+  dither: pic('look', 'dither', 1, [p('size', 1, 8, 1, 2), p('levels', 2, 8, 1, 2), p('colour', 0, 1, 1, 0), p('kind', 0, 4, 1, 0)]),
   vhs: pic('look', 'vhs', 1, [p('amount', 0, 1, 0.01, 0.6)]),
   glitch: pic('look', 'glitch', 1, [p('amount', 0, 1, 0.01, 0.5)]),
   exposure: pic('tone', 'exposure', 1, [p('brightness', -1, 1, 0.01, 0), p('contrast', 0, 2, 0.01, 1)]),
   colour: pic('tone', 'colour', 1, [p('hue', 0, 360, 1, 0), p('saturation', 0, 2, 0.01, 1), p('levels', 2, 32, 1, 32)]),
   palette: pic('tone', 'palette', 1, [p('amount', 0, 1, 0.01, 1), map('colours')]),
   glow: pic('tone', 'glow', 1, [p('amount', 0, 1, 0.01, 0.5), p('size', 0, 80, 1, 24), p('threshold', 0, 1, 0.01, 0.3)]),
-  rgbsplit: pic('tone', 'rgb', 1, [p('amount', 0, 1, 0.01, 0.3), p('angle', 0, 360, 1, 0)]),
+  // radial (later): 0 one way, as there always was; 1 out from the middle
+  rgbsplit: pic('tone', 'rgb', 1, [p('amount', 0, 1, 0.01, 0.3), p('angle', 0, 360, 1, 0), p('radial', 0, 1, 1, 0)]),
   edge: pic('tone', 'edge', 1, [p('amount', 0, 1, 0.01, 1), p('size', 1, 8, 1, 1), p('colour', 0, 1, 0.01, 1)]),
   blur: pic('blur', 'blur', 1, [p('size', 0, 80, 1, 12)]),
   mirror: pic('warp', 'mirror', 1, [p('segments', 1, 12, 1, 2)]),
@@ -44,7 +48,8 @@ export const REGISTRY: Record<NodeType, NodeDef> = {
   move: pic('warp', 'move', 1, [p('zoom', 0.1, 8, 0.01, 0.5), p('turn', 0, 360, 1, 0), p('x', -1, 1, 0.01, 0), p('y', -1, 1, 0.01, 0),
     p('tile', 0, 1, 1, 1)]),
   wave: pic('warp', 'wave', 1, [p('amount', 0, 100, 1, 16), p('size', 8, 400, 1, 80), p('speed', 0, 4, 0.01, 1), p('angle', 0, 360, 1, 0)]),
-  displace: pic('warp', 'displace', 1, [p('amount', 0, 200, 1, 80), p('angle', 0, 360, 1, 0), map('by')]),
+  // soft (later): 0 the map as it is, as there always was; up, smoothed first
+  displace: pic('warp', 'displace', 1, [p('amount', 0, 200, 1, 80), p('angle', 0, 360, 1, 0), p('soft', 0, 1, 0.01, 0), map('by')]),
   mix: pic('blend', 'mix', 2, [p('amount', 0, 1, 0.01, 0.5), p('mode', 0, 3, 1, 0)]),
   switch: pic('blend', 'switch', 2, [p('pick', 0, 1, 0.01, 0)]),
   fill: make('fill', [p('hue', 0, 360, 1, 320), p('saturation', 0, 1, 0.01, 1), p('brightness', 0, 1, 0.01, 1)]),

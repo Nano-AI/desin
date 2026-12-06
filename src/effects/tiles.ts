@@ -110,16 +110,20 @@ void main() {
 
   led: {
     group: 'tiles',
-    sliders: [['amount', 0, 1, 0.01, 1], ['size', 4, 48, 1, 12], ['dot', 0.2, 1, 0.01, 0.9], ['glow', 0, 1, 0.01, 0.6]],
-    hint: 'A wall of round red, green and blue lights.',
+    // shape (later): 0 red, green and blue lights, as there always were; 1 round bulbs, 2 square ones, 3 a marquee
+    sliders: [['amount', 0, 1, 0.01, 1], ['size', 4, 48, 1, 12], ['dot', 0.2, 1, 0.01, 0.9], ['glow', 0, 1, 0.01, 0.6],
+      ['shape', 0, 3, 1, 0]],
+    hint: 'A wall of round red, green and blue lights, or of bulbs.',
     glsl: `const vec3 RED = vec3(1.0, 0.1, 0.06);
 const vec3 GREEN = vec3(0.12, 1.0, 0.2);
 const vec3 BLUE = vec3(0.15, 0.35, 1.0);
+const vec3 WARM = vec3(1.0, 0.8, 0.45);
 void main() {
   float amount = P_amount;
   float cell = max(P_size * uScale, 3.0);
   float r = 0.22 * P_dot;   // a light's radius, in cells
   float spread = 0.8 * P_glow;   // the share of each light's brightness that glows round it
+  float shape = floor(P_shape + 0.5);
   // Each light gives off the picture's colour over a whole cell, so the wall is about as bright as the picture at
   // every size and glow (0.73: red, green and blue lights together are 1.375 times as bright as white). Of that,
   // spread goes into a halo exp(-(d / 0.35)^2), which holds pi 0.35^2, and the rest into the disk, which holds pi r^2.
@@ -129,19 +133,42 @@ void main() {
   vec2 n = floor(x);
   float aa = 0.5 / cell;   // half a pixel, in cells
   vec3 c = vec3(0.0);
-  // this cell's three lights and its neighbours', whose glow reaches over
-  for (int j = -1; j <= 1; j++) {
-    for (int i = -1; i <= 1; i++) {
-      vec2 g = n + vec2(float(i), float(j));
-      vec3 v = texture(uTex, (g + 0.5) * cell / uRes).rgb;
-      vec2 f = x - g;
-      // red and green side by side above, blue below
-      vec3 d = vec3(length(f - vec2(0.28, 0.68)), length(f - vec2(0.72, 0.68)), length(f - vec2(0.5, 0.3)));
-      vec3 disk = 1.0 - smoothstep(r - aa, r + aa, d);
-      // each light as bright as its own colour in the picture; an unlit one still shows faintly grey. A halo is
-      // gone (under 1e-5) before the lights of the cells past these nine, so no seam shows
-      vec3 lit = v * (core * disk + glow * exp(-d * d / 0.1225));
-      c += lit.r * RED + lit.g * GREEN + lit.b * BLUE + 0.06 * (disk.x + disk.y + disk.z);
+  if (shape < 0.5) {
+    // this cell's three lights and its neighbours', whose glow reaches over
+    for (int j = -1; j <= 1; j++) {
+      for (int i = -1; i <= 1; i++) {
+        vec2 g = n + vec2(float(i), float(j));
+        vec3 v = texture(uTex, (g + 0.5) * cell / uRes).rgb;
+        vec2 f = x - g;
+        // red and green side by side above, blue below
+        vec3 d = vec3(length(f - vec2(0.28, 0.68)), length(f - vec2(0.72, 0.68)), length(f - vec2(0.5, 0.3)));
+        vec3 disk = 1.0 - smoothstep(r - aa, r + aa, d);
+        // each light as bright as its own colour in the picture; an unlit one still shows faintly grey. A halo is
+        // gone (under 1e-5) before the lights of the cells past these nine, so no seam shows
+        vec3 lit = v * (core * disk + glow * exp(-d * d / 0.1225));
+        c += lit.r * RED + lit.g * GREEN + lit.b * BLUE + 0.06 * (disk.x + disk.y + disk.z);
+      }
+    }
+  } else {
+    // one bulb a cell, twice a triad light's radius, lit in the picture's colour at the cell's middle (the marquee's
+    // in one warm tint, by brightness alone), its glow round it on the dark between
+    float rb = 2.0 * r;
+    bool square = shape > 1.5 && shape < 2.5;
+    for (int j = -1; j <= 1; j++) {
+      for (int i = -1; i <= 1; i++) {
+        vec2 g = n + vec2(float(i), float(j));
+        vec3 v = texture(uTex, (g + 0.5) * cell / uRes).rgb;
+        vec2 f = x - g - 0.5;   // from the bulb's middle, in cells
+        float d = length(f);
+        float edge = square ? max(abs(f.x), abs(f.y)) - 0.85 * rb : d - rb;
+        float lit = 1.0 - smoothstep(-aa, aa, edge);
+        // a round bulb brightest in its middle; a square one flat, its bevel lit on the upper left, shaded lower right
+        vec2 side = abs(f.x) > abs(f.y) ? vec2(sign(f.x), 0.0) : vec2(0.0, sign(f.y));
+        float face = square ? 0.85 + 0.4 * dot(side, vec2(-0.70710678, 0.70710678)) * (1.0 - smoothstep(0.0, 0.25 * rb, -edge))
+          : 0.75 + 0.25 * (1.0 - min(d * d / (rb * rb), 1.0));
+        vec3 hue = shape > 2.5 ? WARM * 1.3 * dot(v, LUMA) : v;
+        c += hue * (face * lit + 0.6 * spread * exp(-d * d / 0.1225) * (1.0 - lit)) + 0.05 * lit;
+      }
     }
   }
   outColor = opaque(clamp(mix(texture(uTex, gl_FragCoord.xy / uRes).rgb, c, amount), 0.0, 1.0));
@@ -316,8 +343,9 @@ void main() {
 
   glyphs: {
     group: 'tiles',
-    sliders: [['amount', 0, 1, 0.01, 1], ['size', 6, 64, 1, 14], ['shape', 0, 3, 1, 1], ['colour', 0, 1, 0.01, 1], ['angle', 0, 90, 1, 0]],
-    hint: 'Dots, rings, crosses or squares that grow with light.',
+    // shape 4 (later): mixed
+    sliders: [['amount', 0, 1, 0.01, 1], ['size', 6, 64, 1, 14], ['shape', 0, 4, 1, 1], ['colour', 0, 1, 0.01, 1], ['angle', 0, 90, 1, 0]],
+    hint: 'Dots, rings, crosses, squares or a mix that grow with light.',
     glsl: `// how far p lies outside a box of half-size b, negative inside
 float boxd(vec2 p, vec2 b) {
   vec2 q = abs(p) - b;
@@ -343,8 +371,25 @@ void main() {
   // dot, ring, cross, square (small enough that a turned square stays in its cell)
   vec4 d = vec4(length(p) - r, abs(length(p) - (r - tr)) - tr,
                 min(boxd(p, vec2(r, t)), boxd(p, vec2(t, r))), boxd(p, vec2(0.75 * r)));
-  // between two marks one shape turns smoothly into the next
-  float far = dot(d, max(1.0 - abs(vec4(0.0, 1.0, 2.0, 3.0) - shape), 0.0)) * cell;   // pixels outside the shape
+  float far;   // pixels outside the shape
+  if (shape > 3.0) {
+    // mixed: each cell's shape, and its quarter turn, picked by a hash of the cell alone (not its tone, so a noisy video
+    // does not flip shapes from frame to frame): a dot, a ring, a square, a triangle or a half disc. Between square
+    // and mixed, as between any two marks, one turns into the other.
+    vec2 id = floor(x);
+    float pick = floor(5.0 * lattice(vec3(id, 9.0)));
+    float turn = floor(4.0 * lattice(vec3(id, 10.0)));
+    vec2 q = turn < 0.5 ? p : turn < 1.5 ? vec2(-p.y, p.x) : turn < 2.5 ? -p : vec2(p.y, -p.x);
+    // a triangle with its corners r from its middle; a half disc of radius r, its flat side 0.2 r below the middle
+    float tri = max(-q.y, max(dot(q, vec2(0.8660254, 0.5)), dot(q, vec2(-0.8660254, 0.5)))) - 0.5 * r;
+    vec2 h = q + vec2(0.0, 0.2 * r);
+    float semi = max(length(h) - r, -h.y);
+    float mixed = pick < 0.5 ? d.x : pick < 1.5 ? d.y : pick < 2.5 ? d.w : pick < 3.5 ? tri : semi;
+    far = mix(d.w, mixed, shape - 3.0) * cell;
+  } else {
+    // between two marks one shape turns smoothly into the next
+    far = dot(d, max(1.0 - abs(vec4(0.0, 1.0, 2.0, 3.0) - shape), 0.0)) * cell;
+  }
   // a soft edge a pixel wide; a shape under a pixel fades rather than flickers, and so does one on near-black,
   // so the noise in a black sky does not sparkle
   float ink = clamp(0.5 - far, 0.0, 1.0) * min(1.0, r * cell) * smoothstep(0.004, 0.03, l);

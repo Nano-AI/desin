@@ -552,4 +552,145 @@ void main() {
   outColor = opaque(clamp(c, 0.0, 1.0));
 }`,
   },
+
+  // Task 9 (the audit's two). Print holds twelve already, so cmyk is in Combine: four inks laid over each other.
+  // Four dot screens, one per ink, each at its own angle; each dot as big as the picture needs of that ink at its
+  // middle; the inks multiplied over the paper, so their overlaps rebuild the colours and the screens form rosettes.
+  cmyk: {
+    group: 'blend',
+    sliders: [['amount', 0, 1, 0.01, 1], ['size', 3, 48, 1, 9], ['angle', 0, 90, 1, 0], ['soft', 0, 1, 0.01, 0.2], ['paper', 0, 1, 0.01, 0.3]],
+    hint: 'Cyan, magenta, yellow and black dots printed on paper.',
+    glsl: `const float PI = 3.14159265;
+// the four inks a colour needs: cyan, magenta and yellow for its hue, black for its darkness
+vec4 inks(vec3 c) {
+  float black = 1.0 - max(c.r, max(c.g, c.b));
+  return vec4(clamp((1.0 - c - black) / max(1.0 - black, 1e-4), 0.0, 1.0), black);
+}
+// how much of this pixel one ink's screen covers: the screen turned by a, its dots cell pixels apart, each as big as
+// the ink (picked from the four by pick) the picture needs at its middle, its edge e pixels soft; a dot smaller than
+// the edge fades rather than staying half on
+float screen(float a, float cell, float e, vec4 pick) {
+  mat2 turn = mat2(cos(a), sin(a), -sin(a), cos(a));
+  vec2 q = transpose(turn) * gl_FragCoord.xy;
+  vec2 at = (floor(q / cell) + 0.5) * cell;
+  float r = cell * sqrt(dot(inks(texture(uTex, turn * at / uRes).rgb), pick) / PI);
+  return clamp(min((r - length(q - at)) / e + 0.5, 2.0 * r / e), 0.0, 1.0);
+}
+void main() {
+  float amount = P_amount;
+  float cell = max(P_size * uScale, 2.0);
+  float a = radians(P_angle);
+  float e = max(P_soft * 0.4 * cell, 1.0);
+  vec3 paper = mix(vec3(0.98, 0.98, 0.96), vec3(0.95, 0.9, 0.78), P_paper);   // white to warm
+  // the usual screen angles: cyan 15, magenta 75, yellow 0 and black 45 degrees
+  float cy = screen(a + 0.26179939, cell, e, vec4(1.0, 0.0, 0.0, 0.0));
+  float mg = screen(a + 1.30899694, cell, e, vec4(0.0, 1.0, 0.0, 0.0));
+  float ye = screen(a, cell, e, vec4(0.0, 0.0, 1.0, 0.0));
+  float bk = screen(a + 0.78539816, cell, e, vec4(0.0, 0.0, 0.0, 1.0));
+  // each ink takes away the light it does not pass, over the paper
+  vec3 look = paper * mix(vec3(1.0), vec3(0.0, 0.68, 0.94), cy) * mix(vec3(1.0), vec3(0.93, 0.0, 0.55), mg)
+    * mix(vec3(1.0), vec3(1.0, 0.92, 0.0), ye) * mix(vec3(1.0), vec3(0.12, 0.11, 0.13), bk);
+  outColor = opaque(mix(texture(uTex, gl_FragCoord.xy / uRes).rgb, look, amount));
+}`,
+  },
+
+  // Strokes on tracks. Each square of a grid (size pixels across) holds the end of one track, a point in the middle
+  // half of the square; a track is the way the wind blows into that point, a length and a half long. Along it a stroke
+  // a length long slides down toward the point over its life, its head bright and its tail fading, then starts again
+  // at the top. The wind follows the picture's large shapes where they are clear and a slow breeze where it is flat:
+  // its slope is read at the corners of a coarse grid (three tracks apart) and blended between them, so the field is
+  // smooth and the same for every pixel, however fine the picture's detail. From each pixel the way downstream is
+  // followed in 12 steps (none longer than a square, so a stroke is at most 8 squares long); where it passes within half
+  // a stroke of a track's end, the pixel is on that track. 26 reads a pixel, and the 4 sliders' maps. (`flow` is
+  // taken, by the liquid drift.)
+  // ponytail: about 130 transcendentals and 5 thousand other operations a pixel, the heaviest of the looks bar dither's
+  // error diffusion; one breeze per two steps would save a tenth more but bend the second step off the shared field
+  wind: {
+    group: 'liquid',
+    sliders: [['amount', 0, 1, 0.01, 1], ['size', 8, 64, 1, 20], ['length', 0, 1, 0.01, 0.5], ['speed', 0, 2, 0.01, 0.3]],
+    hint: 'Thin strokes blow across the picture and round its shapes.',
+    glsl: `const float PI = 3.14159265;
+// the brightness at the four corners of square n of a grid g pixels across: n, n + x, n + y, n + 1
+vec4 corners(vec2 n, float g) {
+  return vec4(dot(texture(uTex, n * g / uRes).rgb, LUMA), dot(texture(uTex, (n + vec2(1.0, 0.0)) * g / uRes).rgb, LUMA),
+    dot(texture(uTex, (n + vec2(0.0, 1.0)) * g / uRes).rgb, LUMA), dot(texture(uTex, (n + 1.0) * g / uRes).rgb, LUMA));
+}
+// the slope of the brightness blended between those corners, at f (0..1 across the square): 1 across a square from
+// black to white
+vec2 wide(vec4 b, vec2 f) { return vec2(mix(b.y - b.x, b.w - b.z, f.y), mix(b.z - b.x, b.w - b.y, f.x)); }
+// the breeze where the picture is flat: an angle from slow crossing waves, p in pixels of a picture 720 high
+vec2 breeze(vec2 p, float t) {
+  float a = 1.3 * sin(0.0041 * p.x + 0.0017 * p.y + 0.31 * t) + 1.1 * sin(0.0053 * p.y - 0.0023 * p.x - 0.23 * t + 1.7)
+    + 0.6 * sin(0.0091 * (p.x + p.y) + 0.17 * t + 4.1);
+  return vec2(cos(a), sin(a));
+}
+// the light the stroke on square n's track gives this pixel (x), and the track's end (yz, in squares), when this
+// pixel's way downstream runs from a to b (in squares, a step h pixels long) after before pixels; s the square's side,
+// len a stroke's length, w half its width
+vec3 stroke(vec2 n, vec2 a, vec2 b, float before, float h, float s, float len, float t, float w) {
+  vec3 r = vec3(lattice(vec3(n, 3.0)), lattice(vec3(n, 5.0)), lattice(vec3(n, 8.0)));
+  vec2 end = n + 0.25 + 0.5 * r.xy;
+  vec2 ab = b - a;
+  float k = clamp(dot(end - a, ab) / max(dot(ab, ab), 1e-6), 0.0, 1.0);
+  float dist = length(a + k * ab - end) * s;   // pixels between the way and the track's end
+  float phase = fract(0.15 * t + r.z);
+  // 0 at the stroke's head, 1 at its tail's end: the head is (1 - phase) half a length up the track
+  float rel = (before + k * h - (1.0 - phase) * 0.5 * len) / len;
+  float on = step(0.45, fract(13.0 * r.z)) * step(0.0, rel) * step(rel, 1.0);
+  float hw = w * (1.0 + 0.7 * (1.0 - smoothstep(0.0, 0.08, rel)));   // a little wider at the head
+  return vec3(on * sin(PI * phase) * pow(max(1.0 - rel, 0.0), 1.5) * clamp(hw + 0.5 - dist, 0.0, 1.0), end);
+}
+// the brighter of two strokes' lights, with its track's end
+vec3 brighter(vec3 x, vec3 y) { return y.x > x.x ? y : x; }
+void main() {
+  float amount = P_amount;
+  float s = max(P_size * uScale, 4.0);
+  float len = s * mix(3.0, 8.0, P_length);   // a stroke's length: 3 to 8 squares
+  float t = uTime * P_speed;
+  vec2 px = gl_FragCoord.xy;
+  vec3 c = texture(uTex, px / uRes).rgb;
+  float h = 1.5 * len / 12.0;   // at most a square: 1.5 times 8 squares over 12 steps
+  float w = 0.5 * max(uScale, 1.0);
+  float big = 3.0 * s;   // the field's grid
+  vec3 lit = vec3(0.0, px / s);   // the brightest stroke's light here, and its track's end
+  vec2 p = px;
+  vec2 v = breeze(px / uScale, t);
+  for (int k = 0; k < 6; k++) {
+    // the corners of the field's square here, read once for two steps (a step is a third of that square at most, so
+    // the second may run a little past it, the blend carried on)
+    vec2 n = floor(p / big);
+    vec4 cn = corners(n, big);
+    for (int j = 0; j < 2; j++) {
+      // the way on: along the large shapes' contours where the wide slope is clear, with the breeze where it is flat
+      vec2 g = wide(cn, p / big - n);
+      vec2 air = breeze(p / uScale, t);
+      vec2 along = vec2(-g.y, g.x);
+      along = dot(along, air) < 0.0 ? -along : along;
+      vec2 dir = normalize(mix(air, along / max(length(along), 1e-4), smoothstep(0.04, 0.2, length(g))));
+      dir = dot(dir, v) < 0.0 ? -dir : dir;
+      v = dir;
+      vec2 q = p + dir * h;
+      vec2 a = p / s;
+      vec2 b = q / s;
+      float before = float(2 * k + j) * h;
+      // a step no longer than a square passes a track's end only in the squares of its two ends or of its middle
+      // (each square once: the same square twice gives the same light)
+      vec2 na = floor(a);
+      vec2 nb = floor(b);
+      vec2 nm = floor(0.5 * (a + b));
+      lit = brighter(lit, stroke(na, a, b, before, h, s, len, t, w));
+      if (any(notEqual(nb, na))) lit = brighter(lit, stroke(nb, a, b, before, h, s, len, t, w));
+      if (any(notEqual(nm, na)) && any(notEqual(nm, nb))) lit = brighter(lit, stroke(nm, a, b, before, h, s, len, t, w));
+      p = q;
+    }
+  }
+  // a stroke takes one colour, mostly the picture's at its track's end, so it reads as one line over fine detail: the
+  // picture's own colour where it has one, a soft white over black, on the picture darkened
+  vec3 e = mix(c, texture(uTex, lit.yz * s / uRes).rgb, 0.7);
+  float l = clamp(dot(e, LUMA), 0.0, 1.0);
+  float top = max(e.r, max(e.g, e.b));
+  vec3 tint = mix(vec3(0.85), e / max(top, 0.05), smoothstep(0.03, 0.25, top)) * (0.65 + 0.6 * sqrt(l));
+  outColor = opaque(clamp(mix(c, 0.15 * c + lit.x * tint, amount), 0.0, 1.0));
+}`,
+  },
 } satisfies Record<string, Effect>;

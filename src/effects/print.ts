@@ -84,10 +84,11 @@ void main() {
   },
 
   // one dot at most per cell, somewhere inside it; each dot has its own darkness at which it comes in, and grows from
-  // nothing there, so dots do not pop as the picture changes
+  // nothing there, so dots do not pop as the picture changes. With ink, every cell has a dot, larger, in the picture's
+  // colour at its middle, the dots overlapping on the paper as a pointillist's do.
   stipple: {
     group: 'print',
-    sliders: [['amount', 0, 1, 0.01, 1], ['size', 3, 16, 1, 5], ['dot', 0, 1, 0.01, 0.5], ['colour', 0, 1, 0.01, 0]],
+    sliders: [['amount', 0, 1, 0.01, 1], ['size', 3, 16, 1, 5], ['dot', 0, 1, 0.01, 0.5], ['colour', 0, 1, 0.01, 0], ['ink', 0, 1, 1, 0]],
     hint: 'Ink dots, packed closer where it is darker.',
     glsl: `${PAPER}const vec3 INK = vec3(0.07, 0.07, 0.09);
 ${INKLINE}${OWN}void main() {
@@ -95,22 +96,39 @@ ${INKLINE}${OWN}void main() {
   float gap = P_size * uScale;
   float most = mix(0.25, 0.7, P_dot) * gap;   // a dot's radius where the picture is black
   float colour = P_colour;
+  float dyed = P_ink;
   vec2 uv = gl_FragCoord.xy / uRes;
   vec3 c = texture(uTex, uv).rgb;
   // a dot sits within 0.35 gap of its cell's middle, its radius at most 0.7 gap, so only the cells next door reach here
   vec2 cell = floor(gl_FragCoord.xy / gap);
-  float ink = 0.0;
-  for (int j = -1; j <= 1; j++) {
-    for (int i = -1; i <= 1; i++) {
-      vec2 g = cell + vec2(float(i), float(j));
-      vec2 at = (g + 0.15 + 0.7 * vec2(lattice(vec3(g, 1.0)), lattice(vec3(g, 2.0)))) * gap;
-      float dark = 1.0 - sqrt(clamp(dot(texture(uTex, at / uRes).rgb, LUMA), 0.0, 1.0));
-      float r = most * mix(0.5, 1.0, dark) * smoothstep(0.0, 0.15, dark - 0.85 * lattice(vec3(g, 3.0)));
-      ink = max(ink, inkline(length(gl_FragCoord.xy - at), r));
+  if (dyed < 0.5) {
+    float ink = 0.0;
+    for (int j = -1; j <= 1; j++) {
+      for (int i = -1; i <= 1; i++) {
+        vec2 g = cell + vec2(float(i), float(j));
+        vec2 at = (g + 0.15 + 0.7 * vec2(lattice(vec3(g, 1.0)), lattice(vec3(g, 2.0)))) * gap;
+        float dark = 1.0 - sqrt(clamp(dot(texture(uTex, at / uRes).rgb, LUMA), 0.0, 1.0));
+        float r = most * mix(0.5, 1.0, dark) * smoothstep(0.0, 0.15, dark - 0.85 * lattice(vec3(g, 3.0)));
+        ink = max(ink, inkline(length(gl_FragCoord.xy - at), r));
+      }
     }
+    vec3 look = mix(PAPER * mix(vec3(1.0), own(c), colour), INK, ink);
+    outColor = opaque(mix(c, look, amount));
+  } else {
+    // each cell's dot in the colour at its middle, a little richer, laid over the dots of the cells before it
+    vec3 look = PAPER * mix(vec3(1.0), own(c), colour);
+    for (int j = -1; j <= 1; j++) {
+      for (int i = -1; i <= 1; i++) {
+        vec2 g = cell + vec2(float(i), float(j));
+        vec2 at = (g + 0.15 + 0.7 * vec2(lattice(vec3(g, 1.0)), lattice(vec3(g, 2.0)))) * gap;
+        vec3 d = texture(uTex, at / uRes).rgb;
+        float dark = 1.0 - sqrt(clamp(dot(d, LUMA), 0.0, 1.0));
+        float r = min(1.3 * most * mix(0.75, 1.0, dark), 0.7 * gap);
+        look = mix(look, clamp(mix(vec3(dot(d, LUMA)), d, 1.3), 0.0, 1.0), inkline(length(gl_FragCoord.xy - at), r));
+      }
+    }
+    outColor = opaque(mix(c, look, amount));
   }
-  vec3 look = mix(PAPER * mix(vec3(1.0), own(c), colour), INK, ink);
-  outColor = opaque(mix(c, look, amount));
 }`,
   },
 
@@ -236,10 +254,12 @@ ${SLOPE}void main() {
   },
 
   // Kuwahara: each pixel takes the mean colour of whichever of its four quadrants is most even, so edges stay sharp
-  // between flat dabs; soft lets the other quadrants in by how nearly as even they are
+  // between flat dabs; soft lets the other quadrants in by how nearly as even they are. With stroke, broad brush
+  // strokes over the dabs, laid along the shapes, the paint dragged along each, a ridge of light on its round top.
   paint: {
     group: 'print',
-    sliders: [['amount', 0, 1, 0.01, 1], ['size', 2, 20, 1, 6], ['soft', 0, 1, 0.01, 0.25], ['canvas', 0, 1, 0.01, 0.3]],
+    sliders: [['amount', 0, 1, 0.01, 1], ['size', 2, 20, 1, 6], ['soft', 0, 1, 0.01, 0.25], ['canvas', 0, 1, 0.01, 0.3],
+      ['stroke', 0, 1, 0.01, 0]],
     hint: 'Flat dabs of oil paint that keep edges sharp.',
     glsl: `// one quadrant round uv, on the side dir points to, r pixels across: its mean colour (rgb) and how much its
 // brightness varies (a)
@@ -264,6 +284,7 @@ void main() {
   float r = P_size * uScale;
   float soft = P_soft;
   float canvas = P_canvas;
+  float stroke = P_stroke;
   vec2 uv = gl_FragCoord.xy / uRes;
   vec3 c = texture(uTex, uv).rgb;
   vec4 q0 = quadrant(uv, vec2(1.0, 1.0), r);
@@ -276,6 +297,72 @@ void main() {
   vec3 paint = (q0.rgb * w.x + q1.rgb * w.y + q2.rgb * w.z + q3.rgb * w.w) / (w.x + w.y + w.z + w.w);
   // oil colours run a little richer, and the weave of the canvas shows through
   paint = mix(vec3(dot(paint, LUMA)), paint, 1.2);
+  if (stroke > 0.0) {
+    // Brush strokes over the dabs: one to a square of a grid, each a band with round ends 1.5 size wide and up to
+    // 5 to 10 sizes long as stroke grows, lying over its neighbours by a hash of its square. Each runs one way along
+    // the field at its middle: the slope of the brightness blended between the nodes of a coarser grid (three squares
+    // apart), so neighbouring strokes run alike, round the large shapes. 11 reads more than the dabs.
+    float hw = 0.75 * r;                    // half a stroke's width, in pixels
+    float hl = mix(2.5, 5.0, stroke) * r;   // half its length, at most
+    // The grid is set by size alone, for the longest strokes (stroke 1), so the strokes stay put as stroke moves (it is
+    // often driven by the music): stroke lengthens them, and lays them on, from nothing at 0. A stroke's middle is in
+    // the middle half of its square, a quarter of a square in from its edges, so it reaches at most 5 r less that
+    // (0.93 of a square) past them: never past the squares next door, but for its half-pixel soft edge at the
+    // smallest sizes.
+    float cell = 0.85 * 5.0 * r;
+    float big = 3.0 * cell;
+    vec2 sq = floor(gl_FragCoord.xy / cell);
+    // the coarse grid's nodes round the nine squares here (which span at most two of its squares each way)
+    vec2 base = floor((sq - 1.0) * cell / big);
+    float b[9];
+    for (int j = 0; j < 3; j++) {
+      for (int i = 0; i < 3; i++) b[i + 3 * j] = dot(texture(uTex, (base + vec2(float(i), float(j))) * big / uRes).rgb, LUMA);
+    }
+    // the stroke on top here: its middle, its way, this pixel along and across it, its half length
+    float best = -1.0;
+    float cover = 0.0;
+    vec2 mid = gl_FragCoord.xy;
+    vec2 dir = vec2(1.0, 0.0);
+    vec2 at = vec2(0.0);
+    float reach = hl;
+    for (int j = -1; j <= 1; j++) {
+      for (int i = -1; i <= 1; i++) {
+        vec2 g = sq + vec2(float(i), float(j));
+        vec3 hsh = vec3(lattice(vec3(g, 21.0)), lattice(vec3(g, 22.0)), lattice(vec3(g, 23.0)));
+        vec2 m = (g + 0.25 + 0.5 * hsh.xy) * cell;
+        vec2 x = m / big - base;
+        vec2 k = clamp(floor(x), 0.0, 1.0);
+        vec2 f = x - k;
+        int n0 = int(k.x) + 3 * int(k.y);
+        vec2 sl = vec2(mix(b[n0 + 1] - b[n0], b[n0 + 4] - b[n0 + 3], f.y), mix(b[n0 + 3] - b[n0], b[n0 + 4] - b[n0 + 1], f.x));
+        // along the contour where the slope is clear; where the picture is flat, a way of its own near the diagonal
+        vec2 lean = vec2(cos(0.5 + 0.6 * hsh.z), sin(0.5 + 0.6 * hsh.z));
+        vec2 along = vec2(-sl.y, sl.x);
+        along = dot(along, lean) < 0.0 ? -along : along;
+        vec2 d = normalize(mix(lean, along / max(length(along), 1e-4), smoothstep(0.02, 0.1, length(sl))));
+        vec2 rel = gl_FragCoord.xy - m;
+        float a = dot(rel, d);
+        float e = dot(rel, vec2(-d.y, d.x));
+        float len = hl * (0.75 + 0.25 * hsh.x);
+        float cov = clamp(0.5 + hw - length(vec2(max(abs(a) - (len - hw), 0.0), e)), 0.0, 1.0);
+        if (cov > 0.0 && hsh.z > best) { best = hsh.z; cover = cov; mid = m; dir = d; at = vec2(a, e); reach = len; }
+      }
+    }
+    // its colour: the picture along its middle line, here and at its middle, so the paint is dragged along it
+    vec3 sc = 0.5 * (texture(uTex, mid / uRes).rgb + texture(uTex, (mid + dir * clamp(at.x, -reach, reach)) / uRes).rgb);
+    sc = mix(vec3(dot(sc, LUMA)), sc, 1.2);
+    // round across with three shallow grooves of the brush, sqrt(1 - u^2) + 0.15 cos(3 pi u): its slope across, from
+    // which the light from the upper left falls on it, a ridge of light along the side that faces it
+    float u = clamp(at.y / hw, -1.0, 1.0);
+    float rise = -u / sqrt(max(1.0 - u * u, 0.05)) - 1.41371669 * sin(9.42477796 * u);
+    vec3 n = normalize(vec3(-0.5 * stroke * rise * vec2(-dir.y, dir.x), 1.0));
+    vec3 sun = normalize(vec3(-0.5, 0.6, 0.65));
+    float shade = dot(n, sun) / sun.z;
+    float shine = pow(max(dot(n, normalize(sun + vec3(0.0, 0.0, 1.0))), 0.0), 16.0);
+    // the light lies on the paint, so none where the picture is black; a stroke thins into the dabs at its ends
+    vec3 brush = sc * mix(1.0, shade, 0.6) + 0.3 * stroke * shine * smoothstep(0.02, 0.15, dot(sc, LUMA));
+    paint = mix(paint, brush, stroke * cover * (1.0 - 0.5 * smoothstep(0.6, 1.0, abs(at.x) / reach)));
+  }
   vec2 p = gl_FragCoord.xy / uScale * 1.6;
   float weave = sin(p.x) * sin(p.y);
   paint = paint * (1.0 + 0.15 * canvas * weave) + 0.03 * canvas * weave;
