@@ -1,6 +1,6 @@
 [package]
 name = "desin"
-version = "0.1.0"
+version = "0.1.1"
 description = "Turn video into music-synced visuals."
 license = "MIT"
 edition = "2024"
