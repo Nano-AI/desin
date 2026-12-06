@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use tauri::{DragDropEvent, WindowEvent};
+use tauri::{DragDropEvent, Runtime, WindowEvent};
 use tauri_plugin_fs::FsExt;
 
 // one way to put a file at a new path, and its name
@@ -54,7 +54,7 @@ fn resolve(src: &Path, dst: &Path) -> Result<(PathBuf, PathBuf), String> {
 // Only between two paths the app has been granted, each checked where it really is (see resolve): src by the dialog or
 // drop that picked it, dst by the projects folder. Async, so a copy runs off the main thread.
 #[tauri::command]
-async fn link_media(app: tauri::AppHandle, src: PathBuf, dst: PathBuf) -> Result<String, String> {
+async fn link_media<R: Runtime>(app: tauri::AppHandle<R>, src: PathBuf, dst: PathBuf) -> Result<String, String> {
   let (src, dst) = resolve(&src, &dst)?;
   let scope = app.fs_scope();
   if !scope.is_allowed(&src) || !scope.is_allowed(&dst) {
@@ -67,7 +67,13 @@ async fn link_media(app: tauri::AppHandle, src: PathBuf, dst: PathBuf) -> Result
 // them or dropped on the window, and to the projects folder chosen (and to nothing else; see capabilities/default.json).
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-  tauri::Builder::default()
+  app(tauri::Builder::default()).run(tauri::generate_context!()).expect("error while running desin");
+}
+
+// The app run() runs, on any runtime: its plugins, link_media and the drop grant (the test drives it on Tauri's mock
+// runtime, in tests/ipc.rs).
+pub fn app<R: Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
+  builder
     .invoke_handler(tauri::generate_handler![link_media])
     .plugin(tauri_plugin_dialog::init())
     .plugin(tauri_plugin_fs::init())
@@ -84,8 +90,6 @@ pub fn run() {
         }
       }
     })
-    .run(tauri::generate_context!())
-    .expect("error while running desin");
 }
 
 #[cfg(test)]
