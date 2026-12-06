@@ -39,7 +39,11 @@ if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: re
   }
 }
 
-// 3. Downloads. The files of a release, in the order they are listed: how a name ends, what it is for.
+// 3. The two samples have sound: starting one pauses the other.
+const samples = document.querySelectorAll('.pair video');
+for (const video of samples) video.addEventListener('play', () => { for (const other of samples) if (other !== video) other.pause(); });
+
+// 4. Downloads. The files of a release, in the order they are listed: how a name ends, what it is for.
 const KINDS = [['.dmg', 'macOS'], ['-setup.exe', 'Windows'], ['.msi', 'Windows, MSI'], ['.appimage', 'Linux, AppImage'], ['.deb', 'Linux, deb'], ['.rpm', 'Linux, rpm']];
 // An address from the API as a link's href: only an https address on github.com, as the URL parser reads it; else ''.
 function checked(url) {

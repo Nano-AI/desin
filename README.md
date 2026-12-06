@@ -84,6 +84,8 @@ What is in it:
 * **A desktop app** (Tauri) for macOS, Windows and Linux. Each project is a folder: the project file, links to its media, and its exports.
 * **An MCP server**, so an AI agent can build a graph, look at frames and export. See [tools/mcp/README.md](tools/mcp/README.md).
 
+Two sample videos made with desin, a night drive and a rain walk, are on [the website](https://bankoti.dev/desin/). They are cut from Creative Commons footage and public-domain music; every source is listed in [site/media/samples/CREDITS.md](site/media/samples/CREDITS.md), with the licence checks under [docs/samples](docs/samples).
+
 <p align="right">(<a href="#readme-top">back to top</a>)</p>
 
 ### Built With

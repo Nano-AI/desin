@@ -61,7 +61,7 @@ h1::before { content: ""; display: inline-block; width: .5em; height: .5em; marg
 
 /* four panes on a grid of five columns, 3 + 2 then 2 + 3; the lines between them are the grid's own colour showing
    through its gaps */
-.panes, .sheet, .more { display: grid; gap: 1px; overflow: hidden; background: var(--line); border: 1px solid var(--line); border-radius: var(--r-card); }
+.panes, .sheet, .pair, .more { display: grid; gap: 1px; overflow: hidden; background: var(--line); border: 1px solid var(--line); border-radius: var(--r-card); }
 .panes { grid-template-columns: repeat(5, 1fr); margin-top: clamp(56px, 8vw, 112px); }
 .panes article { grid-column: span 3; display: flex; flex-direction: column; background: var(--bg); }
 .panes article:nth-child(2), .panes article:nth-child(3) { grid-column: span 2; }
@@ -73,6 +73,17 @@ h1::before { content: ""; display: inline-block; width: .5em; height: .5em; marg
 .sheet { grid-template-columns: repeat(3, 1fr); margin-top: 20px; }
 .sheet video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: var(--bg); }
 .sheet video:focus-visible { outline-offset: -2px; }
+
+/* two finished videos, with sound and the browser's own controls; under each its name and its project file */
+.made { margin-top: clamp(56px, 8vw, 112px); }
+.made > p { margin-top: 8px; color: var(--text-2); }
+.made > .note { max-width: none; margin-top: 12px; }
+.pair { grid-template-columns: repeat(2, 1fr); margin-top: 20px; }
+.pair figure { margin: 0; background: var(--bg); }
+.pair video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: var(--bg); }
+.pair video:focus-visible { outline-offset: -2px; }
+.pair figcaption { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 16px; padding: 14px var(--inset); }
+.pair figcaption a { font-size: 14px; }
 
 .more { grid-template-columns: 3fr 2fr; margin-top: clamp(56px, 8vw, 112px); }
 .more section { padding: var(--inset); background: var(--bg); scroll-margin-top: 16px; }
@@ -101,6 +112,7 @@ footer p:first-child { display: flex; gap: 24px; }
   /* the canvas with its nodes: on a narrow screen, without the empty band above and below them */
   .panes article:first-child img { aspect-ratio: 2 / 1; object-fit: cover; }
   .sheet { grid-template-columns: repeat(2, 1fr); }
+  .pair { grid-template-columns: 1fr; }
   .more { grid-template-columns: 1fr; }
   #files li { flex-wrap: wrap; gap: 2px 12px; }
   #files span { width: 100%; }
