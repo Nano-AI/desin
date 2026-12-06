@@ -5,11 +5,14 @@ import type { PictureType } from '../model/types';
 
 export type ShaderType = Exclude<PictureType, 'source' | 'out'>;
 
-// ascii's character sets, each from dark to bright: the first set, then blocks, dots, binary, lines, slashes, and a ramp
-// mixing characters of the others. The engine draws its atlas a row of ten a set, top row first; a shorter set repeats
-// its characters to fill ten.
-export const SETS = [' .:-=+*#%@', ' ░▒▓█', ' .·•●', ' 01', ' -=≡#', ' ./\\X', ' .:░=+▒#▓█']
-  .map((s) => Array.from({ length: 10 }, (_, i) => [...s][Math.floor((i * [...s].length) / 10)]).join(''));
+// a set as ten characters from dark to bright: a shorter one repeats its characters to fill ten
+const ten = (s: string) => Array.from({ length: 10 }, (_, i) => [...s][Math.floor((i * [...s].length) / 10)]).join('');
+// ascii's character sets: the first set, then blocks, dots, binary, lines and slashes. The engine draws its atlas a row
+// of ten a set, top row first. A set added later goes in SETS2, drawn in a second atlas of its own: a seventh row here
+// would change the first atlas's mip levels, and with them what every set draws in small cells, in old projects too.
+export const SETS = [' .:-=+*#%@', ' ░▒▓█', ' .·•●', ' 01', ' -=≡#', ' ./\\X'].map(ten);
+// set 6 on: a ramp mixing characters of the first sets
+export const SETS2 = [' .:░=+▒#▓█'].map(ten);
 
 // No source here starts with `#version`: three.js prepends `#version 300 es` for a RawShaderMaterial with glslVersion GLSL3.
 export const VERTEX = `in vec3 position;
@@ -71,15 +74,18 @@ export function prelude(type: ShaderType): string {
 // Bodies read each slider once, at the top of main, into a local.
 export const SHADERS: Record<ShaderType, string> = {
   ascii: `uniform sampler2D uAtlas;
+uniform sampler2D uAtlas2;
 const float COUNT = 10.0;
 const float ROWS = ${SETS.length + 1}.0;   // the sets and a blank row under the first
+const float ROWS2 = ${SETS2.length}.0;   // the second atlas: a row for each later set
 void main() {
   // the cell height snaps to whole pixels so glyph rows stay crisp; at 720 high a whole size is unchanged.
   // A size map is read at this pixel, so cells may differ in size from place to place.
   float h = max(1.0, floor(P_size * uScale + 0.5));
   float green = P_green;
   float set = floor(P_set + 0.5);
-  float row = set + step(0.5, set);   // the atlas row, 0 at its top: set 0, then past the blank row, sets 1 to 6
+  float row = set + step(0.5, set);   // the atlas row, 0 at its top: set 0, then past the blank row, sets 1 to 5
+  float later = set - ${SETS.length}.0;   // from set ${SETS.length} on, the row in the second atlas, 0 at its top
   vec2 cell = vec2(h * 0.6, h);
   vec2 at = floor(gl_FragCoord.xy / cell);
   vec2 centre = (at + 0.5) * cell / uRes;
@@ -88,9 +94,13 @@ void main() {
   float idx = floor(clamp(l, 0.0, 0.999) * COUNT);
   vec2 f = fract(gl_FragCoord.xy / cell);
   // explicit gradients: fract() jumps at cell edges would otherwise pick the wrong mip level. The atlas is uploaded
-  // flipped, so v runs up from its bottom row; at set 0 this is the top row, at the texels per pixel of the one-row atlas
-  float ink = textureGrad(uAtlas, vec2((idx + f.x) / COUNT, (ROWS - 1.0 - row + f.y) / ROWS),
-    vec2(1.0 / (cell.x * COUNT), 0.0), vec2(0.0, 1.0 / (cell.y * ROWS))).r;
+  // flipped, so v runs up from its bottom row; at set 0 this is the top row, at the texels per pixel of the one-row atlas.
+  // A later set reads the second atlas the same way, at the same texels per pixel.
+  float ink = later < 0.0
+    ? textureGrad(uAtlas, vec2((idx + f.x) / COUNT, (ROWS - 1.0 - row + f.y) / ROWS),
+      vec2(1.0 / (cell.x * COUNT), 0.0), vec2(0.0, 1.0 / (cell.y * ROWS))).r
+    : textureGrad(uAtlas2, vec2((idx + f.x) / COUNT, (ROWS2 - 1.0 - later + f.y) / ROWS2),
+      vec2(1.0 / (cell.x * COUNT), 0.0), vec2(0.0, 1.0 / (cell.y * ROWS2))).r;
   vec3 own = c / max(max(c.r, max(c.g, c.b)), 0.05);
   vec3 tint = mix(own, vec3(64.0, 255.0, 115.0) / 255.0, green);
   // a wired colour map inks each glyph with the map's colour at the centre of its cell

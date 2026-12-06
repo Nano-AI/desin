@@ -7,7 +7,7 @@ import { beatPosition, drivesOf } from '../model/params';
 import { EFFECTS, MAKERS, REGISTRY } from '../model/registry';
 import { textAt } from '../model/text';
 import type { NodeId, Project, Timing } from '../model/types';
-import { FIT, prelude, SETS, SHADERS, VERTEX, type ShaderType } from './shaders';
+import { FIT, prelude, SETS, SETS2, SHADERS, VERTEX, type ShaderType } from './shaders';
 
 const MONO = 'ui-monospace, Menlo, Consolas, monospace';
 
@@ -16,9 +16,11 @@ const MONO = 'ui-monospace, Menlo, Consolas, monospace';
 // its canvas. Where a small cell's mip level blurs past the first set's row it finds only black, as the one-row atlas had
 // nothing under it; the rows after the blank one keep 4 px of black inside them top and bottom, so where a mip level
 // blurs one into the next (blocks reach their cell's edges), it finds black too.
-function glyphAtlas(): Texture<OffscreenCanvas> {
+// The first atlas holds SETS alone and must stay as it is (old projects draw from its mip levels); the second, `later`,
+// holds SETS2, every row kept 4 px in as the first's are past its blank row.
+function glyphAtlas(sets: string[], later = false): Texture<OffscreenCanvas> {
   const w = 30, h = 50;
-  const canvas = new OffscreenCanvas(w * 10, h * (SETS.length + 1));
+  const canvas = new OffscreenCanvas(w * 10, h * (later ? sets.length : sets.length + 1));
   const g = canvas.getContext('2d')!;
   g.fillStyle = '#000';
   g.fillRect(0, 0, canvas.width, canvas.height);
@@ -26,8 +28,8 @@ function glyphAtlas(): Texture<OffscreenCanvas> {
   g.font = `bold 42px ${MONO}`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  SETS.forEach((set, i) => {
-    const row = i ? i + 1 : 0, inset = i ? 4 : 0;
+  sets.forEach((set, i) => {
+    const row = later ? i : i ? i + 1 : 0, inset = later || i ? 4 : 0;
     g.save();
     g.beginPath();
     g.rect(0, row * h + inset, canvas.width, h - 2 * inset);
@@ -51,7 +53,8 @@ export class Engine {
   // re-allocated on every upload, so a frame of a new size just works
   private frameTex = new VideoFrameTexture();
   private still: TexImageSource | null = null;   // the still picture frameTex holds, uploaded once
-  private atlas = glyphAtlas();
+  private atlas = glyphAtlas(SETS);
+  private atlas2 = glyphAtlas(SETS2, true);
   // per text node: its words drawn on a canvas the picture's size, and what was drawn there (see text)
   private texts = new Map<NodeId, { tex: Texture<OffscreenCanvas>; drawn: string }>();
   // every sampler with nothing to show reads this, so an empty input or an unwired map is black
@@ -75,6 +78,7 @@ export class Engine {
       uTex: { value: this.black },
       uTexB: { value: this.black },
       uAtlas: { value: this.atlas },
+      uAtlas2: { value: this.atlas2 },   // only ascii declares it
       uText: { value: this.black },
       ...Object.fromEntries(REGISTRY[type].params.flatMap((p) => [
         [`u_${p.name}`, { value: p.default }], [`s_${p.name}`, { value: 0 }], [`m_${p.name}`, { value: this.black }], [`k_${p.name}`, { value: 0 }],
@@ -156,6 +160,7 @@ export class Engine {
     this.quad.geometry.dispose();
     this.frameTex.dispose();
     this.atlas.dispose();
+    this.atlas2.dispose();
     this.black.dispose();
     this.renderer.dispose();
   }

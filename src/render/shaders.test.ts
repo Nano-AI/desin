@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { EFFECTS, MAKERS, REGISTRY } from '../model/registry';
-import { prelude, SETS, SHADERS, type ShaderType } from './shaders';
+import { prelude, SETS, SETS2, SHADERS, type ShaderType } from './shaders';
 
 const TYPES = [...EFFECTS, ...MAKERS] as ShaderType[];
 const full = (type: ShaderType) => prelude(type) + SHADERS[type];
@@ -136,30 +136,42 @@ test('the GLSL is ES 3.00 that three.js can take as it is', () => {
     for (const line of src.split('\n').filter((l) => l.startsWith('#define'))) expect(line, type).toMatch(/^#define \w+ \(.*\)$/);
   }
 });
-test('ascii\'s character sets: today\'s first, then blocks, dots, binary, lines, slashes and a mixed ramp, each ten from dark to bright', () => {
-  expect(SETS).toEqual([' .:-=+*#%@', '  ░░▒▒▓▓██', '  ..··••●●', '    000111', '  --==≡≡##', '  ..//\\\\XX', ' .:░=+▒#▓█']);
-  // the mixed ramp is made only of characters the other sets already draw
-  const before = new Set(SETS.slice(0, -1).flatMap((s) => [...s]));
-  expect([...SETS[6]].filter((ch) => !before.has(ch))).toEqual([]);
+test('ascii\'s character sets: today\'s first, then blocks, dots, binary, lines and slashes; then, in an atlas of their own, a mixed ramp', () => {
+  // the first atlas is drawn from SETS alone, six sets in seven rows (300 x 350), as old projects drew it: a later set
+  // goes in SETS2, never here, so its mip levels and every texel a small cell reads stay as they were
+  expect(SETS).toEqual([' .:-=+*#%@', '  ░░▒▒▓▓██', '  ..··••●●', '    000111', '  --==≡≡##', '  ..//\\\\XX']);
+  expect(SETS2).toEqual([' .:░=+▒#▓█']);
+  // the mixed ramp is made only of characters the first sets already draw
+  const before = new Set(SETS.flatMap((s) => [...s]));
+  expect([...SETS2[0]].filter((ch) => !before.has(ch))).toEqual([]);
   expect(REGISTRY.ascii.params.map((d) => d.name)).toEqual(['size', 'green', 'set', 'colour']);
   expect(REGISTRY.ascii.params[2]).toEqual({ name: 'set', min: 0, max: 6, step: 1, default: 0 });
+  // rain keeps its range, so it never reads past the first atlas (P_ clamps a driven set to it)
+  expect(REGISTRY.rain.params.find((d) => d.name === 'set')).toMatchObject({ min: 0, max: 5 });
 });
-test('ascii at set 0 reads the atlas cells it always read: the top row of eight, black under it, at the same texels per pixel', () => {
-  // set 0, a blank row, then sets 1 to 6; rain reads the same atlas the same way
+test('ascii at set 0 reads the atlas cells it always read: the top row of seven, black under it, at the same texels per pixel', () => {
+  // set 0, a blank row, then sets 1 to 5; rain reads the same atlas the same way
   for (const type of ['ascii', 'rain'] as const) {
-    expect(SHADERS[type], type).toContain('const float ROWS = 8.0;');
+    expect(SHADERS[type], type).toContain('const float ROWS = 7.0;');
     expect(SHADERS[type], type).toContain('float row = set + step(0.5, set);');
     expect(SHADERS[type], type).toContain(`vec2((${type === 'ascii' ? 'idx' : 'pick'} + f.x) / COUNT, (ROWS - 1.0 - row + f.y) / ROWS)`);
     expect(SHADERS[type], type).toContain('vec2(0.0, 1.0 / (cell.y * ROWS))');
   }
   // the atlas is drawn top row first and uploaded flipped, so v runs up from its bottom; a glyph cell is 50 texels high
   const row = (set: number) => set + (set >= 0.5 ? 1 : 0);
-  const rowFromTop = (set: number, fy: number) => 8 * 50 - ((8 - 1 - row(set) + fy) / 8) * 8 * 50;
+  const rowFromTop = (set: number, fy: number) => 7 * 50 - ((7 - 1 - row(set) + fy) / 7) * 7 * 50;
   for (const fy of [0, 0.25, 0.5, 1]) expect(rowFromTop(0, fy)).toBeCloseTo(50 * (1 - fy));   // the one-row atlas's
   expect(rowFromTop(1, 0.5)).toBeCloseTo(2 * 50 + 25);
   expect(rowFromTop(5, 0.5)).toBeCloseTo(6 * 50 + 25);
-  expect(rowFromTop(6, 0.5)).toBeCloseTo(7 * 50 + 25);
-  expect(SETS).toHaveLength(7);
+  expect(SETS).toHaveLength(6);
+});
+test('ascii at set 6 reads the second atlas, one row a set, at the same texels per pixel; rain never does', () => {
+  expect(SHADERS.ascii).toContain('uniform sampler2D uAtlas2;');
+  expect(SHADERS.ascii).toContain('const float ROWS2 = 1.0;');
+  expect(SHADERS.ascii).toContain('float later = set - 6.0;');
+  expect(SHADERS.ascii).toContain('vec2((idx + f.x) / COUNT, (ROWS2 - 1.0 - later + f.y) / ROWS2)');
+  expect(SHADERS.ascii).toContain('vec2(0.0, 1.0 / (cell.y * ROWS2))');
+  expect(SHADERS.rain).not.toContain('uAtlas2');
 });
 test('text is placed at a whole pixel, so its glyphs are not softened', () => {
   expect(SHADERS.text).toContain('vec2 at = floor(vec2(P_x, P_y) * uRes + 0.5) / uRes;');

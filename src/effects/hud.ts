@@ -34,7 +34,7 @@ void main() {
     hint: 'Columns of falling characters, lit by the picture.',
     glsl: `uniform sampler2D uAtlas;
 const float COUNT = 10.0;
-const float ROWS = 8.0;   // ascii's seven sets and the blank row under its first
+const float ROWS = 7.0;   // ascii's six sets and the blank row under its first
 const vec3 GREEN = vec3(64.0, 255.0, 115.0) / 255.0;
 void main() {
   float amount = P_amount;
