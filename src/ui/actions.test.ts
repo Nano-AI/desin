@@ -10,7 +10,11 @@ import {
   addFrame, moveFrame, removeFrame, renameFrame, resizeFrame,
 } from './actions';
 import { frameAround } from '../model/layout';
+import { chooseProjectsFolder, newFolderProject } from './actions';
 import { readPath } from './desktop';
+import { pathOf } from './desktop';
+import type { FolderProject } from './folders';
+import { StartDialog } from './StartDialog';
 import { idOf, setBackend, type Backend, type Item, type Kind } from './library';
 import { PATHS } from './icons';
 import { GROUP, HINT } from './words';
@@ -37,15 +41,51 @@ import { clock, history, store } from './store';
 // recorded here, a write waiting for `held` where a test gives one; reading a file by path is the real code, over a stub disk.
 const desktop = vi.hoisted(() => ({
   on: false, title: null as string | null, asked: [] as string[], answer: null as string | null, written: [] as string[][], held: null as Promise<void> | null,
+  ...folders(),
 }));
-vi.mock('./desktop', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./desktop')>()),
-  get isDesktop() { return desktop.on; },
-  pickSave: async (path: string) => { desktop.asked.push(path); return desktop.answer; },
-  writePath: async (path: string, blob: Blob) => { await desktop.held; desktop.written.push([path, await blob.text()]); },
-  setTitle: async (path: string | null) => { desktop.title = path; },
-  writeRecent: () => {},
-}));
+// Project folders: the files on disk by path, which a project reads its media from (the real readPath, given no disk of
+// its own); the paths of the project files that are folder projects'; the names in the projects folder; and what was
+// made, linked, titled a folder project, kept as the projects folder and listed in it. A folder dialog answers `answer`.
+function folders() {
+  return {
+    files: {} as Record<string, string>, folders: [] as string[], taken: [] as string[], made: [] as string[], linked: [] as string[][],
+    linkFails: false, titledFolder: false, kept: null as string | null, listing: {} as Record<string, FolderProject[]>,
+  };
+}
+vi.mock('./desktop', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./desktop')>();
+  const { join, nameProblem } = await import('./folders');
+  const disk = async () => ({
+    exists: async (path: string) => Object.hasOwn(desktop.files, path),
+    readFile: async (path: string) => {
+      if (!Object.hasOwn(desktop.files, path)) throw new Error('missing');
+      return new TextEncoder().encode(desktop.files[path]);
+    },
+  });
+  return {
+    ...real,
+    get isDesktop() { return desktop.on; },
+    pickSave: async (path: string) => { desktop.asked.push(path); return desktop.answer; },
+    writePath: async (path: string, blob: Blob) => { await desktop.held; desktop.written.push([path, await blob.text()]); },
+    setTitle: async (path: string | null, folder = false) => { desktop.title = path; desktop.titledFolder = folder; },
+    writeRecent: () => {},
+    readPath: (path: string, fs?: Parameters<typeof real.readPath>[1], name?: string) => real.readPath(path, fs ?? disk, name),
+    isFolderProject: async (path: string) => desktop.folders.includes(path),
+    makeProject: async (folder: string, name: string) => {
+      const problem = nameProblem(name, desktop.taken);
+      if (!problem) desktop.made.push(join(folder, name.trim()));
+      return problem;
+    },
+    linkMedia: async (file: File, project: string) => {
+      if (desktop.linkFails) throw new Error('not allowed');
+      desktop.linked.push([real.pathOf(file)!, project]);
+      return `media/${file.name}`;
+    },
+    pickFolder: async () => desktop.answer,
+    writeProjectsFolder: (path: string) => { desktop.kept = path; },
+    listProjects: async (folder: string) => desktop.listing[folder] ?? [],
+  };
+});
 
 // The media library in memory, as IndexedDB is not in node; `put` rejects when the browser's space is used up.
 function memory(full = false): Backend {
@@ -65,7 +105,7 @@ beforeEach(() => {
   store.reset(); Object.assign(media, { sourceFile: null, video: null });
   vi.unstubAllGlobals(); vi.stubGlobal('fetch', () => new Promise(() => {}));
   setBackend(memory());
-  Object.assign(desktop, { on: false, title: null, asked: [], answer: null, written: [], held: null });
+  Object.assign(desktop, { on: false, title: null, asked: [], answer: null, written: [], held: null, ...folders() });
 });
 
 // a song decoded, as a browser would: three seconds of silence
@@ -1676,4 +1716,124 @@ test('a frame is renamed, resized, moved with what it holds and removed, each on
   expect(history.undo).toHaveLength(steps + 4);
   undo();
   expect(store.get().project.frames!.f1.name).toBe('beats');
+});
+
+// project folders, in the app: what Save wrote, as [path, media]
+const savedMedia = () => desktop.written.map(([path, text]) => [path, JSON.parse(text).media]);
+const clipOnDisk = () => readPath('/m/clip.mp4', async () => ({ exists: async () => true, readFile: async () => new Uint8Array([1]) }));
+test('in the app, a new project is a folder in the projects folder, written at once with its video linked in and titled with its name', async () => {
+  desktop.on = true;
+  store.set({ projectsFolder: '/p', project: { ...createProject(), media: { source: 'clip.mp4', song: null } } });
+  media.sourceFile = await clipOnDisk();   // the video on screen, read from disk; New keeps it
+  expect(await newFolderProject(' Rose ', 'neon')).toBeNull();
+  expect(desktop.made).toEqual(['/p/Rose']);
+  expect(desktop.linked).toEqual([['/m/clip.mp4', '/p/Rose/Rose.desin']]);
+  expect(savedMedia()).toEqual([['/p/Rose/Rose.desin', { source: 'clip.mp4', song: null, sourcePath: 'media/clip.mp4' }]]);
+  expect(Object.values(store.get().project.nodes).some((n) => n.type === 'edge')).toBe(true);   // the template's graph
+  expect([desktop.title, desktop.titledFolder]).toEqual(['/p/Rose/Rose.desin', true]);
+  expect(store.get().recent).toEqual([]);   // listed in its folder, not among the recent files
+  await saveProject();   // Save asks nothing
+  expect([desktop.asked, desktop.written.map(([path]) => path)]).toEqual([[], ['/p/Rose/Rose.desin', '/p/Rose/Rose.desin']]);
+});
+test('in the app, a new project\'s name that cannot be used says why, and nothing is made or written', async () => {
+  desktop.on = true;
+  desktop.taken = ['rose'];
+  store.set({ projectsFolder: '/p' });
+  const before = store.get().project;
+  expect(await newFolderProject('Rose', 'empty')).toBe('taken');
+  expect(await newFolderProject('a:b', 'empty')).toBe('character');
+  expect(await newFolderProject('', 'empty')).toBe('length');
+  expect([desktop.made, desktop.written, store.get().project]).toEqual([[], [], before]);
+});
+test('in the app, a folder project saves its media linked in and named inside it, and exports into its exports folder; a lone file as before', async () => {
+  desktop.on = true;
+  desktop.folders = ['/p/rose/rose.desin'];
+  await openProject(await onDisk('/p/rose/rose.desin', lasting(11)));
+  expect([desktop.title, desktop.titledFolder, store.get().recent]).toEqual(['/p/rose/rose.desin', true, []]);
+  media.sourceFile = await clipOnDisk();
+  await saveProject();
+  expect(savedMedia()).toEqual([['/p/rose/rose.desin', { source: null, song: null, sourcePath: 'media/clip.mp4' }]]);
+  const exporter = { canExport: () => true, exportMp4: async () => { throw new Error('asked first'); }, download: () => {} };
+  await exportVideo(exporter);
+  expect(desktop.asked).toEqual(['/p/rose/exports/rose.mp4']);
+  // a link that cannot be made leaves the file where it is, named by its whole path: the project is still saved
+  desktop.linkFails = true;
+  await saveProject();
+  expect(savedMedia()[1]).toEqual(['/p/rose/rose.desin', { source: null, song: null, sourcePath: '/m/clip.mp4' }]);
+  expect(store.get().message).toBe("clip.mp4 couldn't be put in the project folder");   // and it says so
+  desktop.linkFails = false;
+  // a lone project file
+  await openProject(await onDisk('/p/A.desin', lasting(12)));
+  expect([desktop.title, desktop.titledFolder, store.get().recent]).toEqual(['/p/A.desin', false, ['/p/A.desin']]);
+  await saveProject();
+  await exportVideo(exporter);
+  expect(savedMedia()[2]).toEqual(['/p/A.desin', { source: null, song: null, sourcePath: '/m/clip.mp4' }]);
+  expect(desktop.asked.at(-1)).toBe('/p/A.mp4');
+  expect(desktop.linked).toHaveLength(1);
+});
+test('in the app, a folder project reads its media from inside its folder; a file it cannot read is named in the message line, and the project opens', async () => {
+  decodesSongs();
+  desktop.on = true;
+  desktop.folders = ['/p/rose/rose.desin'];
+  desktop.files = { '/p/rose/media/beat 2.wav': 'beat' };   // a link numbered: the project names its file beat.wav
+  const named = { source: 'clip.mp4', song: 'beat.wav', sourcePath: 'media/clip.mp4', songPath: 'media/beat 2.wav' };
+  await openProject(await onDisk('/p/rose/rose.desin', { ...lasting(11), media: named }));
+  expect(store.get().project.duration).toBe(11);
+  expect([media.songFile?.name, pathOf(media.songFile!)]).toEqual(['beat.wav', '/p/rose/media/beat 2.wav']);
+  expect(store.get().project.media.song).toBe('beat.wav');
+  expect(store.get().message).toBe('clip.mp4 is missing');
+  // both gone
+  desktop.files = {};
+  await openProject(await onDisk('/p/rose/rose.desin', { ...lasting(12), media: { ...named, song: 'drums.wav', songPath: 'media/drums.wav' } }));
+  expect(store.get().message).toBe('clip.mp4 and drums.wav are missing');
+  // a lone project whose file has gone still just asks for it, as before
+  await openProject(await onDisk('/p/A.desin', { ...lasting(13), media: { source: 'clip.mp4', song: null, sourcePath: '/m/clip.mp4' } }));
+  expect(store.get().message).toBeNull();
+  // a path not named after the file the project names is not read: that file was replaced since
+  desktop.files = { '/p/rose/media/other.mp4': 'x' };
+  const read = vi.fn();
+  vi.stubGlobal('document', { createElement: () => { read(); return { addEventListener() {}, set src(_: string) {} }; } });
+  await openProject(await onDisk('/p/rose/rose.desin', { ...lasting(14), media: { ...named, song: null, songPath: undefined, sourcePath: 'media/other.mp4' } }));
+  expect(read).not.toHaveBeenCalled();
+});
+test('in the app, the projects folder is chosen in the folder dialog, kept, and its projects listed', async () => {
+  desktop.on = true;
+  const rose: FolderProject = { name: 'rose', path: '/me/desin/rose/rose.desin', changed: 1 };
+  desktop.listing = { '/me/desin': [rose] };
+  await chooseProjectsFolder();   // cancelled
+  expect([store.get().projectsFolder, desktop.kept]).toEqual([null, null]);
+  desktop.answer = '/me/desin';
+  await chooseProjectsFolder();
+  expect([store.get().projectsFolder, desktop.kept, store.get().projects]).toEqual(['/me/desin', '/me/desin', [rose]]);
+});
+test('in the app, a Save pressed while one is being written waits for it, then writes the project as it was pressed; a project made meanwhile too', async () => {
+  desktop.on = true;
+  await openProject(await onDisk('/p/A.desin', lasting(11)));
+  let write = () => {};
+  desktop.held = new Promise((r) => { write = r; });
+  const first = saveProject();
+  setDuration(13);   // an edit while A is being written, then Save again
+  const second = saveProject();
+  store.set({ projectsFolder: '/p' });
+  const made = newFolderProject('Rose', 'empty');
+  await new Promise((r) => setTimeout(r));
+  expect(desktop.written).toEqual([]);   // none is written before the first is done
+  write(); await Promise.all([first, second, made]);
+  expect(writes().slice(0, 2)).toEqual([['/p/A.desin', 11], ['/p/A.desin', 13]]);
+  expect(desktop.written.map(([path]) => path).slice(2)).toEqual(['/p/Rose/Rose.desin']);
+});
+test('the desktop start screen: with no projects folder, choosing one; with one, its projects and its actions; under them the recent files not listed', () => {
+  // each button's first words, and the title
+  const shown = () => {
+    const html = renderToStaticMarkup(createElement(StartDialog, { ref: { current: null }, onClose: () => {} }));
+    return [/<h2[^>]*>(.*?)<\/h2>/.exec(html)![1], ...[...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1].split(/<[^>]+>/).find(Boolean))];
+  };
+  expect(shown()).toEqual(['Start from', ...TEMPLATES.map((t) => t.name), 'Cancel']);   // the web's, as it was
+  desktop.on = true;
+  store.set({ recent: ['/x/lone.desin', '/p/rose/rose.desin'] });
+  expect(shown()).toEqual(['Projects', 'Choose a projects folder', 'lone.desin', 'rose.desin', 'Cancel']);
+  store.set({ projectsFolder: '/p', projects: [
+    { name: 'tape', path: '/p/tape/tape.desin', changed: 2 }, { name: 'rose', path: '/p/rose/rose.desin', changed: 1 },
+  ] });
+  expect(shown()).toEqual(['Projects', 'tape', 'rose', 'New project', 'Open another', 'Change folder', 'lone.desin', 'Cancel']);
 });

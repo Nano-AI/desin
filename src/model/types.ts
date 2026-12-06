@@ -19,7 +19,7 @@ export interface GraphNode {
 export interface Project {
   version: 2; nodes: Record<NodeId, GraphNode>;
   duration: number; bpm: number; firstBeat: number; songOffset: number;
-  // sourcePath, songPath: where the desktop app last found the video and the song (absolute paths); the web never reads them
+  // sourcePath, songPath: where the desktop app last found the video and the song (absolute paths, or in a folder project media/<name> inside its folder); the web never reads them
   media: { source: string | null; song: string | null; sourcePath?: string; songPath?: string };
   frames?: Record<string, Frame>;   // only while there is one, so a project without frames is saved as before
 }

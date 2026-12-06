@@ -366,3 +366,15 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .item:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 .item .check { display: flex; margin-left: auto; }
 .tip { padding: 2px 6px; font-size: 12px; }
+
+/* project folders */
+/* The desktop app's start screen: its projects one a row (as the recent files are), then its actions in a row, each
+   an icon and its word as the library's Add is; a new project's name box over the starting points, and why a name
+   cannot be used just under the box. */
+.start .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.start .actions button { height: 32px; gap: 6px; padding: 0 10px 0 6px; }
+.start .actions button:not(:has(svg)) { padding: 0 10px; }
+.start form { display: flex; flex-direction: column; gap: 16px; }
+.start label { display: flex; align-items: center; gap: 8px; }
+.start .name { flex: 1; min-width: 0; height: 32px; box-sizing: border-box; padding: 0 8px; background: var(--bg); border: 1px solid var(--line); }
+.start .problem { margin: -8px 0 0; font-size: 12px; color: var(--text-2); }

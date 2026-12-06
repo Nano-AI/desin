@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the page may ask of the app: the open and save dialogs; reading, writing and checking the files picked in them or dropped on the window (the dialog and fs plugins add those, and only those, to the fs scope); the window's title; and hearing of files dropped.",
+  "description": "What the page may ask of the app: the open and save dialogs, and the folder dialog that picks the projects folder; reading, writing and checking the files picked in them or dropped on the window, and what is in the projects folder (the dialog and fs plugins add those, and only those, to the fs scope); making a project's folders (mkdir), listing the projects folder and a project's media (read-dir), and when a project last changed and whether two paths are one file (stat); linking a video, picture or song into a project's media folder (the app's own link_media, which checks both paths against the fs scope); the window's title; and hearing of files dropped.",
   "windows": [
     "main"
   ],
@@ -11,6 +11,10 @@
     "fs:allow-read-file",
     "fs:allow-write-file",
     "fs:allow-exists",
+    "fs:allow-mkdir",
+    "fs:allow-read-dir",
+    "fs:allow-stat",
+    "allow-link-media",
     "core:window:allow-set-title",
     "core:event:allow-listen",
     "core:event:allow-unlisten"
