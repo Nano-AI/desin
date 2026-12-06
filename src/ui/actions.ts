@@ -565,17 +565,18 @@ function keepRecent(recent: string[]): void { store.set({ recent }); writeRecent
 // The web build downloads the project. The desktop app writes it to its file, asking where the first time, or every
 // time for Save as; with the paths of the video and song where they were read from disk, so opening it finds them. In
 // a folder project each is linked into its media folder first and named there, media/<name>; one that cannot be
-// linked keeps its own path, and the message line says so. One Save at a time: a Save while one is being written (a
-// long copy into a folder project) is that one.
-let saving: Promise<void> | null = null;
+// linked keeps its own path, and the message line says so. One Save at a time, in the order pressed: each writes the
+// project and document on screen when it was pressed, so one pressed while another is being written (a long copy
+// into a folder project) waits for it, then writes the newer project, or asks where for Save as.
+let saving = Promise.resolve();
 export function saveProject(as = false): Promise<void> {
-  saving ??= writeProject(as).finally(() => { saving = null; });
+  const p = now(), d = doc;
+  if (!isDesktop) { download(new Blob([serialise(p)], { type: 'application/json' }), 'desin.json'); return saving; }
+  saving = saving.catch(() => {}).then(() => writeProject(p, d, as));
   return saving;
 }
-async function writeProject(as: boolean): Promise<void> {
-  const p = now(), d = doc;
-  if (!isDesktop) return download(new Blob([serialise(p)], { type: 'application/json' }), 'desin.json');
-  const path = (!as && d.path) || await pickSave(named('desin'));
+async function writeProject(p: Project, d: typeof doc, as: boolean): Promise<void> {
+  const path = (!as && d.path) || await pickSave(withExt(d.path ?? 'Untitled', 'desin'));
   if (!path) return;
   const folder = path === d.path ? d.folder : await isFolderProject(path);
   // A slot with a file loaded takes that file's path (none for the demo); an empty one keeps the path it had, made
@@ -780,9 +781,9 @@ export async function newFolderProject(name: string, template: string): Promise<
     const problem = await makeProject(folder, name);
     if (problem) return problem;
   } catch { say(PROJECTS.unmade); return null; }
+  // the Save comes after both, so it takes the new project and its document, and writes them after any Save before it
   newProject(template);
   opened(projectFile(folder, name.trim()), true);
-  await saving;   // a Save still being written is the other project's
   await saveProject();
   return null;
 }

@@ -1639,18 +1639,21 @@ test('in the app, the projects folder is chosen in the folder dialog, kept, and 
   await chooseProjectsFolder();
   expect([store.get().projectsFolder, desktop.kept, store.get().projects]).toEqual(['/me/desin', '/me/desin', [rose]]);
 });
-test('in the app, a Save pressed while one is being written does not start another; a project made meanwhile waits for it, then is written', async () => {
+test('in the app, a Save pressed while one is being written waits for it, then writes the project as it was pressed; a project made meanwhile too', async () => {
   desktop.on = true;
   await openProject(await onDisk('/p/A.desin', lasting(11)));
   let write = () => {};
   desktop.held = new Promise((r) => { write = r; });
-  const first = saveProject(), second = saveProject();
+  const first = saveProject();
+  setDuration(13);   // an edit while A is being written, then Save again
+  const second = saveProject();
   store.set({ projectsFolder: '/p' });
   const made = newFolderProject('Rose', 'empty');
   await new Promise((r) => setTimeout(r));
-  expect(desktop.written).toEqual([]);
+  expect(desktop.written).toEqual([]);   // none is written before the first is done
   write(); await Promise.all([first, second, made]);
-  expect(desktop.written.map(([path]) => path)).toEqual(['/p/A.desin', '/p/Rose/Rose.desin']);
+  expect(writes().slice(0, 2)).toEqual([['/p/A.desin', 11], ['/p/A.desin', 13]]);
+  expect(desktop.written.map(([path]) => path).slice(2)).toEqual(['/p/Rose/Rose.desin']);
 });
 test('the desktop start screen: with no projects folder, choosing one; with one, its projects and its actions; under them the recent files not listed', () => {
   // each button's first words, and the title
