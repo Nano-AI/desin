@@ -5,6 +5,8 @@
 // Four looks, four bars each, round and round: the picture, ASCII in the picture's colours, a wall of bulbs, broken
 // video. Over all of them: a punch in on the kick, a colour fringe on the snare, bloom on the kick, a glitch fill in
 // the last half bar of every four, and a short flash where the look changes (which also covers a shuffled cut).
+// ASCII and the bulbs draw in light on black, so they take the picture with its blacks lifted and its white kept where
+// it was; on night footage they would otherwise go nearly black.
 // Run in a tab of the dev app with the demo loaded, after samples/check/final10-helpers.js: await __liveBackdrop()
 window.__liveBackdrop = async () => {
   const h = window.__h, a = window.__desin.actions;
@@ -18,14 +20,17 @@ window.__liveBackdrop = async () => {
 
   // the grade, and a small punch in on every kick
   const grade = N('exposure', { brightness: 0, contrast: 1.15 }); P('source', grade);
-  W(C(`${TURN} * 0.3`), grade, 'brightness', 0, 1);
+  W(C(`${TURN} * 0.12`), grade, 'brightness', 0, 1);   // small: on a headlight filling the frame a bigger flash clips to white
   const mv = N('move', { zoom: 1, tile: 0 }); P(grade, mv);
   W(C('kick * 0.06'), mv, 'zoom', 1, 2);
 
   // the looks
-  const ascii = N('ascii', { size: 12, green: 0, set: 0 }); P(mv, ascii);
+  // blacks lifted to 0.4, white kept at white (brightness 0.2, contrast 0.6): the characters and bulbs fill the dark parts
+  // without the lights blowing out
+  const lift = N('exposure', { brightness: 0.2, contrast: 0.6 }); P(mv, lift);
+  const ascii = N('ascii', { size: 12, green: 0, set: 0 }); P(lift, ascii);
   W(C('kick'), ascii, 'size', 10, 15);
-  const bulbs = N('led', { size: 12, shape: 1, glow: 0.6 }); P(mv, bulbs);
+  const bulbs = N('led', { size: 12, shape: 1, glow: 0.6 }); P(lift, bulbs);
   const broken = N('mosh', { size: 16, speed: 3 }); P(mv, broken);
   W(C('0.25 + snare * 0.6'), broken, 'amount', 0, 1);
   const one = pick(mv, ascii, C(`within(${LOOK}, 1, 2)`));
@@ -35,8 +40,8 @@ window.__liveBackdrop = async () => {
   // over every look
   const fringe = N('rgbsplit', { amount: 0, radial: 1 }); P(three, fringe);
   W(C('snare * 0.45'), fringe, 'amount', 0, 1);
-  const bloom = N('glow', { size: 28, threshold: 0.45 }); P(fringe, bloom);
-  W(C('0.12 + kick * 0.4'), bloom, 'amount', 0, 1);
+  const bloom = N('glow', { size: 28, threshold: 0.6 }); P(fringe, bloom);
+  W(C('0.08 + kick * 0.3'), bloom, 'amount', 0, 1);
   const fill = N('glitch', { amount: 0 }); P(bloom, fill);
   W(C(`${FILL} * (0.15 + hat * 0.5)`), fill, 'amount', 0, 1);
   const grain = N('grain', { amount: 0.18 }); P(fill, grain);
@@ -47,7 +52,7 @@ window.__liveBackdrop = async () => {
   a.tidyUp();
   const { frameAround } = await import('/src/model/layout.ts');
   const frame = (name, ids) => { window.__desin.store.set({ selected: ids[0] }); a.addFrame(); const f = window.__desin.store.get().selected; a.resizeFrame(f, frameAround(window.__desin.store.get().project, ids)); a.renameFrame(f, name); };
-  frame('grade and punch', [grade, mv]); frame('four looks, four bars each', [ascii, bulbs, broken, one, two, three]);
+  frame('grade and punch', [grade, mv]); frame('four looks, four bars each', [lift, ascii, bulbs, broken, one, two, three]);
   frame('on the drums', [fringe, bloom, fill, grain]);
   window.__desin.store.set({ selected: null });
   const p = window.__desin.store.get().project;
