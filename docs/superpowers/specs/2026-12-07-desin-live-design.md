@@ -49,7 +49,7 @@ desin as a backdrop for a live set: the graph reacts to sound as it happens (a m
 
 **Screen.** A full-screen button on the result (and `f`), which shows only the result; `Esc` leaves. While live, a screen wake lock is held where the browser has one.
 
-**Interface** (black, few words, as the rest): one "Live" button in the top bar. Off: it offers "microphone" and, where it can be shared, "tab sound". On: it shows a small level meter and the live tempo, and offers "shuffle" (with the bar count) and "stop". The scrub bar, play button, length box and song strip are inert while live; Export is disabled. Refusals are said in the message line in plain words ("the microphone was not allowed", "that share has no sound: share a tab and tick its sound").
+**Interface** (black, few words, as the rest): one "Live" button in the top bar. Off: it offers "microphone" and, where it can be shared, "screen sound" (the whole screen with system sound, a window or a tab; named "tab sound" until the owner asked on 7 December for the whole screen to be plainly on offer). On: it shows a small level meter and the live tempo, and offers "shuffle" (with the bar count) and "stop". The scrub bar, play button, length box and song strip are inert while live; Export is disabled. Refusals are said in the message line in plain words ("the microphone was not allowed", "that share has no sound: share a tab and tick its sound").
 
 **Desktop app.** The microphone needs a usage sentence in the macOS bundle (`NSMicrophoneUsageDescription`). Tab and screen sound are not offered there (the system webview cannot share them): for system sound on a Mac, a loopback input device chosen as the microphone is the way, and the readme says so.
 

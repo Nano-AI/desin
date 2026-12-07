@@ -1884,7 +1884,7 @@ test('live: two presses while the browser is asking open one input', async () =>
 test('live: a refusal leaves live off and says why', async () => {
   const cases: [Input, NotListening, string][] = [
     ['mic', 'refused', 'the microphone was not allowed'], ['tab', 'refused', 'sharing was not allowed'],
-    ['tab', 'silent', 'that share has no sound: share a tab and tick its sound'], ['mic', 'missing', 'no microphone was found'],
+    ['tab', 'silent', 'that share has no sound: share again and tick its sound'], ['mic', 'missing', 'no microphone was found'],
     ['mic', 'old', 'live sound needs a newer browser'],
   ];
   for (const [input, why, said] of cases) {
