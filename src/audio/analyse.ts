@@ -2,11 +2,12 @@ import type { Hits } from '../model/types';
 
 export interface Analysis { bpm: number; firstBeat: number; hits: Hits }
 
-const N = 1024, HOP = 512;
-const BANDS = { kick: [40, 130], snare: [1500, 4500], hat: [7000, 16000] } as const;
-type Band = keyof typeof BANDS;
+// shared with the live analysis (live.ts), so both hear a song the same way
+export const N = 1024, HOP = 512;
+export const BANDS = { kick: [40, 130], snare: [1500, 4500], hat: [7000, 16000] } as const;
+export type Band = keyof typeof BANDS;
 
-function fft(re: Float64Array, im: Float64Array) {
+export function fft(re: Float64Array, im: Float64Array) {
   const n = re.length;
   for (let i = 1, j = 0; i < n; i++) {
     let bit = n >> 1;
@@ -82,7 +83,14 @@ export function analyse(samples: Float32Array, sampleRate: number): Analysis {
     hat: pickHits(onset.hat, sampleRate),
   };
   if (!hits.kick.length && !hits.snare.length && !hits.hat.length) return fallback;
+  return { ...tempo(flux, onset.kick.map((v, i) => v + onset.snare[i]), sampleRate, samples.length / sampleRate), hits };
+}
 
+// The tempo and the first beat (seconds from the start of frame 0) of `seconds` of sound, from two series per frame:
+// flux, what rose over every bin, and strength, what rose in the kick and snare bands. The live analysis calls it on
+// the frames it keeps.
+export function tempo(flux: Float64Array, strength: Float64Array, sampleRate: number, seconds: number): { bpm: number; firstBeat: number } {
+  const frames = flux.length;
   // The tempo: the onset strength, less its average over the 33 frames (about 0.4 s) around each, autocorrelated; each
   // tempo from 60 to 200 scored by the autocorrelation one, two, four and eight beats on, the best taken. A beat's own
   // lag alone is not enough: a syncopated kick repeats more often at one and a half beats than at one, but the whole
@@ -116,21 +124,22 @@ export function analyse(samples: Float32Array, sampleRate: number): Analysis {
   // Refine at sub-hop resolution: scan bpm +-3% and every phase, scoring the mean of the kick's and snare's onsets per
   // grid point. The beat is where they land; hats fall as often between beats as on them, and a syncopated kick lands
   // off the beat more often than on it, where the snare does not. With neither, the coarse tempo stands.
-  const strength = onset.kick.map((v, i) => v + onset.snare[i]);
-  const centre = N / 2 / sampleRate, seconds = samples.length / sampleRate;
+  const centre = N / 2 / sampleRate;
   let pick = { bpm: coarse, firstBeat: 0, mean: 0 };
   for (let bpm = coarse * 0.97; bpm <= coarse * 1.03; bpm += 0.05) {
     const period = 60 / bpm;
     for (let off = 0; off < period; off += 0.002) {
       let sum = 0, n = 0;
       for (let t = off; t < seconds; t += period, n++) {
-        const f = Math.round((t - centre) / frameSec);
+        // + 0 turns Math.round's -0 (just before the first frame) into 0: the same index, but a -0 sent V8 into a loop of
+        // throwing away its fast code, about 0.1 s of it at a time
+        const f = Math.round((t - centre) / frameSec) + 0;
         if (f >= 0 && f < frames) sum += strength[f];
       }
       if (sum / n > pick.mean) pick = { bpm, firstBeat: off, mean: sum / n };
     }
   }
-  return { bpm: roundBpm(pick.bpm), firstBeat: Math.round(pick.firstBeat * 1000) / 1000, hits };
+  return { bpm: roundBpm(pick.bpm), firstBeat: Math.round(pick.firstBeat * 1000) / 1000 };
 }
 
 // a tempo within 0.15 of a whole number is that number (a 128 bpm beat is found at 127.92); others keep two decimals

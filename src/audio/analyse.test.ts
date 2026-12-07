@@ -111,3 +111,18 @@ test.each([150, 173])('grid holds over a 120 s click track at %i BPM', (bpm) => 
   const n = Math.round((last - a.firstBeat) / (60 / a.bpm));
   expect(Math.abs(a.firstBeat + (n * 60) / a.bpm - last)).toBeLessThan(0.03);
 });
+
+// Pins every number analyse gives for one song, so sharing its code with the live analysis cannot shift a hit or the grid.
+test('the numbers for one song stay exactly as they are', () => {
+  const a = analyse(drums(128, 12, (bar) => (bar % 2 ? [0, 1, 2, 3] : [0, 1, 2, 2.75]), [1, 3], steps(2)), SR);
+  const at = (hops: number[]) => hops.map((f) => (f * 512 + 512) / SR);   // a hit's time: the middle of its window
+  expect(a).toEqual({
+    bpm: 128, firstBeat: 0.204, hits: {
+      kick: at([17, 57, 97, 128, 178, 218, 259, 299, 340, 380, 420, 451, 501, 541, 582, 622, 663, 703, 743, 774, 824, 864, 905, 945, 986, 1026]),
+      snare: at([16, 57, 77, 97, 117, 138, 158, 178, 198, 218, 238, 259, 279, 299, 319, 339, 360, 380, 400, 420, 440, 461, 481, 501, 521, 541,
+        561, 602, 622, 642, 703, 723, 743, 763, 784, 824, 844, 864, 884, 905, 925, 945, 965, 985, 1006, 1026]),
+      hat: at([16, 37, 57, 77, 97, 117, 138, 158, 178, 198, 218, 238, 259, 279, 299, 319, 339, 360, 380, 400, 420, 440, 461, 481, 501, 521,
+        541, 561, 582, 602, 622, 642, 662, 683, 703, 723, 743, 763, 784, 804, 824, 844, 864, 884, 905, 925, 945, 965, 985, 1006, 1026]),
+    },
+  });
+});
