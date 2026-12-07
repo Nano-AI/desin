@@ -1,6 +1,11 @@
 import { addNode, connectParam, connectPicture, createProject, setParam } from './graph';
+import { parseProject } from './file';
 import { tidy } from './layout';
 import type { NodeId, NumberType, PictureType, Project } from './types';
+import backdrop from '../../docs/samples/live-backdrop.desin.json?raw';
+import night from '../../docs/samples/live-night.desin.json?raw';
+import print from '../../docs/samples/live-print.desin.json?raw';
+import rain from '../../docs/samples/live-rain.desin.json?raw';
 
 // a starting point: a graph with no media named
 export interface Template { id: string; name: string; hint: string; build(): Project }
@@ -22,6 +27,13 @@ function drive(p: Project, type: NumberType, node: NodeId, param: string, start:
   const added = addNode(p, type, 0, 0);
   return setParam(connectParam(added.project, added.id, { node, param }), node, param, { start, end });
 }
+
+// A sample project's graph and frames on a new project: the ones made for Live (docs/samples, each beside the script that
+// built it), where nothing depends on the project's length and every move comes from the drums.
+const sample = (id: string, name: string, hint: string, text: string): Template => ({ id, name, hint, build() {
+  const { nodes, frames } = parseProject(text);
+  return { ...createProject(), nodes, ...(frames ? { frames } : {}) };
+} });
 
 export const TEMPLATES: Template[] = [
   { id: 'empty', name: 'Empty', hint: 'Just your video.', build: createProject },
@@ -46,4 +58,8 @@ export const TEMPLATES: Template[] = [
     const set = setParam(setParam(setParam(p, mirror, 'segments', { start: 6 }), move, 'zoom', { start: 1 }), move, 'tile', { start: 1 });
     return tidy(drive(set, 'progress', move, 'turn', 0, 360));
   } },
+  sample('live-backdrop', 'Live backdrop', 'For Live: four looks that turn every four bars.', backdrop),
+  sample('live-night', 'Live night', 'For Live: dark, and hard on the drums.', night),
+  sample('live-rain', 'Live rain', 'For Live: quiet faded tape that breathes.', rain),
+  sample('live-print', 'Live print', 'For Live: a wall of text and print looks.', print),
 ];
