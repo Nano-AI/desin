@@ -35,6 +35,7 @@ export class LiveAnalysis {
   private readonly loudFade: number;       // per sample: half in 0.1 s
   private bpm = 120;
   private firstBeat = 0;
+  private target = 0;                      // where firstBeat is going; ahead of it only while a correction is absorbed
   private lastBpm = 0;                     // the last estimate's tempo; 0 before the first
   private nextEstimate: number;            // in samples
 
@@ -81,8 +82,13 @@ export class LiveAnalysis {
       this.len -= done;
     }
     this.buf.set(x, this.len);
+    for (let i = this.len; i < this.len + x.length; i++) {
+      if (!Number.isFinite(this.buf[i])) this.buf[i] = 0;   // a NaN would stick in the meter and the peaks for good
+      this.loud = Math.max(Math.abs(this.buf[i]), this.loud * this.loudFade);
+    }
     this.len += x.length;
-    for (let i = 0; i < x.length; i++) this.loud = Math.max(Math.abs(x[i]), this.loud * this.loudFade);
+    // the grid runs a tenth slow until it has caught its target, so the beat number still rises, at 0.9 of its pace
+    this.firstBeat = Math.min(this.target, this.firstBeat + (0.1 * x.length) / this.sampleRate);
     while (this.hops * HOP + N <= this.start + this.len) this.hop();
   }
 
@@ -144,11 +150,14 @@ export class LiveAnalysis {
       bpm = roundBpm((a.bpm + this.lastBpm) / 2);
     this.lastBpm = a.bpm;
     // The phase follows every estimate: a grid on the estimated beat nearest now, numbered so the beat number now stays
-    // nearly what it was. It may step back up to a tenth of a beat (the usual small correction), never more: an estimate
-    // further behind than that moves it on to the next beat instead, so a beat count never runs back.
+    // nearly what it was. A grid ahead of the old one is taken at once. One up to a tenth of a beat behind (the usual
+    // small correction) is not jumped to, as the beat number would go back: the grid holds the beat number where it is
+    // (a microsecond on, so rounding cannot leave it a hair behind) and take() lets it fall back to the target slowly.
+    // One further behind moves on to the next beat instead.
     const old = ((t - this.firstBeat) * this.bpm) / 60, e = 60 / a.bpm, p = 60 / bpm;
     const beat = from + a.firstBeat + Math.round((t - from - a.firstBeat) / e) * e;
-    this.firstBeat = beat - Math.ceil(old - (t - beat) / p - 0.1) * p;
+    this.target = beat - Math.ceil(old - (t - beat) / p - 0.1) * p;
+    this.firstBeat = ((t - this.target) * bpm) / 60 >= old ? this.target : t - old * p - 1e-6;
     this.bpm = bpm;
   }
 }

@@ -137,3 +137,36 @@ test('the level rises on a loud pattern and falls within a second of silence', (
   feed(live, new Float32Array(SR), 735);
   expect(live.level).toBeLessThan(0.02);
 });
+
+// The beat number on the live clock, read every 10 ms; and at each estimate (6 s, then every 2 s), the grid before it and
+// the grid after it read at the same moment. Either going back would make a beat count fall or a beat pulse fire twice.
+test.each([
+  ['four on the floor at 90', 44100, () => floor4(90, 0.13, 30)],
+  ['four on the floor at 110', 48000, () => floor4(110, 0.29, 30)],
+  ['four on the floor at 125', 44100, () => floor4(125, 0.1, 30)],
+  ['four on the floor at 128', 48000, () => floor4(128, 0.41, 30)],
+  ['four on the floor at 140', 44100, () => floor4(140, 0.07, 30)],
+  ['four on the floor at 170', 48000, () => floor4(170, 0.22, 30)],
+  ['125 then 140 at 20 s', 44100, () => join(floor4(125, 0.1, 20), floor4(140, 20.02, 40))],
+  ['kicks alone at 125', 44100, () => ({ kick: beats(125, 0.1, 30), snare: [], hat: [] })],
+] as const)('%s: the beat number never goes back, every 10 ms and across each estimate', (_, sr, at) => {
+  const truth = at(), seconds = Math.ceil(Math.max(...truth.kick)), live = new LiveAnalysis(sr), chunk = sr / 100;
+  let pushed = 0, last = 0, before = live.timing();
+  feed(live, sound(sr, seconds, truth), chunk, () => {
+    pushed += chunk;
+    const t = live.seconds, now = live.timing(), b = beatPosition(t, now);
+    expect(b, `at ${t}`).toBeGreaterThanOrEqual(last);
+    if (pushed >= 6 * sr && pushed % (2 * sr) === 0) expect(b, `estimate at ${t}`).toBeGreaterThanOrEqual(beatPosition(t, before));
+    before = now; last = b;
+  });
+});
+
+test('a NaN or infinite sample counts as silence: it poisons neither the meter nor the hits', () => {
+  const clean = sound(SR, 10, floor4(125, 0.1, 9.8)), bad = clean.slice(), zeroed = clean.slice();
+  for (const [i, v] of [[3 * SR, NaN], [5 * SR + 7, Infinity], [7 * SR + 11, -Infinity]]) { bad[i] = v; zeroed[i] = 0; }
+  const a = new LiveAnalysis(SR), b = new LiveAnalysis(SR);
+  feed(a, bad, 735, () => expect(Number.isFinite(a.level)).toBe(true));
+  feed(b, zeroed, 735);
+  expect(a.timing()).toEqual(b.timing());
+  expect(a.level).toBe(b.level);
+});

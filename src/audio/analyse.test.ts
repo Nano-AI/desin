@@ -126,3 +126,11 @@ test('the numbers for one song stay exactly as they are', () => {
     },
   });
 });
+
+// A second pin, at a tempo that is not a whole number, so the refine's every step shows: on this song, dropping the snare
+// from the strength series, a finer phase step, a coarser tempo step, floor for round, or a different `seconds` bound
+// each move bpm or firstBeat.
+test('the tempo and first beat of a song at 93.6 bpm stay exactly as they are', () => {
+  const { bpm, firstBeat } = analyse(drums(93.6, 15.5, () => [0, 2], [1, 3], steps(4), 0.11), SR);
+  expect({ bpm, firstBeat }).toEqual({ bpm: 93.59, firstBeat: 0.112 });
+});
