@@ -13,14 +13,28 @@ export interface Media {
   songDuration: number;   // 0 with no song
   songFrom: SongFrom | null;
   live: Listening | null;   // the live input heard while live (see startLive); not loaded media, and never saved
+  // The library clip shuffle put in place of the project's own video while live (see shuffle.ts): its file, the seconds
+  // added to the live time heard to place it, and the project's own video and its size and length, kept aside to be put
+  // back. null while the project's own shows. video and its size and length are the clip's; sourceFile stays the
+  // project's, which Save and export use.
+  clip: { file: File; shift: number; own: Pick<Media, 'video' | 'sourceWidth' | 'sourceHeight' | 'sourceDuration'> } | null;
 }
 
 export const noSong = (): Pick<Media, 'songFile' | 'songBuffer' | 'audio' | 'hits' | 'songDuration' | 'songFrom'> =>
   ({ songFile: null, songBuffer: null, audio: null, hits: { kick: [], snare: [], hat: [] }, songDuration: 0, songFrom: null });
 
 export const media: Media = {
-  sourceFile: null, video: null, image: null, sourceWidth: 0, sourceHeight: 0, sourceDuration: 0, ...noSong(), live: null,
+  sourceFile: null, video: null, image: null, sourceWidth: 0, sourceHeight: 0, sourceDuration: 0, ...noSong(), live: null, clip: null,
 };
+
+// a picture track (or image) with size, and for video a finite length
+export const usable = (w: number, h: number, duration = 1) => w > 0 && h > 0 && duration > 0 && Number.isFinite(duration);
+// a video let go: stopped, and its file's address freed
+export function release(v: HTMLVideoElement | null): void {
+  if (!v) return;
+  if (v.src) URL.revokeObjectURL(v.src);
+  v.pause(); v.removeAttribute('src'); v.load();
+}
 
 // Live, the playhead is the sound heard so far wrapped by the project's length (the whole of it for a length of 0), so
 // the project loops as it does when played; what was wrapped off is the timing's song offset, so the music numbers, read

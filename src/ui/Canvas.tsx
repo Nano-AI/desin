@@ -138,9 +138,10 @@ function Flow() {
         return stores.optionsStore.getState().cancelConnection();
       }
       const t = e.target instanceof Element ? e.target : null;
-      // fields, lists, the panel, the open picker (not one folding away) and the lists and menus drawn over the page
-      // handle their own keys; the interface is inert while exporting, and the canvas while the start dialog is open
-      if (e.defaultPrevented || t?.closest('input, textarea, select, .knobs, [data-radix-popper-content-wrapper]') || store.get().exporting
+      // fields, lists, the panel, the open picker (not one folding away) and the lists and menus drawn over the page (the
+      // Live menu's Esc closes only it) handle their own keys; the interface is inert while exporting, and the canvas
+      // while the start dialog is open
+      if (e.defaultPrevented || t?.closest('input, textarea, select, .knobs, [data-radix-popper-content-wrapper], .live-menu') || store.get().exporting
         || document.querySelector('.radial:not([inert]), dialog[open]')) return;
       const wired = chosen === null ? undefined : edges.find((w) => w.id === chosen);
       if (e.key === 'Escape') { setChosen(null); select(null); }

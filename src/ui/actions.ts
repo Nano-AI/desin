@@ -15,13 +15,14 @@ import type { Edge, Frame, Key, NodeId, NodeType, Port, Project } from '../model
 import {
   baseName, diskLibrary, isDesktop, pathOf, pick, pickSave, readPath, readRecent, remember, setTitle, withExt, writePath, writeRecent,
   type Choice,
-  isFolderProject, linkMedia, listProjects, makeProject, pickFolder, readProjectsFolder, writeProjectsFolder,
+  filesIn, isFolderProject, linkMedia, listProjects, makeProject, pickFolder, readProjectsFolder, writeProjectsFolder,
 } from './desktop';
 import { exportPath, linksTo, projectFile, resolveMedia, type NameProblem } from './folders';
 import { backend, idOf, kindOf, measure, order, setBackend, typeOf, type Item } from './library';
-import { followLive, media, noSong, timing, type SongFrom } from './media';
+import { followLive, media, noSong, release, timing, usable, type SongFrom } from './media';
 import { resultPng } from './preview';
-import { clock, forget, history, store, type AppState } from './store';
+import { unshuffle } from './shuffle';
+import { clock, forget, history, store, type AppState, type Shuffle } from './store';
 import { GROUP, LIVE, PROJECTS } from './words';
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
@@ -38,23 +39,39 @@ export function play(): void { store.set({ playing: true, message: null }); }
 export function pause(): void { store.set({ playing: false, message: null }); }
 
 // Live: the graph follows sound as it arrives, on the sound's own clock, the project looping (see followLive). Playing
-// from 0 once the browser has granted the input; a refusal says why. One input at a time, from the press on; none while exporting.
-let asking = false;
+// from 0 once the browser has granted the input; a refusal says why. One input at a time, from the press on (a second
+// start while the browser asks does nothing); none while exporting. A stop while the browser asks (New, Open, a drop,
+// an export, the sound ending) wins: what the browser then grants is let go at once. `ticket` counts the stops.
+let asking = false, ticket = 0;
 export async function startLive(input: Input, open = listen): Promise<void> {
-  if (asking || media.live || store.get().exporting) return;
+  if (asking || media.live || store.get().exporting || exportController) return;
   asking = true;
+  const mine = ++ticket;
   const got = await open(input, () => { stopLive(); say(LIVE.stopped); }).finally(() => { asking = false; });
   if (typeof got === 'string') return say(got === 'refused' ? LIVE.refused[input] : LIVE[got]);
+  if (mine !== ticket || store.get().exporting || exportController) return got.stop();
   media.live = got;
   followLive();
-  store.set({ live: { input }, playing: true, message: null });
+  store.set({ live: { input, shuffle }, playing: true, message: null });
 }
-// the input let go, paused at 0; nothing when not live
+// Shuffle (see shuffle.ts) is this page session's, not the project's: off until turned on, then every 8 bars; kept while
+// live stops and starts again, so a set that drops its sound picks up as it was.
+let shuffle: Shuffle = 0;
+export function setShuffle(bars: Shuffle): void {
+  shuffle = bars;
+  const { live } = store.get();
+  if (live) store.set({ live: { ...live, shuffle } });
+}
+export const toggleShuffle = (): void => setShuffle(shuffle ? 0 : 8);
+// the input let go, paused at 0, the project's own video back in place of a shuffled clip; when not live, only a start
+// still waiting on the browser is called off
 export function stopLive(): void {
+  ticket++;
   if (!media.live) return;
   media.live.stop();
   media.live = null;
   clock.t = 0;
+  unshuffle();
   store.set({ live: null, playing: false, message: null });
 }
 // the result alone on the whole screen, or back; a browser that refuses leaves things as they are
@@ -122,6 +139,12 @@ export const redo = () => step(false);
 // text node's box or a slider's formula box ('<slider> formula'), which undo as the formula box does.
 export const hasOwnUndo = (tag: string, type: string, label: string | null = null): boolean =>
   (tag === 'textarea' && label !== 'Text' && !/(^| )formula$/.test(label ?? '')) || (tag === 'input' && !['range', 'checkbox', 'button'].includes(type));
+// F fills the screen with the result and back from anywhere but a field typed into (not a slider, checkbox or button)
+// or a list or menu with focus: a Radix list or right-click menu types ahead with letters without saying so, and the
+// Live menu is a menu. closest: as spacePlays's. The menus and dialogs open elsewhere are the caller's to look for.
+export const fFills = (tag: string, type: string, closest: (selector: string) => unknown): boolean =>
+  !['textarea', 'select'].includes(tag) && (tag !== 'input' || ['range', 'checkbox', 'button'].includes(type))
+  && !closest('[contenteditable], [data-radix-popper-content-wrapper], .live-menu');
 // Space plays and pauses from the page, the canvas pane and the timeline, whose scrub bar is a range input. A field, a
 // button (Space presses it), a card or a wire (the canvas selects them with Space), the panel, a menu and a dialog keep
 // the key. closest: the focused element's own, to look round it.
@@ -424,8 +447,6 @@ function load<T extends HTMLVideoElement | HTMLImageElement>(el: T, url: string,
   });
 }
 
-// a picture track (or image) with size, and for video a finite length
-export const usable = (w: number, h: number, duration = 1) => w > 0 && h > 0 && duration > 0 && Number.isFinite(duration);
 // a picture's size once drawn: its long side no longer than 1920, as the export's, keeping its shape
 export function stillSize(w: number, h: number): [number, number] {
   const k = Math.min(1, 1920 / Math.max(w, h));
@@ -462,7 +483,8 @@ export async function loadSource(file: File, fit = false, still = () => true): P
       URL.revokeObjectURL(url);
     }
     if (!still()) { URL.revokeObjectURL(url); video?.removeAttribute('src'); video?.load(); return; }
-    stopVideo();
+    unshuffle();   // the project's own back first, so both it and a shuffled clip are let go
+    release(media.video);
     Object.assign(media, {
       sourceFile: file, video, image,
       sourceWidth: video?.videoWidth ?? image!.width,
@@ -537,13 +559,7 @@ function dropSong(): void {
   loaded({ ...p, media: { ...p.media, song: null } });
 }
 
-// the video stopped and its file's address freed; the song likewise, and every trace of it gone from media
-function stopVideo(): void {
-  const o = media.video;
-  if (!o) return;
-  if (o.src) URL.revokeObjectURL(o.src);
-  o.pause(); o.removeAttribute('src'); o.load();
-}
+// the song stopped and its file's address freed, and every trace of it gone from media
 function stopSong(): void {
   if (media.audio) { media.audio.pause(); URL.revokeObjectURL(media.audio.src); }
   Object.assign(media, noSong());
@@ -554,7 +570,8 @@ function letGo(named: Project['media']): void {
   const want = demoWanted(named, { source: false, song: false });
   const clip = media.sourceFile?.name === DEMO.source && !want.source, beat = media.songFrom === 'demo' && !want.song;
   if (clip) {
-    stopVideo();
+    unshuffle();
+    release(media.video);
     Object.assign(media, { sourceFile: null, video: null, image: null, sourceWidth: 0, sourceHeight: 0, sourceDuration: 0 });
   }
   if (beat) stopSong();
@@ -826,6 +843,18 @@ export async function choose(what: Choice): Promise<void> {
   if (what === 'library') { for (const path of paths) await addToLibrary(await fromDisk([path])); return; }
   const [file] = await fromDisk(paths);
   if (file) await (what === 'project' ? openProject(file) : openMedia(file, what));
+}
+// The desktop app's Add folder: a folder picked in the system's folder dialog (which lets the app read it and all under
+// it, from then on) and its videos, pictures and songs, its folders' too, kept in the library one at a time. The page's
+// is a folder input, whose files go to addToLibrary.
+// ponytail: each file kept lists the library again (in the app, a check of every item's file), so a folder of n files
+// costs n^2 checks; list once at the end if folders of hundreds drag
+export async function addFolder(): Promise<void> {
+  const folder = await pickFolder();
+  if (!folder) return;
+  const paths = await filesIn(folder).catch(() => null);
+  if (!paths) return say("That folder couldn't be read");
+  for (const path of paths) if (typeOf(path)) await addToLibrary(await fromDisk([path]));   // typed: a video, picture or song
 }
 // files read from disk; one that cannot be read is left out, and said
 async function fromDisk(paths: string[]): Promise<File[]> {

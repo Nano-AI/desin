@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import {
-  baseName, diskLibrary, folderOf, isDesktop, isFolderProject, linkMedia, listProjects, makeProject, pathOf, readPath, readProjectsFolder, readRecent,
+  baseName, diskLibrary, filesIn, folderOf, isDesktop, isFolderProject, linkMedia, listProjects, makeProject, pathOf, readPath, readProjectsFolder, readRecent,
   remember, withExt, writeProjectsFolder,
 } from './desktop';
 import { extensions, kindOf, typeOf, type Item } from './library';
@@ -145,6 +145,14 @@ test('the projects folder lists the folders holding a project named after them a
   expect(await isFolderProject('/p/bare/bare.desin', fs)).toBe(false);
   expect(await isFolderProject('/p/odd/other.desin', fs)).toBe(false);
   expect(await isFolderProject('/elsewhere/x/x.desin', fs)).toBe(false);   // one that cannot be checked is not
+});
+
+test('a folder added to the library: every file in it and in the folders inside it, nothing outside it', async () => {
+  const { fs } = folders({
+    '/v': null, '/v/a.mp4': { changed: 0 }, '/v/notes.txt': { changed: 0 }, '/v/sub': null, '/v/sub/b.wav': { changed: 0 },
+    '/v/sub/deeper': null, '/v/sub/deeper/c.png': { changed: 0 }, '/w': null, '/w/d.mp4': { changed: 0 },
+  });
+  expect((await filesIn('/v', fs)).sort()).toEqual(['/v/a.mp4', '/v/notes.txt', '/v/sub/b.wav', '/v/sub/deeper/c.png']);
 });
 
 test('a new project makes its folder, media and exports; a bad or taken name makes nothing', async () => {

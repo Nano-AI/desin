@@ -16,60 +16,77 @@ const TAP = `registerProcessor('desin-tap', class extends AudioWorkletProcessor 
   process([input]) { if (input[0]) { const x = input[0].slice(); this.port.postMessage(x, [x.buffer]); } return true; }
 });`;
 
+// the browser's voice processing eats the beat
+const RAW = { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
+
 // Asks for the input, then feeds what it hears to a new LiveAnalysis until stop(). `ended` is called if the sound stops
-// by itself (the person stops sharing, the device goes away), never after stop(). While listening the screen is kept
-// awake where the browser can, asked again each time the page is shown; a refusal of that is ignored.
+// by itself (the person stops sharing, the device goes away), never after stop(); a track that ended before it was
+// listened to is told of before this returns. Whatever fails once the browser has granted the input lets go of every
+// track got and the audio context before saying why. While listening the screen is kept awake where the browser can,
+// one request at a time, asked again each time the page is shown; a refusal of that is ignored.
 export async function listen(input: Input, ended: () => void): Promise<Listening | NotListening> {
   // Made before the first wait, inside the press that asked for it, so the browser lets it run; resumed in case it starts
   // suspended all the same, and again once the page is capturing, which browsers let play with no press (a script that
   // asks, as a test does). A resume the close overtakes is let go.
-  const ctx = new AudioContext();
+  let ctx: AudioContext;
+  try { ctx = new AudioContext(); } catch { return 'old'; }
   ctx.resume().catch(() => {});
   let stream: MediaStream;
   try {
     stream = await (input === 'mic'
-      // the browser's voice processing eats the beat
-      ? navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } })
-      : navigator.mediaDevices.getDisplayMedia({ audio: true, video: true }));
+      ? navigator.mediaDevices.getUserMedia({ audio: RAW })
+      // A tab, a window or the whole screen, with system sound where the browser can give it, the shared tab still heard
+      // where it plays (members a browser does not know are ignored). The picture comes too, as it must.
+      : navigator.mediaDevices.getDisplayMedia({
+        video: true, audio: { ...RAW, suppressLocalAudioPlayback: false }, systemAudio: 'include',
+      } as DisplayMediaStreamOptions));
   } catch (e) {
-    void ctx.close();
+    void ctx.close().catch(() => {});
     return input === 'mic' && (e as Error).name === 'NotFoundError' ? 'missing' : 'refused';
   }
-  ctx.resume().catch(() => {});
-  stream.getVideoTracks().forEach((t) => t.stop());
+  // Every track, the share's picture too: that is kept, never read, until stop, as some browsers end a share once its
+  // last picture track stops.
+  const quit = () => { stream.getTracks().forEach((t) => t.stop()); void ctx.close().catch(() => {}); };
   const [track] = stream.getAudioTracks();
-  const quit = () => { stream.getTracks().forEach((t) => t.stop()); void ctx.close(); };
   if (!track) { quit(); return 'silent'; }
   const url = URL.createObjectURL(new Blob([TAP], { type: 'text/javascript' }));
-  let tap: AudioWorkletNode;
+  let tap: AudioWorkletNode, analysis: LiveAnalysis;
   try {
+    ctx.resume().catch(() => {});
     await ctx.audioWorklet.addModule(url);
     tap = new AudioWorkletNode(ctx, 'desin-tap', { outputChannelCount: [1], channelCount: 1, channelCountMode: 'explicit', channelInterpretation: 'speakers' });
+    const a = analysis = new LiveAnalysis(ctx.sampleRate);
+    // ponytail: analysed on the page's thread (about 8 ms a second of sound) as each block arrives; a long stall there
+    // (a song being analysed) makes hits late, never lost. Move LiveAnalysis into a worker if that ever shows.
+    tap.port.onmessage = (e: MessageEvent<Float32Array>) => a.push(e.data);
+    const silence = ctx.createGain();
+    silence.gain.value = 0;
+    ctx.createMediaStreamSource(stream).connect(tap).connect(silence).connect(ctx.destination);
   } catch { quit(); return 'old'; } finally { URL.revokeObjectURL(url); }
-  const analysis = new LiveAnalysis(ctx.sampleRate);
-  // ponytail: analysed on the page's thread (about 8 ms a second of sound) as each block arrives; a long stall there
-  // (a song being analysed) makes hits late, never lost. Move LiveAnalysis into a worker if that ever shows.
-  tap.port.onmessage = (e: MessageEvent<Float32Array>) => analysis.push(e.data);
-  const silence = ctx.createGain();
-  silence.gain.value = 0;
-  ctx.createMediaStreamSource(stream).connect(tap).connect(silence).connect(ctx.destination);
   track.addEventListener('ended', ended);
 
-  let lock: WakeLockSentinel | null = null, held = true;
+  let lock: WakeLockSentinel | null = null, held = true, asking = false;
   const wake = () => {
-    if (document.visibilityState === 'visible') navigator.wakeLock?.request('screen').then((l) => { if (held) lock = l; else void l.release(); }, () => {});
+    if (asking || lock?.released === false || document.visibilityState !== 'visible' || !navigator.wakeLock) return;
+    asking = true;
+    navigator.wakeLock.request('screen')
+      .then((l) => { if (held) lock = l; else void l.release().catch(() => {}); }, () => {})
+      .finally(() => { asking = false; });
   };
   wake();
   document.addEventListener('visibilitychange', wake);
-  return {
+  const listening: Listening = {
     analysis,
     stop() {
       track.removeEventListener('ended', ended);
       tap.port.onmessage = null;
+      tap.port.close();
       quit();
       held = false;
       document.removeEventListener('visibilitychange', wake);
       lock?.release().catch(() => {});
     },
   };
+  if (track.readyState === 'ended') ended();
+  return listening;
 }

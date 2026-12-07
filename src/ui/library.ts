@@ -79,7 +79,7 @@ export let backend: Backend = browserBackend;
 export function setBackend(b: Backend): void { backend = b; }
 
 // `start` done, then the element's `event`; its error rejects, as does nothing within 10 s
-const once = (el: HTMLElement, event: string, start: () => void) => new Promise<void>((resolve, reject) => {
+export const once = (el: HTMLElement, event: string, start: () => void) => new Promise<void>((resolve, reject) => {
   el.addEventListener(event, () => resolve(), { once: true });
   el.addEventListener('error', () => reject(new Error(event)), { once: true });
   setTimeout(() => reject(new Error(event)), 10_000);

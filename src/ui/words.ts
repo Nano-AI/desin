@@ -89,10 +89,12 @@ export const FRAME_BAR_HINT = 'Drag to move the frame and what is in it. Double-
 // start or why it stopped. The full-screen button's sentence.
 export const LIVE = {
   hint: 'Make the picture follow sound as it happens.',
-  on: 'The picture follows the sound as it happens.',
+  on: 'The picture follows the sound as it happens. Press for shuffle, or to stop.',
   mic: 'microphone', micHint: 'Listen through a microphone, or any sound input this computer has.',
   tab: 'tab sound', tabHint: 'Listen to the sound of a browser tab you share.',
   stop: 'stop', stopHint: 'Stop listening.',
+  shuffle: 'shuffle', shuffleHint: 'Change to another video from the library every few bars.',
+  bars: 'bars', every: (n: number) => `every ${n} bars`, barsHint: 'How many bars each video shows for.',
   refused: { mic: 'the microphone was not allowed', tab: 'sharing was not allowed' },
   missing: 'no microphone was found',
   silent: 'that share has no sound: share a tab and tick its sound',
@@ -100,6 +102,9 @@ export const LIVE = {
   stopped: 'the sound stopped',
   full: 'Show only the result, on the whole screen. F does the same; Esc leaves.',
 };
+
+// the library drawer's Add folder
+export const ADD_FOLDER_HINT = 'Keep every video, picture and song in a folder, and in the folders inside it.';
 
 // The desktop app's project folders: the start screen's words, why a new project cannot have a name (said under the
 // name box), and in the message line the files a project opened could not find, a project the disk refused, and the

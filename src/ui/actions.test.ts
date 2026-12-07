@@ -3,11 +3,11 @@ import {
   add, addFrom, addVariable, applyAnalysis, canWire, cancelExport, dropOnWire, offerFor, wire, exportVideo, loadSource, pictureFrom, place,
   remove, removeVariable, renameVariable, replacesSong, say, seek, select, setBpm, setCodeText, setDuration, setFirstBeat, setKeyList,
   setSlider, setSongOffset, setTemplate, shownParams, tidyUp,
-  toggleRamp, unwire, usable, openProject, restore, undo, redo, newProject, sortDrop, missingSong, stillSize,
+  toggleRamp, unwire, openProject, restore, undo, redo, newProject, sortDrop, missingSong, stillSize,
   wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad, hint, spacePlays, scrub, snap, searchNodes,
   wireTargets, addToLibrary, removeFromLibrary, relink, openMedia, useFromLibrary, saveProject, dragItem, dropItem, windowDrag,
   openDroppedPaths, loadSong, OFFER, videoSound, setSliderFormula, foldCode, canFold, pullFormula,
-  addFrame, moveFrame, removeFrame, renameFrame, resizeFrame, startLive, stopLive,
+  addFrame, moveFrame, removeFrame, renameFrame, resizeFrame, startLive, stopLive, setShuffle, toggleShuffle, addFolder, fFills, openDropped,
 } from './actions';
 import type { Input, Listening, NotListening } from '../audio/capture';
 import { LiveAnalysis } from '../audio/live';
@@ -29,7 +29,9 @@ import { EFFECTS, REGISTRY } from '../model/registry';
 import { PACK } from '../effects';
 import { TEMPLATES } from '../model/templates';
 import type { NodeId, NodeType, PictureType, Project, Timing } from '../model/types';
-import { followLive, media, timing } from './media';
+import { followLive, media, timing, usable } from './media';
+import { followShuffle, startAt, type Clip } from './shuffle';
+import { sourceTime } from '../model/time';
 import { GROUPS, movedFrom, rings, type Point } from './Picker';
 import { curve } from './Plot';
 import { format, Slider } from './Slider';
@@ -84,6 +86,7 @@ vi.mock('./desktop', async (importOriginal) => {
       return `media/${file.name}`;
     },
     pickFolder: async () => desktop.answer,
+    filesIn: async (folder: string) => Object.keys(desktop.files).filter((p) => p.startsWith(`${folder}/`)),
     writeProjectsFolder: (path: string) => { desktop.kept = path; },
     listProjects: async (folder: string) => desktop.listing[folder] ?? [],
   };
@@ -104,7 +107,7 @@ function memory(full = false): Backend {
 // or opened project with no video asks for it, and this fetch never answers, so nothing changes after a test. The
 // library starts empty.
 beforeEach(() => {
-  stopLive(); store.reset(); Object.assign(media, { sourceFile: null, video: null });
+  stopLive(); setShuffle(0); store.reset(); Object.assign(media, { sourceFile: null, video: null, clip: null });
   vi.unstubAllGlobals(); vi.stubGlobal('fetch', () => new Promise(() => {}));
   setBackend(memory());
   Object.assign(desktop, { on: false, title: null, asked: [], answer: null, written: [], held: null, ...folders() });
@@ -1863,7 +1866,7 @@ test('live: starting plays from 0, stopping lets the input go, pauses and rewind
   const project = store.get().project, steps = history.undo.length;
   seek(4);
   await startLive('mic', open);
-  expect([store.get().live, store.get().playing, clock.t, got.opened]).toEqual([{ input: 'mic' }, true, 0, ['mic']]);
+  expect([store.get().live, store.get().playing, clock.t, got.opened]).toEqual([{ input: 'mic', shuffle: 0 }, true, 0, ['mic']]);
   await startLive('tab', open);   // live already: nothing
   expect(got.opened).toEqual(['mic']);
   clock.t = 30;
@@ -1947,12 +1950,249 @@ test('live: export is refused while live; a new or opened project stops it first
   await startLive('mic', open);
   let runs = 0;
   await exportVideo({ canExport: () => true, download() {}, exportMp4: async () => { runs++; return { blob: new Blob([]), frames: 0 }; } });
-  expect([runs, store.get().exporting, store.get().live]).toEqual([0, null, { input: 'mic' }]);
+  expect([runs, store.get().exporting, store.get().live]).toEqual([0, null, { input: 'mic', shuffle: 0 }]);
   newProject('empty');
   expect([store.get().live, got.stops]).toEqual([null, 1]);
   await startLive('mic', open);
   await openProject(new File(['nope'], 'b.json'));
-  expect(store.get().live).toEqual({ input: 'mic' });
+  expect(store.get().live).toEqual({ input: 'mic', shuffle: 0 });
   await openProject(new File([serialise(createProject())], 'a.json'));
   expect([store.get().live, store.get().playing, got.stops]).toEqual([null, false, 2]);
+});
+
+test('shuffle: off for the session until turned on, then every 8 bars; a count chosen; kept while live stops and starts; never in the project', async () => {
+  const { open } = granted();
+  await startLive('mic', open);
+  const project = store.get().project, steps = history.undo;
+  expect(store.get().live).toEqual({ input: 'mic', shuffle: 0 });
+  toggleShuffle();
+  expect(store.get().live?.shuffle).toBe(8);
+  setShuffle(16);
+  stopLive();
+  expect(store.get().live).toBeNull();
+  await startLive('tab', open);
+  expect(store.get().live).toEqual({ input: 'tab', shuffle: 16 });
+  toggleShuffle();
+  expect(store.get().live?.shuffle).toBe(0);
+  expect(store.get().project).toBe(project);
+  expect(history.undo).toBe(steps);
+});
+
+// A video element as shuffle uses it, 320 x 180 and `seconds` long; `gone` once it has been let go
+function element(seconds = 20) {
+  const v = { videoWidth: 320, videoHeight: 180, duration: seconds, src: '', gone: false, pause() {}, load() {}, removeAttribute() { v.gone = true; } };
+  return v as typeof v & HTMLVideoElement;
+}
+// Library videos opened for shuffle as a browser would, each 20 s: the names asked for in order, and of those made ready
+// their elements and where each was put to start. A test may hold the next (`hold`) or have it refused (`fail`).
+function clips() {
+  const c = { opened: [] as string[], videos: [] as ReturnType<typeof element>[], at: [] as number[], hold: null as Promise<void> | null, fail: false };
+  const open = async (file: File, r: number): Promise<Clip> => {
+    c.opened.push(file.name);
+    await c.hold;
+    if (c.fail) throw new Error('cannot be drawn');
+    const video = element(), at = startAt(20, r);
+    c.videos.push(video); c.at.push(at);
+    return { file, video, at };
+  };
+  return Object.assign(c, { open });
+}
+// Live, shuffling every 4 bars, with three videos (the first showing as the project's own), a picture and a song in the
+// library. Silence leaves the grid at 120 bpm from 0: a line every 8 s, its clip made ready a bar (2 s) before.
+// hear(s): the sound heard up to s seconds, then a frame.
+async function shuffling(names = ['a.mp4', 'b.mp4', 'c.mp4']) {
+  const files = names.map((n) => new File([n], n, { type: 'video/mp4' }));
+  await addToLibrary([...files, new File(['p'], 'p.png', { type: 'image/png' }), new File(['s'], 's.wav', { type: 'audio/wav' })], measured);
+  const own = element(30), c = clips(), { got, open } = granted();
+  Object.assign(media, { sourceFile: files[0], video: own, sourceWidth: 640, sourceHeight: 360, sourceDuration: 30 });
+  await startLive('mic', open);
+  setShuffle(4);
+  const hear = (s: number) => {
+    const a = got.analysis!;
+    a.push(new Float32Array(Math.round((s - a.seconds) * 48000)));
+    followLive(); followShuffle(c.open);
+  };
+  hear(0);
+  return { c, own, files, hear };
+}
+test('shuffle: a bar before a line the next video is made ready, and on the line it shows from a random point; the project, its history and its own video stay', async () => {
+  const { c, own, files, hear } = await shuffling();
+  store.set({ project: { ...store.get().project, media: { source: 'a.mp4', song: null } } });
+  const project = store.get().project, steps = history.undo, version = store.get().mediaVersion;
+  hear(5.9);
+  expect(c.opened).toEqual([]);
+  hear(6.1);
+  await vi.waitFor(() => expect(c.at).toHaveLength(1));
+  expect(['b.mp4', 'c.mp4']).toContain(c.opened[0]);   // never the one showing, a picture or a song
+  hear(7.9);
+  expect(media.video).toBe(own);                        // until the line, what shows stays
+  expect(media.clip).toBeNull();
+  hear(8.1);
+  expect(media.clip?.file.name).toBe(c.opened[0]);
+  expect(media.video).toBe(c.videos[0]);
+  expect(own.gone).toBe(false);   // the project's own, kept aside to be put back
+  expect([media.sourceWidth, media.sourceHeight, media.sourceDuration, store.get().mediaVersion]).toEqual([320, 180, 20, version + 1]);
+  // placed by the live time heard: where it began now, and on through the project's loops from there
+  expect(sourceTime(8.1 + media.clip!.shift, 20)).toBeCloseTo(c.at[0], 6);
+  // the project untouched: its own video, length and names, no undo step, nothing said
+  expect(media.sourceFile).toBe(files[0]);
+  expect(store.get().project).toBe(project);
+  expect([history.undo, store.get().message]).toEqual([steps, null]);
+  // line after line, never the same twice in a row
+  const shown = [c.opened[0]];
+  for (let line = 16; line <= 56; line += 8) {
+    hear(line - 1.9);
+    await vi.waitFor(() => expect(c.at).toHaveLength(shown.length + 1));
+    hear(line + 0.1);
+    shown.push(media.clip!.file.name);
+  }
+  expect(shown.every((name, k) => k === 0 || name !== shown[k - 1])).toBe(true);
+  expect(shown.every((name) => ['a.mp4', 'b.mp4', 'c.mp4'].includes(name))).toBe(true);
+  expect(c.videos.slice(0, -1).every((v) => v.gone)).toBe(true);   // each let go as the next came
+});
+test('shuffle: one change at a time; a clip still loading when the next line is due is not stacked, and one that cannot be drawn is skipped for another', async () => {
+  const { c, own, hear } = await shuffling(['d.mp4', 'e.mp4', 'f.mp4']);
+  let go = () => {};
+  c.hold = new Promise((r) => { go = r; });
+  hear(6.1);
+  await vi.waitFor(() => expect(c.opened).toHaveLength(1));
+  hear(8.1); hear(14.1); hear(16.1);   // two lines pass while it loads
+  expect(c.opened).toHaveLength(1);
+  expect(media.video).toBe(own);
+  go();
+  await vi.waitFor(() => expect(c.at).toHaveLength(1));
+  hear(16.2);                           // late: shown once ready
+  const shown = media.clip!.file.name;
+  expect(shown).toBe(c.opened[0]);
+  c.fail = true;
+  hear(22.1);
+  await vi.waitFor(() => expect(c.opened).toHaveLength(2));
+  await new Promise((r) => setTimeout(r));
+  hear(24.1);
+  expect(media.clip!.file.name).toBe(shown);   // nothing at that line
+  c.fail = false;
+  hear(30.1);
+  await vi.waitFor(() => expect(c.at).toHaveLength(2));
+  expect([shown, c.opened[1]]).not.toContain(c.opened[2]);   // neither the one showing nor the one that failed
+  hear(32.1);
+  expect(media.clip!.file.name).toBe(c.opened[2]);
+});
+test("shuffle: turned off before the line, the clip made ready is let go; on again, from the next line; leaving live puts the project's own video back", async () => {
+  const { c, own, hear } = await shuffling(['g.mp4', 'h.mp4']);
+  hear(6.1);
+  await vi.waitFor(() => expect(c.at).toHaveLength(1));
+  setShuffle(0);
+  hear(8.1);
+  expect([c.videos[0].gone, media.video === own, media.clip]).toEqual([true, true, null]);
+  toggleShuffle();   // every 8 bars: a line every 16 s
+  hear(9);
+  hear(14.1);
+  await vi.waitFor(() => expect(c.at).toHaveLength(2));
+  hear(16.1);
+  expect(media.video).toBe(c.videos[1]);
+  const version = store.get().mediaVersion;
+  stopLive();
+  expect(media.video).toBe(own);
+  expect([media.clip, media.sourceWidth, media.sourceHeight, media.sourceDuration]).toEqual([null, 640, 360, 30]);
+  expect([c.videos[1].gone, own.gone, store.get().mediaVersion]).toEqual([true, false, version + 1]);
+});
+test("shuffle: a video loaded while a clip shows lets go of both the clip and the project's own", async () => {
+  const waiting = playsVideos(12);
+  const { c, own, hear } = await shuffling(['k.mp4', 'l.mp4']);
+  hear(6.1);
+  await vi.waitFor(() => expect(c.at).toHaveLength(1));
+  hear(8.1);
+  const load = loadSource(new File(['m'], 'm.mp4', { type: 'video/mp4' }));
+  await vi.waitFor(() => expect(waiting).toHaveLength(1));
+  waiting[0](); await load;
+  expect([media.sourceFile?.name, media.clip, c.videos[0].gone, own.gone]).toEqual(['m.mp4', null, true, true]);
+});
+test("shuffle: in the app, Save writes the project's own video, never the clip showing", async () => {
+  desktop.on = true;
+  const named = { source: 'clip.mp4', song: null, sourcePath: '/m/clip.mp4' };
+  await openProject(await onDisk('/p/A.desin', { ...createProject(), media: named }));
+  const { c, hear } = await shuffling(['i.mp4', 'j.mp4']);
+  media.sourceFile = await clipOnDisk();   // the project's own, read from disk
+  hear(6.1);
+  await vi.waitFor(() => expect(c.at).toHaveLength(1));
+  hear(8.1);
+  expect(['i.mp4', 'j.mp4']).toContain(media.clip?.file.name);
+  await saveProject();
+  expect(savedMedia()).toEqual([['/p/A.desin', named]]);
+});
+test('in the app, Add folder keeps every video, picture and song in the folder picked and in the folders inside it; cancelled, nothing', async () => {
+  desktop.on = true;
+  desktop.files = { '/v/a.mp4': 'a', '/v/notes.txt': 'n', '/v/sub/b.wav': 'b', '/v/sub/c.png': 'c', '/w/d.mp4': 'd' };
+  const kept = () => store.get().library.filter((i) => !i.demo).map((i) => i.name).sort();
+  await addFolder();   // cancelled
+  expect(kept()).toEqual([]);
+  desktop.answer = '/v';
+  await addFolder();
+  expect(kept()).toEqual(['a.mp4', 'b.wav', 'c.png']);
+});
+
+// Live with the browser still asking: open waits for grant(), then grants as a browser would; `ended` is what the input
+// would call if its sound stopped by itself
+function asked() {
+  const got = { opened: 0, stops: 0, grant: () => {}, ended: () => {} };
+  const open = (_: Input, ended: () => void) => {
+    got.opened++; got.ended = ended;
+    return new Promise<Listening>((resolve) => { got.grant = () => resolve({ analysis: new LiveAnalysis(48000), stop: () => { got.stops++; } }); });
+  };
+  return { got, open };
+}
+test('live: a stop, New, Open, a dropped project or the sound ending while the browser asks wins; what it then grants is let go', async () => {
+  const cases: [string, (got: ReturnType<typeof asked>['got']) => unknown][] = [
+    ['stop', () => stopLive()],
+    ['new', () => newProject('empty')],
+    ['open', () => openProject(new File([serialise(createProject())], 'a.json'))],
+    ['drop', () => openDropped([new File([serialise(createProject())], 'b.desin')])],
+    ['ended', (got) => got.ended()],
+  ];
+  for (const [what, act] of cases) {
+    const { got, open } = asked();
+    const start = startLive('mic', open);
+    await act(got);
+    got.grant(); await start;
+    expect([what, store.get().live, store.get().playing, got.stops]).toEqual([what, null, false, 1]);
+  }
+  expect(store.get().message).toBe('the sound stopped');
+});
+test('live: an export begun while the browser asks wins too; none starts while one runs', async () => {
+  const { got, open } = asked();
+  const start = startLive('mic', open);
+  const exporting = exportVideo({
+    canExport: () => true, download() {},
+    exportMp4: ({ signal }) => new Promise((_, reject) => signal!.addEventListener('abort', () => reject(new Error('cancelled')))),
+  });
+  got.grant(); await start;
+  expect([store.get().live, got.stops]).toEqual([null, 1]);
+  await startLive('mic', open);
+  expect(got.opened).toBe(1);
+  cancelExport(); await exporting;
+});
+test('live: a second start while the browser asks opens nothing more; after a stop meanwhile, neither starts', async () => {
+  const { got, open } = asked();
+  const first = startLive('mic', open), second = startLive('tab', open);
+  got.grant(); await Promise.all([first, second]);
+  expect([got.opened, got.stops, store.get().live]).toEqual([1, 0, { input: 'mic', shuffle: 0 }]);
+  stopLive();
+  const third = startLive('mic', open);
+  stopLive();
+  const fourth = startLive('mic', open);   // the browser still asking for the third: nothing
+  got.grant(); await Promise.all([third, fourth]);
+  expect([got.opened, got.stops, store.get().live]).toEqual([2, 2, null]);
+});
+test('F fills the screen from the page, a button, a slider or a checkbox; not from a field, a list, a right-click menu or the Live menu', () => {
+  expect(fFills('body', '', around())).toBe(true);
+  expect(fFills('button', 'submit', around())).toBe(true);
+  expect(fFills('input', 'range', around())).toBe(true);
+  expect(fFills('input', 'checkbox', around())).toBe(true);
+  expect(fFills('input', 'text', around())).toBe(false);
+  expect(fFills('input', 'number', around())).toBe(false);
+  expect(fFills('textarea', 'textarea', around())).toBe(false);
+  expect(fFills('select', 'select-one', around())).toBe(false);
+  expect(fFills('div', '', around('[contenteditable]'))).toBe(false);
+  expect(fFills('div', '', around('[data-radix-popper-content-wrapper]'))).toBe(false);   // a list or right-click menu
+  expect(fFills('button', 'submit', around('.live-menu'))).toBe(false);
 });

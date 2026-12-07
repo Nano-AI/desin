@@ -160,6 +160,11 @@ export async function listProjects(folder: string, fs = dirs): Promise<FolderPro
   });
   return listed(folder, await Promise.all(found));
 }
+// every file in a folder and the folders in it, as a page's folder input gives them (a link to a folder is not followed)
+export async function filesIn(folder: string, fs = dirs): Promise<string[]> {
+  const entries = await (await fs()).readDir(folder);
+  return (await Promise.all(entries.map((e) => (e.isDirectory ? filesIn(join(folder, e.name), fs) : [join(folder, e.name)])))).flat();
+}
 // a project file named after its folder, which has a media folder; one that cannot be checked (outside the app's reach) is not
 export async function isFolderProject(path: string, fs = dirs): Promise<boolean> {
   if (!namedAfterFolder(path)) return false;

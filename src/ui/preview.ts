@@ -5,6 +5,7 @@ import { sourceTime } from '../model/time';
 import type { NodeId, NodeType, Project, Timing } from '../model/types';
 import { Engine } from '../render/engine';
 import { followLive, media, timing } from './media';
+import { followShuffle } from './shuffle';
 import { clock, store } from './store';
 
 // Each thumbnail canvas and what it shows: a node's id, or '+' and a type for a picker item showing a new node of that
@@ -118,6 +119,7 @@ export function startPreview(canvas: HTMLCanvasElement): () => void {
       else clock.t += dt;
       if (clock.t >= project.duration) clock.t = 0;
     }
+    followShuffle();   // live, the footage may change on a bar line
     if (a) {
       const want = clock.t + off;
       // past the song's end (or not allowed to play yet) the wall clock runs on in silence; live, the song is silent
@@ -131,7 +133,9 @@ export function startPreview(canvas: HTMLCanvasElement): () => void {
 
     const v = media.video, tm = timing();
     if (v) {
-      const want = sourceTime(clock.t, media.sourceDuration);
+      // live, a shuffled clip plays on through the project's loops from where it began, looping only at its own end;
+      // otherwise the video keeps to the playhead
+      const want = sourceTime(media.live && media.clip ? clock.t + tm.songOffset + media.clip.shift : clock.t, media.sourceDuration);
       const d = Math.abs(v.currentTime - want);
       // ponytail: the preview video free-runs and is nudged; exact frames are export's job.
       if (playing ? d > 0.15 && d < media.sourceDuration - 0.15 : d > 0.01) v.currentTime = want;

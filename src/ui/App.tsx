@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { needsVideo } from '../model/graph';
 import {
   cancelExport, choose, DEMO, demoWanted, dropItem, exportVideo, fullScreen, hasOwnUndo, hint, hinted, loadDemo, openDropped, openMedia, openProject,
-  pause, play, redo, refreshProjects, saveProject, savePng, showLibrary, spacePlays, undo, windowDrag,
+  fFills, pause, play, redo, refreshProjects, saveProject, savePng, showLibrary, spacePlays, undo, windowDrag,
 } from './actions';
 import { Canvas } from './Canvas';
 import { isDesktop, listenDrops } from './desktop';
@@ -55,8 +55,8 @@ export function App() {
   // menu, or a list or right-click menu drawn over the page, may name a node the undo would take away, and the start dialog stands over the editor.
   // Space plays and pauses unless it is meant for what has focus (see spacePlays), a modifier key is held, or the add
   // menu or a dialog is open, or live (the sound is the clock); held down, it toggles once. F puts the result on the whole
-  // screen and back, unless typed into a field, held with a modifier key, taken already (the add menu searches with it)
-  // or a dialog is open.
+  // screen and back, unless typed into a field or a list or menu (see fFills), held with a modifier key, taken already,
+  // or the add menu, the Live menu or a dialog is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target instanceof Element ? e.target : null;
@@ -66,7 +66,8 @@ export function App() {
         if (!e.repeat) (store.get().playing ? pause : play)();
       }
       if (e.key.toLowerCase() === 'f' && !(e.ctrlKey || e.altKey || e.metaKey) && !e.defaultPrevented && !e.repeat
-        && !t?.closest('input:not([type=range], [type=checkbox], [type=button]), textarea, select, [contenteditable]') && !document.querySelector('dialog[open]')) {
+        && (!t || fFills(t.localName, (t as HTMLInputElement).type, (s) => t.closest(s)))
+        && !document.querySelector('.radial:not([inert]), dialog[open], .live-menu[data-open]')) {
         fullScreen();
         return;
       }

@@ -17,8 +17,11 @@ export interface AppState {
   recent: string[];       // the desktop app's recent projects, newest first; none on the web
   projectsFolder: string | null;   // the desktop app's projects folder; null until one is chosen, and on the web
   projects: FolderProject[];       // its projects as last listed, newest first (see refreshProjects)
-  live: null | { input: Input };   // following live sound (see startLive); not part of the project, never saved or undone
+  // following live sound (see startLive), and every how many bars the footage changes by itself (see shuffle.ts; 0 off);
+  // not part of the project, never saved or undone
+  live: null | { input: Input; shuffle: Shuffle };
 }
+export type Shuffle = 0 | 4 | 8 | 16 | 32;
 
 const initial = (): AppState => ({
   project: createProject(), selected: null, playing: false, message: null, exporting: null, mediaVersion: 0, projectVersion: 0,
