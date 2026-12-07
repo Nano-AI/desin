@@ -1,4 +1,5 @@
 import { analyse, type Analysis } from '../audio/analyse';
+import { listen, type Input } from '../audio/capture';
 import type * as Exporter from '../export/exportMp4';
 import { compile, MAX_CODE } from '../model/expr';
 import { parseProject, serialise } from '../model/file';
@@ -18,10 +19,10 @@ import {
 } from './desktop';
 import { exportPath, linksTo, projectFile, resolveMedia, type NameProblem } from './folders';
 import { backend, idOf, kindOf, measure, order, setBackend, typeOf, type Item } from './library';
-import { media, noSong, timing, type SongFrom } from './media';
+import { followLive, media, noSong, timing, type SongFrom } from './media';
 import { resultPng } from './preview';
 import { clock, forget, history, store, type AppState } from './store';
-import { GROUP, PROJECTS } from './words';
+import { GROUP, LIVE, PROJECTS } from './words';
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const finite = (v: number, fallback: number) => (Number.isFinite(v) ? v : fallback);
@@ -35,6 +36,32 @@ export const hinted = (text: string) => ({
 });
 export function play(): void { store.set({ playing: true, message: null }); }
 export function pause(): void { store.set({ playing: false, message: null }); }
+
+// Live: the graph follows sound as it arrives, on the sound's own clock, the project looping (see followLive). Playing
+// from 0 once the browser has granted the input; a refusal says why. One input at a time, from the press on; none while exporting.
+let asking = false;
+export async function startLive(input: Input, open = listen): Promise<void> {
+  if (asking || media.live || store.get().exporting) return;
+  asking = true;
+  const got = await open(input, () => { stopLive(); say(LIVE.stopped); }).finally(() => { asking = false; });
+  if (typeof got === 'string') return say(got === 'refused' ? LIVE.refused[input] : LIVE[got]);
+  media.live = got;
+  followLive();
+  store.set({ live: { input }, playing: true, message: null });
+}
+// the input let go, paused at 0; nothing when not live
+export function stopLive(): void {
+  if (!media.live) return;
+  media.live.stop();
+  media.live = null;
+  clock.t = 0;
+  store.set({ live: null, playing: false, message: null });
+}
+// the result alone on the whole screen, or back; a browser that refuses leaves things as they are
+export function fullScreen(): void {
+  if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+  else void document.querySelector('.result')?.requestFullscreen().catch(() => {});
+}
 
 // The desktop app's project file: the one the document on screen was opened from or last saved to, which Save writes
 // to; null when there is none, and then Save asks. A document is what Open or New begins, and every step of it in the
@@ -555,8 +582,9 @@ let exportController: AbortController | null = null;
 type ExportDeps = Pick<typeof Exporter, 'canExport' | 'exportMp4'> & { download: typeof download };
 
 // One export at a time, from the press on: a second press while the exporter is still loading or running does nothing.
+// None while live: export is the offline, exact path, from the song.
 export async function exportVideo(given?: ExportDeps): Promise<void> {
-  if (exportController) return;
+  if (exportController || media.live) return;
   const controller = exportController = new AbortController();
   try {
     // the exporter, and Mediabunny with it, is fetched on the first export
@@ -653,11 +681,12 @@ async function writeProject(p: Project, d: typeof doc, files: { source: File | n
 // the store's patch for a project replaced as a whole: the canvas fits it to the view
 const replaced = (): Partial<AppState> => ({ projectVersion: store.get().projectVersion + 1 });
 
-// The project a file holds, to replace the current one; anything unreadable throws before anything changes. The
-// stand-ins it does not want are let go first (see letGo). With a song still loaded its offset is kept inside the song;
-// without one it waits, as the parser left it, for the song to come back.
+// The project a file holds, to replace the current one; anything unreadable throws before anything changes, then live
+// stops. The stand-ins it does not want are let go first (see letGo). With a song still loaded its offset is kept inside
+// the song; without one it waits, as the parser left it, for the song to come back.
 function adopt(text: string): Project {
   const project = parseProject(text);
+  stopLive();
   clock.t = 0;
   letGo(project.media);
   return media.songDuration > 0 ? retime(project, project.bpm, project.firstBeat, project.songOffset) : project;
@@ -682,9 +711,11 @@ export function restore(text: string | null): void {
   } catch { /* discarded */ }
 }
 
-// Starts over at time 0 with a template's graph (an unknown one is empty). The files loaded stay attached: their names,
-// the video's length and the song's tempo. Where it wants the demo and has not got it, the demo stands in (see follow).
+// Starts over at time 0 with a template's graph (an unknown one is empty), not live. The files loaded stay attached:
+// their names, the video's length and the song's tempo. Where it wants the demo and has not got it, the demo stands in
+// (see follow).
 export function newProject(template = 'empty'): void {
+  stopLive();
   const p = now(), source = media.sourceFile !== null, song = media.songFile !== null;
   clock.t = 0;
   commit({

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import type { Input } from '../audio/capture';
 import { createProject } from '../model/graph';
 import type { NodeId, Project } from '../model/types';
 import type { FolderProject } from './folders';
@@ -16,12 +17,13 @@ export interface AppState {
   recent: string[];       // the desktop app's recent projects, newest first; none on the web
   projectsFolder: string | null;   // the desktop app's projects folder; null until one is chosen, and on the web
   projects: FolderProject[];       // its projects as last listed, newest first (see refreshProjects)
+  live: null | { input: Input };   // following live sound (see startLive); not part of the project, never saved or undone
 }
 
 const initial = (): AppState => ({
   project: createProject(), selected: null, playing: false, message: null, exporting: null, mediaVersion: 0, projectVersion: 0,
   hint: null, library: [], libraryOpen: false, recent: [],
-  projectsFolder: null, projects: [],
+  projectsFolder: null, projects: [], live: null,
 });
 
 let state = initial();

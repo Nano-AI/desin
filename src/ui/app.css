@@ -19,6 +19,14 @@
 .message { flex: 1; text-align: center; color: var(--text-2); }
 .result { grid-area: result; position: relative; aspect-ratio: 16 / 9; border-bottom: 1px solid var(--line); }
 .result canvas { position: absolute; inset: 0; margin: auto; max-width: 100%; max-height: 100%; }
+/* full screen: over the result's corner, seen only while the result is pointed at or the button has focus */
+.result .full { position: absolute; top: 8px; right: 8px; width: 32px; height: 32px; opacity: 0; transition: opacity 120ms var(--ease), scale 120ms var(--ease); }
+.result:hover .full, .result .full:focus-visible { opacity: 1; }
+/* On the whole screen, the picture fitted on black.
+   ponytail: the preview draws at most 1280 x 720, so a bigger screen shows it scaled up; draw at the screen's size
+   while full screen if that shows. */
+.result:fullscreen { border: 0; background: #000; }
+.result:fullscreen canvas { width: 100%; height: 100%; max-width: none; max-height: none; object-fit: contain; }
 .drop { position: absolute; inset: 0; flex-direction: column; gap: 12px; font-size: 20px; }
 /* under the drop prompt, centred, over its lower edge */
 .demo { position: absolute; inset: auto 0 16px; width: fit-content; height: 32px; margin: auto; padding: 0 12px; }
@@ -64,6 +72,16 @@ button:active:not(:disabled) { scale: .97; }
 .top progress::-webkit-progress-bar { background: var(--line); }
 .top progress::-webkit-progress-value { background: var(--text); }
 .top progress::-moz-progress-bar { background: var(--text); }
+/* Live, lit in the music colour while live; beside it the sound's level, a 2 px line as the export's progress is, and
+   the tempo. Its choices: a popover under it (placed by LiveButton), one quiet row each, as a right-click menu's. */
+.top .live.on { color: var(--number); border-color: var(--number); }
+.listening { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.listening .level { width: 32px; height: 2px; background: var(--line); }
+.listening .level span { display: block; height: 100%; background: var(--text); transform: scaleX(0); transform-origin: 0 0; }
+.live-menu { position: fixed; inset: auto; margin: 0; padding: 4px 0; min-width: 140px; }
+.top .live-menu button { width: 100%; height: 28px; justify-content: flex-start; padding: 0 12px; border: 0; border-radius: 0; background: none; }
+.top .live-menu button:hover { outline: 1px solid var(--text-2); outline-offset: -1px; }
+.top .live-menu button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
 
 /* Floating layers, over the canvas or the page: the canvas tools, the add menu's hub, the start dialog and the library
    drawer. They are the only things with a shadow; asked for less transparency, they are solid. */
@@ -82,6 +100,8 @@ input[type=range]::-moz-range-progress { height: 4px; background: var(--text); }
 input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--text); }
 
 .timeline { display: grid; grid-template-columns: auto 1fr auto auto; align-items: center; gap: 4px 12px; padding: 8px 16px; border-top: 1px solid var(--line); }
+/* live, the sound is the clock: everything but the time is out of use, and looks it */
+.timeline[inert] > :not(.time) { opacity: .4; }
 .time, .timeline label { color: var(--text-2); font-variant-numeric: tabular-nums; }
 .timeline input[type=number] { width: 4em; background: var(--bg); border: 1px solid var(--line); padding: 2px 4px; }
 .play { width: 36px; height: 36px; }

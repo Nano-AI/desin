@@ -40,6 +40,9 @@ export const PATHS = {
   // the media library: a stack of frames; a picture: a frame with a hill
   library: 'M4 9h16v11H4zM6 6h12M8 3h8',
   picture: 'M3 5h18v14H3zM3 16l5-5 5 5 3-3 5 5',
+  // live: a point sending out waves; full screen: four corners, each pulled outwards
+  live: 'M10.5 12a1.5 1.5 0 1 0 3 0a1.5 1.5 0 1 0-3 0M8 8a5.7 5.7 0 0 0 0 8M16 8a5.7 5.7 0 0 1 0 8M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14',
+  full: 'M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5M4 4l5 5M20 4l-5 5M20 20l-5-5M4 20l5-5',
 };
 export type IconName = keyof typeof PATHS;
 

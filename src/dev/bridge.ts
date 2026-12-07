@@ -373,6 +373,7 @@ const COMMANDS: Record<string, (args: never, hub: Hub) => unknown> = {
   frames,
   async export(_: unknown, hub) {
     if (!canExport()) fail('this browser has no WebCodecs video encoder (VideoEncoder), so it cannot export');
+    actions.stopLive();   // an export is the song's, never the live sound's (timing() is that while live)
     const p = now(), soundBuffer = await actions.videoSound();
     let last = 0;
     const { blob, frames: count } = await exportMp4({

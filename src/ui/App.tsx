@@ -2,14 +2,15 @@ import { Provider as TipProvider } from '@radix-ui/react-tooltip';
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { needsVideo } from '../model/graph';
 import {
-  cancelExport, choose, DEMO, demoWanted, dropItem, exportVideo, hasOwnUndo, hint, hinted, loadDemo, openDropped, openMedia, openProject, pause,
-  play, redo, refreshProjects, saveProject, savePng, showLibrary, spacePlays, undo, windowDrag,
+  cancelExport, choose, DEMO, demoWanted, dropItem, exportVideo, fullScreen, hasOwnUndo, hint, hinted, loadDemo, openDropped, openMedia, openProject,
+  pause, play, redo, refreshProjects, saveProject, savePng, showLibrary, spacePlays, undo, windowDrag,
 } from './actions';
 import { Canvas } from './Canvas';
 import { isDesktop, listenDrops } from './desktop';
 import { Icon } from './icons';
 import { Knobs } from './Knobs';
 import { LibraryDrawer } from './LibraryDrawer';
+import { LiveButton } from './LiveButton';
 import { MEDIA } from './library';
 import { media } from './media';
 import { startPreview } from './preview';
@@ -17,6 +18,7 @@ import { StartDialog } from './StartDialog';
 import { Timeline } from './Timeline';
 import { Tip } from './Tip';
 import { store, useApp } from './store';
+import { LIVE } from './words';
 import './app.css';
 
 // files from outside, or an item dragged out of the library drawer
@@ -32,6 +34,14 @@ export function App() {
   // the result is drawn without a video unless it shows the video
   const needs = useApp((s) => needsVideo(s.project)), ready = hasSource || !needs;
   const exporting = useApp((s) => s.exporting), busy = exporting !== null;
+  const live = useApp((s) => s.live !== null);
+  // the result is on the whole screen (see fullScreen)
+  const [full, setFull] = useState(false);
+  useEffect(() => {
+    const on = () => setFull(document.fullscreenElement !== null);
+    document.addEventListener('fullscreenchange', on);
+    return () => document.removeEventListener('fullscreenchange', on);
+  }, []);
   // a file dragged over the window: enter and leave fire for every element crossed, so count them
   const depth = useRef(0);
   const [over, setOver] = useState(false);
@@ -44,14 +54,21 @@ export function App() {
   // Fields you type in keep the browser's own undo, except the formula box (see hasOwnUndo). Nothing is undone under an open menu, list or dialog: the add
   // menu, or a list or right-click menu drawn over the page, may name a node the undo would take away, and the start dialog stands over the editor.
   // Space plays and pauses unless it is meant for what has focus (see spacePlays), a modifier key is held, or the add
-  // menu or a dialog is open; held down, it toggles once.
+  // menu or a dialog is open, or live (the sound is the clock); held down, it toggles once. F puts the result on the whole
+  // screen and back, unless typed into a field, held with a modifier key, taken already (the add menu searches with it)
+  // or a dialog is open.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target instanceof Element ? e.target : null;
-      if (e.key === ' ' && !(e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) && t && !store.get().exporting
+      if (e.key === ' ' && !(e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) && t && !store.get().exporting && !store.get().live
         && !document.querySelector('.radial:not([inert]), dialog[open]') && spacePlays(t.localName, (t as HTMLInputElement).type, (s) => t.closest(s))) {
         e.preventDefault();
         if (!e.repeat) (store.get().playing ? pause : play)();
+      }
+      if (e.key.toLowerCase() === 'f' && !(e.ctrlKey || e.altKey || e.metaKey) && !e.defaultPrevented && !e.repeat
+        && !t?.closest('input:not([type=range], [type=checkbox], [type=button]), textarea, select, [contenteditable]') && !document.querySelector('dialog[open]')) {
+        fullScreen();
+        return;
       }
       // the desktop app saves with Cmd+S, and saves as with Cmd+Shift+S
       if (isDesktop && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's' && !store.get().exporting) {
@@ -100,19 +117,22 @@ export function App() {
           {...hinted('Choose the music the visuals follow.')}><Icon name="song" /><span>Add song</span></button></Tip>
         <input ref={songPicker} type="file" accept="audio/*" hidden
           onChange={(e) => { const f = e.target.files?.[0]; if (f) openMedia(f, 'song'); e.target.value = ''; }} />
+        <LiveButton busy={busy} />
         <Tip label="Snapshot" narrow><button aria-label="Snapshot" inert={busy} disabled={!ready} onClick={savePng}
           {...hinted('Save the current frame as a picture.')}><Icon name="camera" /><span>Snapshot</span></button></Tip>
         {/* Export goes while exporting, with no leave or blur to clear its sentence: its press clears it */}
         {exporting ? <>
           <progress aria-label="export" value={exporting.done} max={exporting.total} />
           <Tip label="Cancel" narrow><button aria-label="cancel" autoFocus onClick={cancelExport}><Icon name="close" /><span>Cancel</span></button></Tip>
-        </> : <Tip label="Export" narrow><button className="primary" aria-label="export" disabled={!ready} onClick={() => { hint(null); exportVideo(); }}
+        </> : <Tip label="Export" narrow><button className="primary" aria-label="export" disabled={!ready || live} onClick={() => { hint(null); exportVideo(); }}
           {...hinted('Make the finished video file.')}><Icon name="export" /><span>Export</span></button></Tip>}
       </div>
       {/* display: contents, so its children are the app grid's own cells */}
       <div className="body" inert={busy}>
         <div className="result">
           <canvas ref={canvas} />
+          {ready && <Tip label="full screen"><button className="full" aria-label="full screen" aria-pressed={full} onClick={fullScreen}
+            {...hinted(LIVE.full)}><Icon name="full" /></button></Tip>}
           {!ready && <>
             <button className="drop" onClick={() => (isDesktop ? choose('source') : picker.current?.click())}>
               <Icon name="plus" size={48} />

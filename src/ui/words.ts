@@ -85,6 +85,22 @@ export const DEFAULT_HINT = 'Right-click the canvas to add a node. Drag from a d
 export const FRAME_HINT = 'A named box round part of the graph.';
 export const FRAME_BAR_HINT = 'Drag to move the frame and what is in it. Double-click to rename it.';
 
+// Live (src/ui/LiveButton.tsx): its choices, their sentences in the hint line, and in the message line why it could not
+// start or why it stopped. The full-screen button's sentence.
+export const LIVE = {
+  hint: 'Make the picture follow sound as it happens.',
+  on: 'The picture follows the sound as it happens.',
+  mic: 'microphone', micHint: 'Listen through a microphone, or any sound input this computer has.',
+  tab: 'tab sound', tabHint: 'Listen to the sound of a browser tab you share.',
+  stop: 'stop', stopHint: 'Stop listening.',
+  refused: { mic: 'the microphone was not allowed', tab: 'sharing was not allowed' },
+  missing: 'no microphone was found',
+  silent: 'that share has no sound: share a tab and tick its sound',
+  old: 'live sound needs a newer browser',
+  stopped: 'the sound stopped',
+  full: 'Show only the result, on the whole screen. F does the same; Esc leaves.',
+};
+
 // The desktop app's project folders: the start screen's words, why a new project cannot have a name (said under the
 // name box), and in the message line the files a project opened could not find, a project the disk refused, and the
 // files a Save could not put in the project's folder.

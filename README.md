@@ -162,6 +162,8 @@ To make your own:
 
 **New** offers starting points: Terminal, Old tape, Print, Neon and Kaleidoscope.
 
+**Live** makes the picture follow sound as it happens, as a backdrop for a set. Choose **microphone** (any sound input the computer has), or in Chrome or Edge **tab sound**, and share a tab with its sound ticked. The beat, kick, snare and hat come from what is heard and the beat counts on without end, while the project loops as it does when played; nothing is recorded or sent. **F**, or the button in the result's corner, puts the result on the whole screen. The desktop app offers only the microphone: for the sound of the Mac itself, make a loopback device (such as BlackHole) the Mac's sound input.
+
 A formula can read `t`, `progress`, `beat`, `bar`, `bpm`, `kick`, `snare` and `hat`; a `code` node's can also read any number wired into it. For example, this is 1 during bars 4 to 8 and 0 otherwise, which makes a `switch` node show a second look for that section:
 
 ```

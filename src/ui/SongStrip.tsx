@@ -2,7 +2,7 @@ import { useRef } from 'react';
 import { beatTicks } from '../model/time';
 import { missingSong, setBpm, setFirstBeat, setSongOffset } from './actions';
 import { Icon } from './icons';
-import { media, timing } from './media';
+import { media } from './media';
 import { store, useApp } from './store';
 import { Tip } from './Tip';
 
@@ -17,7 +17,8 @@ export function SongStrip() {
   if (missing) return <span className="missing">drop {missing} again</span>;
   if (!media.songFile) return null;
   const spb = 60 / bpm;
-  const ticks = beatTicks(duration, timing());
+  // the song's beats, live or not (live, timing() is the sound's)
+  const ticks = beatTicks(duration, { bpm, firstBeat, songOffset, hits: media.hits });
   const commit = (el: HTMLInputElement) => {
     if (el.value.trim() !== '' && el.value !== bpmText(bpm)) setBpm(Number(el.value));
     el.value = bpmText(store.get().project.bpm);

@@ -4,7 +4,7 @@ import { REGISTRY } from '../model/registry';
 import { sourceTime } from '../model/time';
 import type { NodeId, NodeType, Project, Timing } from '../model/types';
 import { Engine } from '../render/engine';
-import { media, timing } from './media';
+import { followLive, media, timing } from './media';
 import { clock, store } from './store';
 
 // Each thumbnail canvas and what it shows: a node's id, or '+' and a type for a picker item showing a new node of that
@@ -110,7 +110,9 @@ export function startPreview(canvas: HTMLCanvasElement): () => void {
     const a = media.audio, off = project.songOffset;
     if (playing && !wasPlaying) blocked = false;   // a play press: let the song try again
     wasPlaying = playing;
-    if (playing) {
+    // live, the sound heard so far is the clock, so hits, beat and picture keep together
+    if (media.live) followLive();
+    else if (playing) {
       // a playing song is the clock, unless a seek or a song drag moved things since the last frame
       if (a && !a.paused && clock.t === lastT && off === lastOffset) clock.t = Math.max(0, a.currentTime - off);
       else clock.t += dt;
@@ -118,8 +120,8 @@ export function startPreview(canvas: HTMLCanvasElement): () => void {
     }
     if (a) {
       const want = clock.t + off;
-      // past the song's end (or not allowed to play yet) the wall clock runs on in silence
-      if (!playing || blocked || !(want < Math.min(a.duration, media.songDuration))) { if (!a.paused) a.pause(); }
+      // past the song's end (or not allowed to play yet) the wall clock runs on in silence; live, the song is silent
+      if (!playing || blocked || media.live || !(want < Math.min(a.duration, media.songDuration))) { if (!a.paused) a.pause(); }
       else if (a.paused || Math.abs(a.currentTime - want) > 0.05) {
         a.currentTime = want;
         a.play().catch((e: DOMException) => { if (e.name === 'NotAllowedError') blocked = true; });
@@ -134,10 +136,11 @@ export function startPreview(canvas: HTMLCanvasElement): () => void {
       // ponytail: the preview video free-runs and is nudged; exact frames are export's job.
       if (playing ? d > 0.15 && d < media.sourceDuration - 0.15 : d > 0.01) v.currentTime = want;
       // Its own sound at the sound slider's level (drivesOf keeps it within 0..1). Silent while paused, while the song is
-      // that sound already, and while the browser refuses sound without a press: then the picture plays on, muted.
+      // that sound already, while live, and while the browser refuses sound without a press: then the picture plays on,
+      // muted.
       const level = drivesOf(project, 'source', clock.t, tm).sound.value;
       v.volume = level;
-      v.muted = !playing || blocked || media.songFrom === 'video' || level <= 0;
+      v.muted = !playing || blocked || !!media.live || media.songFrom === 'video' || level <= 0;
       if (playing && v.paused) v.play().catch((e: DOMException) => { if (e.name === 'NotAllowedError') blocked = true; });
       else if (!playing && !v.paused) v.pause();
     }

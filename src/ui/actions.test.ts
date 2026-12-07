@@ -7,8 +7,10 @@ import {
   wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad, hint, spacePlays, scrub, snap, searchNodes,
   wireTargets, addToLibrary, removeFromLibrary, relink, openMedia, useFromLibrary, saveProject, dragItem, dropItem, windowDrag,
   openDroppedPaths, loadSong, OFFER, videoSound, setSliderFormula, foldCode, canFold, pullFormula,
-  addFrame, moveFrame, removeFrame, renameFrame, resizeFrame,
+  addFrame, moveFrame, removeFrame, renameFrame, resizeFrame, startLive, stopLive,
 } from './actions';
+import type { Input, Listening, NotListening } from '../audio/capture';
+import { LiveAnalysis } from '../audio/live';
 import { frameAround } from '../model/layout';
 import { chooseProjectsFolder, newFolderProject } from './actions';
 import { readPath } from './desktop';
@@ -27,7 +29,7 @@ import { EFFECTS, REGISTRY } from '../model/registry';
 import { PACK } from '../effects';
 import { TEMPLATES } from '../model/templates';
 import type { NodeId, NodeType, PictureType, Project, Timing } from '../model/types';
-import { media, timing } from './media';
+import { followLive, media, timing } from './media';
 import { GROUPS, movedFrom, rings, type Point } from './Picker';
 import { curve } from './Plot';
 import { format, Slider } from './Slider';
@@ -102,7 +104,7 @@ function memory(full = false): Backend {
 // or opened project with no video asks for it, and this fetch never answers, so nothing changes after a test. The
 // library starts empty.
 beforeEach(() => {
-  store.reset(); Object.assign(media, { sourceFile: null, video: null });
+  stopLive(); store.reset(); Object.assign(media, { sourceFile: null, video: null });
   vi.unstubAllGlobals(); vi.stubGlobal('fetch', () => new Promise(() => {}));
   setBackend(memory());
   Object.assign(desktop, { on: false, title: null, asked: [], answer: null, written: [], held: null, ...folders() });
@@ -613,8 +615,9 @@ test('typing in the add menu finds a type by its name, its kind or its group, na
   for (const q of 'abcdefghijklmnopqrstuvwxyz0123456789') expect(searchNodes(all, q).length, q).toBeLessThanOrEqual(10);
   expect(searchNodes(old(offerFor({ from: 'source' })), 'time')).toEqual([]);   // only what is offered
 });
-test('the clock reads position / length', () => {
+test('the clock reads position / length; live, the time alone', () => {
   expect(clockText(4, 12.2)).toBe('0:04 / 0:12');
+  expect(clockText(3725.4)).toBe('62:05');
 });
 test('a video sound replaces no song or a video sound, never a song the user dropped', () => {
   expect(replacesSong('video', null, null, 'v.mp4', null)).toBe(true);
@@ -1841,4 +1844,115 @@ test('the desktop start screen: with no projects folder, choosing one; with one,
     { name: 'tape', path: '/p/tape/tape.desin', changed: 2 }, { name: 'rose', path: '/p/rose/rose.desin', changed: 1 },
   ] });
   expect(shown()).toEqual(['Projects', 'tape', 'rose', 'New project', 'Open another', 'Change folder', 'lone.desin', 'Cancel']);
+});
+
+// Live, with the input stubbed: one the browser grants at once, as a fake microphone is; each start makes a real
+// analysis at 48 kHz. `stops` counts the inputs let go, `ended` is what an input calls when its sound stops by itself.
+function granted() {
+  const got = { opened: [] as Input[], stops: 0, ended: () => {}, analysis: null as LiveAnalysis | null };
+  const open = async (input: Input, ended: () => void): Promise<Listening> => {
+    got.opened.push(input); got.ended = ended;
+    const analysis = got.analysis = new LiveAnalysis(48000);
+    return { analysis, stop: () => { got.stops++; } };
+  };
+  return { got, open };
+}
+test('live: starting plays from 0, stopping lets the input go, pauses and rewinds; neither touches the project or its history', async () => {
+  const { got, open } = granted();
+  setDuration(12);
+  const project = store.get().project, steps = history.undo.length;
+  seek(4);
+  await startLive('mic', open);
+  expect([store.get().live, store.get().playing, clock.t, got.opened]).toEqual([{ input: 'mic' }, true, 0, ['mic']]);
+  await startLive('tab', open);   // live already: nothing
+  expect(got.opened).toEqual(['mic']);
+  clock.t = 30;
+  stopLive();
+  expect([store.get().live, store.get().playing, clock.t, got.stops]).toEqual([null, false, 0, 1]);
+  stopLive();                     // not live: nothing
+  expect(got.stops).toBe(1);
+  expect([store.get().project, history.undo.length]).toEqual([project, steps]);
+});
+test('live: two presses while the browser is asking open one input', async () => {
+  const { got, open } = granted();
+  await Promise.all([startLive('mic', open), startLive('mic', open)]);
+  expect(got.opened).toEqual(['mic']);
+});
+test('live: a refusal leaves live off and says why', async () => {
+  const cases: [Input, NotListening, string][] = [
+    ['mic', 'refused', 'the microphone was not allowed'], ['tab', 'refused', 'sharing was not allowed'],
+    ['tab', 'silent', 'that share has no sound: share a tab and tick its sound'], ['mic', 'missing', 'no microphone was found'],
+    ['mic', 'old', 'live sound needs a newer browser'],
+  ];
+  for (const [input, why, said] of cases) {
+    await startLive(input, async () => why);
+    expect([store.get().live, store.get().playing, store.get().message], why).toEqual([null, false, said]);
+  }
+});
+test("live: the timing is the sound's own while live, and the project's song's otherwise", async () => {
+  applyAnalysis({ bpm: 100, firstBeat: 0.2, hits: { kick: [1], snare: [], hat: [] } }, 30, 'song.mp3');
+  setSongOffset(4);
+  const song = timing();
+  expect(song).toEqual({ bpm: 100, firstBeat: 0.2, songOffset: 4, hits: { kick: [1], snare: [], hat: [] } });
+  const { got, open } = granted();
+  await startLive('mic', open);
+  expect(timing()).toEqual({ bpm: 120, firstBeat: 0, songOffset: 0, hits: { kick: [], snare: [], hat: [] } });
+  for (const band of ['kick', 'snare', 'hat'] as const) expect(timing().hits[band]).toBe(got.analysis!.timing().hits[band]);   // the live hits
+  stopLive();
+  expect(timing()).toEqual(song);
+});
+test('live: the playhead is the time heard wrapped by the length, and the timing carries what was wrapped off', async () => {
+  setDuration(3);
+  const { got, open } = granted();
+  await startLive('mic', open);
+  got.analysis!.push(new Float32Array(48000 * 7.5));   // 7.5 s heard
+  followLive();
+  expect([clock.t, timing().songOffset]).toEqual([1.5, 6]);   // the second pass's 1.5 s, the beat at 7.5 s
+  store.set({ project: { ...store.get().project, duration: 0 } });
+  followLive();
+  expect([clock.t, timing().songOffset]).toEqual([7.5, 0]);   // no length: the whole of it
+});
+test('live: a hit arriving hands out new hits holding the same arrays, so count, total and normalize are worked out again; else the same', async () => {
+  const { got, open } = granted();
+  await startLive('mic', open);
+  timing();
+  stopLive();
+  await startLive('mic', open);   // another input's hits are its own, though it has as many (none)
+  const own = got.analysis!.timing().hits, before = timing().hits;
+  expect(before.kick).toBe(own.kick);
+  expect(timing().hits).toBe(before);
+  const count = add('count', 0, 0);
+  wire(add('kick', 0, 0), { node: count, param: 'a' });
+  const p = store.get().project;
+  expect(numberValue(p, count, 1.2, timing())).toBe(0);
+  // a kick at 1 s: a 60 Hz sine dying in about 40 ms, faded in over 2 ms
+  const x = new Float32Array(48000 * 1.5);
+  for (let i = 0; i < 0.25 * 48000; i++) x[48000 + i] = Math.min(1, i / 96) * 0.9 * Math.sin((2 * Math.PI * 60 * i) / 48000) * Math.exp(-i / 48000 / 0.04);
+  got.analysis!.push(x);
+  expect(own.kick).toHaveLength(1);
+  const after = timing().hits;
+  expect(after).not.toBe(before);
+  expect([after.kick, after.snare, after.hat].every((h, i) => h === [own.kick, own.snare, own.hat][i])).toBe(true);
+  expect(timing().hits).toBe(after);
+  expect(numberValue(p, count, 1.2, timing())).toBe(1);   // worked out again, with the kick
+});
+test('live: the sound stopping by itself stops live and says so', async () => {
+  const { got, open } = granted();
+  await startLive('tab', open);
+  got.ended();
+  expect([store.get().live, store.get().playing, store.get().message, got.stops]).toEqual([null, false, 'the sound stopped', 1]);
+});
+test('live: export is refused while live; a new or opened project stops it first, an unreadable file does not', async () => {
+  const { got, open } = granted();
+  await startLive('mic', open);
+  let runs = 0;
+  await exportVideo({ canExport: () => true, download() {}, exportMp4: async () => { runs++; return { blob: new Blob([]), frames: 0 }; } });
+  expect([runs, store.get().exporting, store.get().live]).toEqual([0, null, { input: 'mic' }]);
+  newProject('empty');
+  expect([store.get().live, got.stops]).toEqual([null, 1]);
+  await startLive('mic', open);
+  await openProject(new File(['nope'], 'b.json'));
+  expect(store.get().live).toEqual({ input: 'mic' });
+  await openProject(new File([serialise(createProject())], 'a.json'));
+  expect([store.get().live, store.get().playing, got.stops]).toEqual([null, false, 2]);
 });

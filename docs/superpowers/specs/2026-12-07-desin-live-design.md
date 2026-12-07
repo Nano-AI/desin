@@ -10,7 +10,7 @@ desin as a backdrop for a live set: the graph reacts to sound as it happens (a m
 
 - Sound in, live: the music numbers (`beat`, `kick`, `snare`, `hat`, and everything built on them: `beatcount`, `every`, formulas) follow live sound within a tenth of a second.
 - Two inputs: a microphone (any input device the browser offers, so a loopback device works too) and the sound of a tab or screen (where the browser can share it).
-- Endless: no wrap of the clock at the project's length; the video loops on its own.
+- Endless: the project loops as it does when played (its ramps, keys and timed switches run again each pass), while the live sound's time, hits and beat number run on without wrapping.
 - Shuffle: the footage changes to a random other video from the library every few bars.
 - Full screen, and the screen stays awake.
 
@@ -41,9 +41,9 @@ desin as a backdrop for a live set: the graph reacts to sound as it happens (a m
 - tempo: every two seconds, `analyse` on the last twelve seconds gives a tempo and beat phase. The tempo in use changes only when two estimates in a row agree with each other (within 1%) and differ from it by more than 2%; the phase follows each estimate. The beat number never jumps: a new grid is placed on the phase the estimate gives, at the whole beat nearest the old grid's beat number at that moment.
 - times are seconds on the live clock.
 
-**Clock.** While live, the playhead runs forward from when live began and does not wrap; `progress` wraps by the project's length as before. The song, if any, is silent. Leaving live puts the playhead back to 0, paused.
+**Clock.** While live, the sound heard so far is the clock. The playhead is that time wrapped by the project's length, so the project loops exactly as it does when played; what was wrapped off is carried as the timing's song offset, so the music numbers read the unwrapped live time and the beat number never wraps. (Revised 7 December after the first build: a playhead that ran on past the project's length left ramps, keys, `between` and `progress` stuck at their end values.) The song, if any, is silent. Leaving live puts the playhead back to 0, paused.
 
-**Timing.** `timing()` returns the live timing while live: live tempo, live first beat, song offset 0, live hits.
+**Timing.** `timing()` returns the live timing while live: live tempo, live first beat, live hits, and as song offset the live time less the playhead. `count`, `total` and `normalize`, which look at the whole clip, cover the current pass of the loop and are worked out again when a hit arrives or the tempo moves.
 
 **Shuffle.** With shuffle on, every N bars of the live beat (N one of 4, 8, 16, 32; 8 to start) the source changes to a random other video in the library, starting at a random point of it, without touching the project (no history entry, no new length, no re-analysis, the graph untouched). Pictures and songs in the library are not picked. With one video or none it does nothing. The library gains "add folder" (every video in a folder at once). Leaving live keeps the video that is showing.
 
