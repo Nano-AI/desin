@@ -5,10 +5,10 @@ import { crossing, pickOther, startAt } from './shuffle';
 const item = (id: string, kind: Item['kind'] = 'video', demo = false): Item =>
   ({ id, name: id, kind, size: 1, added: 0, seconds: 10, thumb: null, ...(demo ? { demo: true } : {}) });
 // how often each item is picked as r runs evenly over [0, 1)
-function counts(items: Item[], showing: string | null, n = 300): Record<string, number> {
+function counts(items: Item[], showing: string | null, n = 300, set: string | null = null): Record<string, number> {
   const seen: Record<string, number> = {};
   for (let k = 0; k < n; k++) {
-    const id = pickOther(items, showing, k / n)!.id;
+    const id = pickOther(items, showing, k / n, set)!.id;
     seen[id] = (seen[id] ?? 0) + 1;
   }
   return seen;
@@ -26,6 +26,16 @@ test('shuffle picks a video other than the one showing, each as likely; never a 
   expect(pickOther([item('a')], 'a', 0.5)).toBeNull();
   expect(pickOther([item('demo:video', 'video', true), item('a')], 'a', 0.5)).toBeNull();
   expect(pickOther([item('p', 'picture'), item('s', 'song')], null, 0.5)).toBeNull();
+});
+
+test('within a set, shuffle picks another of its videos, each as likely; a set of one keeps to it; a set gone, every video', () => {
+  const v = (id: string, set?: string): Item => ({ ...item(id), ...(set ? { set } : {}) });
+  const items = [v('a'), v('h1', 'house'), v('h2', 'house'), v('h3', 'house'), v('y1', 'hyperpop'), { ...item('hp', 'picture'), set: 'house' }];
+  expect(counts(items, 'h1', 300, 'house')).toEqual({ h2: 150, h3: 150 });   // never the one showing, nor the set's picture
+  expect(counts(items, 'a', 300, 'house')).toEqual({ h1: 100, h2: 100, h3: 100 });
+  expect(pickOther(items, 'a', 0.5, 'hyperpop')?.id).toBe('y1');             // a set of one: its video,
+  expect(pickOther(items, 'y1', 0.5, 'hyperpop')).toBeNull();                 // and once it shows, it stays
+  expect(counts(items, 'a', 400, 'gone')).toEqual({ h1: 100, h2: 100, h3: 100, y1: 100 });   // a set no longer there: every video
 });
 
 test('a clip starts anywhere but its last tenth and its last 5 s; a short one at its start', () => {

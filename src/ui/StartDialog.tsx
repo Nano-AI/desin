@@ -1,11 +1,14 @@
-import { useRef, useState, type RefObject } from 'react';
+import { Fragment, useRef, useState, type RefObject } from 'react';
 import { TEMPLATES } from '../model/templates';
 import { choose, chooseProjectsFolder, DEMO_CREDIT, DEMO_CREDIT_URL, newFolderProject, newProject, openRecent } from './actions';
 import { baseName, folderOf, isDesktop } from './desktop';
 import type { NameProblem } from './folders';
 import { Icon } from './icons';
 import { useApp } from './store';
-import { PROJECTS } from './words';
+import { FOR_LIVE, PROJECTS } from './words';
+
+// the starting points: the others first, then those made for live (their ids start with live-) under their own heading
+const PLAIN = TEMPLATES.filter((t) => !t.id.startsWith('live-')), FOR_LIVE_ONES = TEMPLATES.filter((t) => t.id.startsWith('live-'));
 
 // The starting points New offers, in a native modal dialog: it keeps focus inside while open, and Escape or a click on
 // the backdrop closes it without changes. onClose hands focus back to New, which a click does not focus in every browser.
@@ -29,15 +32,18 @@ export function StartDialog({ ref, onClose }: { ref: RefObject<HTMLDialogElement
       <div>
         {!isDesktop ? <>
           <h2 id="start-title">Start from</h2>
-          <div className="templates">
-            {TEMPLATES.map((t) => (
-              <button key={t.id} onClick={() => { newProject(t.id); close(); }}><span>{t.name}</span><span>{t.hint}</span></button>
-            ))}
-          </div>
+          {[PLAIN, FOR_LIVE_ONES].map((list, k) => list.length > 0 && <Fragment key={k}>
+            {k > 0 && <h3>{FOR_LIVE}</h3>}
+            <div className="templates">
+              {list.map((t) => (
+                <button key={t.id} onClick={() => { newProject(t.id); close(); }}><span>{t.name}</span><span>{t.hint}</span></button>
+              ))}
+            </div>
+          </Fragment>)}
         </> : naming ? (
           <form onSubmit={async (e) => {
             e.preventDefault();
-            const template = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value ?? TEMPLATES[0].id;
+            const template = ((e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null)?.value ?? PLAIN[0].id;
             setMaking(true);
             const why = await newFolderProject(name, template).finally(() => setMaking(false));
             if (why) setProblem(why); else close();
@@ -48,9 +54,12 @@ export function StartDialog({ ref, onClose }: { ref: RefObject<HTMLDialogElement
                 onChange={(e) => { setName(e.target.value); setProblem(null); }} />
             </label>
             {problem && <p id="name-problem" className="problem" role="alert">{PROJECTS.problem[problem]}</p>}
-            <div className="templates">
-              {TEMPLATES.map((t) => <button key={t.id} value={t.id} disabled={making}><span>{t.name}</span><span>{t.hint}</span></button>)}
-            </div>
+            {[PLAIN, FOR_LIVE_ONES].map((list, k) => list.length > 0 && <Fragment key={k}>
+              {k > 0 && <h3>{FOR_LIVE}</h3>}
+              <div className="templates">
+                {list.map((t) => <button key={t.id} value={t.id} disabled={making}><span>{t.name}</span><span>{t.hint}</span></button>)}
+              </div>
+            </Fragment>)}
           </form>
         ) : <>
           <h2 id="start-title">{PROJECTS.title}</h2>

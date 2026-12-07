@@ -68,3 +68,24 @@ export function timing(): Timing {
   const { bpm, firstBeat, songOffset } = store.get().project;
   return { bpm, firstBeat, songOffset, hits: media.hits };
 }
+
+// A lamp beside the live meter (see LiveButton) is lit while its band's newest hit is under 0.12 s old, `heard` being
+// the seconds of sound taken in so far.
+export function lampLit(hits: number[], heard: number): boolean {
+  const age = heard - (hits.at(-1) ?? -Infinity);
+  return age >= 0 && age < 0.12;
+}
+
+// What live hears, watched once a frame: `t` seconds on the page's clock, `level` the sound's peak, `heard` the seconds
+// of sound taken in. Sound under QUIET, or none coming in at all (heard standing still for half a second, when the
+// level is not let fall), for 5 s on end from live's start on is said once ('quiet'); sound coming back clears it
+// ('back'). since: when it was last loud, or live began.
+export const QUIET = 0.005;
+export interface Quiet { since: number; said: boolean; heard: number; at: number }
+export const quietFrom = (t: number): Quiet => ({ since: t, said: false, heard: 0, at: t });
+export function watchQuiet(q: Quiet, t: number, level: number, heard: number): { q: Quiet; say: 'quiet' | 'back' | null } {
+  const at = heard > q.heard ? t : q.at;
+  if (level >= QUIET && t - at < 0.5) return { q: { since: t, said: false, heard, at }, say: q.said ? 'back' : null };
+  const now = !q.said && t - q.since >= 5;
+  return { q: { ...q, said: q.said || now, heard, at }, say: now ? 'quiet' : null };
+}

@@ -1,8 +1,11 @@
 // The media library: every video, picture and song the person has loaded, kept in the browser to use again. The demo
 // pair is listed with them but never stored.
 export type Kind = 'video' | 'picture' | 'song';
-// seconds: 0 for a picture; thumb: a small JPEG data URL for a video or picture, null for a song
-export interface Item { id: string; name: string; kind: Kind; size: number; added: number; seconds: number; thumb: string | null; demo?: true }
+// seconds: 0 for a picture; thumb: a small JPEG data URL for a video or picture, null for a song; set: the folder it was
+// added from with Add folder (a genre's footage, say), which shuffle can draw from alone; none for any added otherwise
+export interface Item {
+  id: string; name: string; kind: Kind; size: number; added: number; seconds: number; thumb: string | null; demo?: true; set?: string;
+}
 
 // The type of a file by its extension, for the videos, pictures and songs the app takes: what a file with no type is
 // taken for, the type the desktop app gives a file it reads from disk (WebKit plays a video only with its type), and
@@ -25,15 +28,27 @@ export const extensions = (...kinds: Kind[]): string[] => [...MIME].filter(([, t
 export const idOf = (name: string, size: number): string => `${size}:${name}`;
 // the demo items first, then the newest first
 export const order = (items: Item[]): Item[] => [...items].sort((a, b) => Number(!!b.demo) - Number(!!a.demo) || b.added - a.added);
+// a set's name as kept: at most 80 characters
+export const SET_LENGTH = 80;
+// The drawer's groups: the items in no set first (null), then each set by name, the items in each in the order given;
+// a group with no items is not one.
+export function grouped(items: Item[]): { set: string | null; items: Item[] }[] {
+  const sets = [...new Set(items.flatMap((i) => (i.set === undefined ? [] : [i.set])))].sort((a, b) => a.localeCompare(b));
+  return [null, ...sets].map((set) => ({ set, items: items.filter((i) => (i.set ?? null) === set) })).filter((g) => g.items.length);
+}
+// the sets shuffle can draw from: those holding a video, by name
+export const videoSets = (items: Item[]): string[] => grouped(items.filter((i) => i.kind === 'video')).flatMap((g) => (g.set === null ? [] : [g.set]));
 
-// A row read back from storage, checked field by field before it is used: a stored item is never a demo one, and its
-// thumbnail is a picture made here. A row that is not one is skipped.
+// A row read back from storage, checked field by field before it is used: a stored item is never a demo one, its
+// thumbnail is a picture made here, and its set, where it has one (rows kept before sets have none), a name of 1 to 80
+// characters. A row that is not one is skipped.
 const KINDS = new Set<unknown>(['video', 'picture', 'song']);
 export function isItem(v: unknown): v is Item {
   const i = (typeof v === 'object' && v !== null ? v : {}) as Record<string, unknown>;
   return typeof i.id === 'string' && typeof i.name === 'string' && KINDS.has(i.kind)
     && [i.size, i.added, i.seconds].every((n) => typeof n === 'number' && Number.isFinite(n))
-    && (i.thumb === null || (typeof i.thumb === 'string' && i.thumb.startsWith('data:image/'))) && i.demo === undefined;
+    && (i.thumb === null || (typeof i.thumb === 'string' && i.thumb.startsWith('data:image/'))) && i.demo === undefined
+    && (i.set === undefined || (typeof i.set === 'string' && i.set.length > 0 && i.set.length <= SET_LENGTH));
 }
 
 // the type a drag out of the drawer carries an item's id under

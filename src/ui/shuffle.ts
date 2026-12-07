@@ -7,10 +7,11 @@ import { backend, idOf, once, type Item } from './library';
 import { media, release, timing, usable } from './media';
 import { clock, store } from './store';
 
-// Of the library's items, the one to change to, by r in [0, 1): any video but the demo's and the one showing (its id),
-// each as likely; null when there is none.
-export function pickOther(items: Item[], showing: string | null, r: number): Item | null {
-  const others = items.filter((i) => i.kind === 'video' && !i.demo && i.id !== showing);
+// Of the library's items, the one to change to, by r in [0, 1): any video of the set (every one when `set` is null, or
+// names a set with no video left) but the demo's and the one showing (its id), each as likely; null when there is none.
+export function pickOther(items: Item[], showing: string | null, r: number, set: string | null = null): Item | null {
+  const videos = items.filter((i) => i.kind === 'video' && !i.demo);
+  const inSet = videos.filter((i) => i.set === set), others = (inSet.length ? inSet : videos).filter((i) => i.id !== showing);
   return others.length ? others[Math.min(others.length - 1, Math.floor(r * others.length))] : null;
 }
 
@@ -40,8 +41,8 @@ async function openClip(file: File, r: number): Promise<Clip> {
   } catch (e) { release(v); throw e; }
 }
 
-// what is followed: the live input and bar count, and the furthest block the beat a bar ahead has reached
-let following: { live: unknown; bars: number; furthest: number | null } | null = null;
+// what is followed: the live input, bar count and set, and the furthest block the beat a bar ahead has reached
+let following: { live: unknown; bars: number; set: string | null; furthest: number | null } | null = null;
 // the change coming: the beat it is due on, and its clip once ready
 let next: { line: number; clip: Clip | null } | null = null;
 // clips that could not be drawn, not tried again this session
@@ -52,13 +53,18 @@ const failed = new Set<string>();
 // Once a frame (the preview's tick, after followLive). A bar before each line the next clip is picked and loaded, so it
 // can draw the moment it shows: on the line, or once it is ready if it is late. One change at a time: a line passed
 // while one is still on its way brings no other. Off or not live, or the input or bar count changed, what was on its
-// way is let go.
+// way is let go. Another set chosen lets it go too, and the next change comes from that set at the next bar line.
 export function followShuffle(open = openClip): void {
-  const bars = store.get().live?.shuffle ?? 0;
+  const bars = store.get().live?.shuffle ?? 0, set = store.get().live?.shuffleSet ?? null;
   if (!media.live || !bars) { drop(); following = null; return; }
-  if (following?.live !== media.live || following.bars !== bars) { drop(); following = { live: media.live, bars, furthest: null }; }
+  if (following?.live !== media.live || following.bars !== bars) { drop(); following = { live: media.live, bars, set, furthest: null }; }
   const { bpm, firstBeat, songOffset } = timing();
   const beat = ((clock.t + songOffset - firstBeat) * bpm) / 60;   // the live beat number, which never wraps
+  if (following.set !== set) {
+    following.set = set;
+    drop();
+    void prepare(next = { line: (Math.floor(beat / 4) + 1) * 4, clip: null }, open);
+  }
   const c = crossing(following.furthest, beat + 4, bars);
   following.furthest = c.furthest;
   if (c.passed && !next) void prepare(next = { line: c.furthest * 4 * bars, clip: null }, open);
@@ -69,12 +75,13 @@ function drop(): void {
   next = null;
 }
 
-// The next clip: any other video in the library (read now, as useFromLibrary reads it), loaded. One that cannot be drawn
-// is skipped, and the next line tries another; with none to change to, nothing happens.
+// The next clip: any other video of the set chosen, or of the library (read now, as useFromLibrary reads it), loaded. One
+// that cannot be drawn is skipped, and the next line tries another; with none to change to, nothing happens.
 async function prepare(mine: NonNullable<typeof next>, open: typeof openClip): Promise<void> {
   let clip: Clip | null = null;
   const showing = media.clip?.file ?? media.sourceFile, items = await backend.list().catch(() => []);
-  const item = pickOther(items.filter((i) => !failed.has(i.id)), showing && idOf(showing.name, showing.size), Math.random());
+  const set = store.get().live?.shuffleSet ?? null;
+  const item = pickOther(items.filter((i) => !failed.has(i.id)), showing && idOf(showing.name, showing.size), Math.random(), set);
   const file = item && await backend.file(item.id).catch(() => null);
   if (item && file) clip = await open(file, Math.random()).catch(() => { failed.add(item.id); return null; });
   if (next !== mine) { if (clip) release(clip.video); }   // let go meanwhile

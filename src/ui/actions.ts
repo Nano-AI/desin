@@ -18,7 +18,7 @@ import {
   filesIn, isFolderProject, linkMedia, listProjects, makeProject, pickFolder, readProjectsFolder, writeProjectsFolder,
 } from './desktop';
 import { exportPath, linksTo, projectFile, resolveMedia, type NameProblem } from './folders';
-import { backend, idOf, kindOf, measure, order, setBackend, typeOf, type Item } from './library';
+import { backend, idOf, kindOf, measure, order, setBackend, SET_LENGTH, typeOf, type Item } from './library';
 import { followLive, media, noSong, release, timing, usable, type SongFrom } from './media';
 import { resultPng } from './preview';
 import { unshuffle } from './shuffle';
@@ -52,17 +52,24 @@ export async function startLive(input: Input, open = listen): Promise<void> {
   if (mine !== ticket || store.get().exporting || exportController) return got.stop();
   media.live = got;
   followLive();
-  store.set({ live: { input, shuffle }, playing: true, message: null });
+  store.set({ live: { input, shuffle, shuffleSet }, playing: true, message: null });
 }
-// Shuffle (see shuffle.ts) is this page session's, not the project's: off until turned on, then every 8 bars; kept while
-// live stops and starts again, so a set that drops its sound picks up as it was.
-let shuffle: Shuffle = 0;
+// Shuffle (see shuffle.ts) is this page session's, not the project's: off until turned on, then every 8 bars, from every
+// video until a set is chosen; kept while live stops and starts again, so a set that drops its sound picks up as it was.
+let shuffle: Shuffle = 0, shuffleSet: string | null = null;
 export function setShuffle(bars: Shuffle): void {
   shuffle = bars;
   const { live } = store.get();
   if (live) store.set({ live: { ...live, shuffle } });
 }
 export const toggleShuffle = (): void => setShuffle(shuffle ? 0 : 8);
+// the library set shuffle draws from (see Item.set), or every video (null); chosen while live, the next change comes from
+// it at the next bar line
+export function setShuffleSet(name: string | null): void {
+  shuffleSet = name;
+  const { live } = store.get();
+  if (live) store.set({ live: { ...live, shuffleSet } });
+}
 // the input let go, paused at 0, the project's own video back in place of a shuffled clip; when not live, only a start
 // still waiting on the browser is called off
 export function stopLive(): void {
@@ -845,8 +852,8 @@ export async function choose(what: Choice): Promise<void> {
   if (file) await (what === 'project' ? openProject(file) : openMedia(file, what));
 }
 // The desktop app's Add folder: a folder picked in the system's folder dialog (which lets the app read it and all under
-// it, from then on) and its videos, pictures and songs, its folders' too, kept in the library one at a time. The page's
-// is a folder input, whose files go to addToLibrary.
+// it, from then on) and its videos, pictures and songs, its folders' too, kept in the library one at a time, in a set
+// named after the folder. The page's is a folder input, whose files go to addToLibrary, which finds their set.
 // ponytail: each file kept lists the library again (in the app, a check of every item's file), so a folder of n files
 // costs n^2 checks; list once at the end if folders of hundreds drag
 export async function addFolder(): Promise<void> {
@@ -854,7 +861,7 @@ export async function addFolder(): Promise<void> {
   if (!folder) return;
   const paths = await filesIn(folder).catch(() => null);
   if (!paths) return say("That folder couldn't be read");
-  for (const path of paths) if (typeOf(path)) await addToLibrary(await fromDisk([path]));   // typed: a video, picture or song
+  for (const path of paths) if (typeOf(path)) await addToLibrary(await fromDisk([path]), baseName(folder));   // typed: media
 }
 // files read from disk; one that cannot be read is left out, and said
 async function fromDisk(paths: string[]): Promise<File[]> {
@@ -929,14 +936,21 @@ export function showLibrary(open: boolean): void {
   if (open) void refreshLibrary();
 }
 // Each video, picture and song among the files, measured and stored; anything else is passed over. A file that cannot
-// be stored (no space left, or storage blocked) stays in use for this session, if it is in use.
-export async function addToLibrary(files: File[], measured = measure): Promise<void> {
-  let lost: File | null = null;
+// be stored (no space left, or storage blocked) stays in use for this session, if it is in use. Each is kept in `set`
+// where one is given (the app's Add folder), else in the folder a page's folder input found it in (the first folder of
+// its path there), else in the set it was kept in before, if any: a clip of a set dropped to be used stays in its set.
+// A set's name is cut to 80 characters.
+export async function addToLibrary(files: File[], set?: string, measured = measure): Promise<void> {
+  let lost: File | null = null, before: Map<string, string | undefined> | undefined;
   for (const file of files) {
     const kind = kindOf(file);
     if (!kind) continue;
+    const id = idOf(file.name, file.size);
     try {
-      await backend.put({ id: idOf(file.name, file.size), name: file.name, kind, size: file.size, added: Date.now(), ...(await measured(file, kind)) }, file);
+      const folder = set ?? (file.webkitRelativePath?.split('/').slice(0, -1)[0] || undefined);
+      before ??= folder === undefined ? new Map((await backend.list().catch(() => [])).map((i) => [i.id, i.set])) : undefined;
+      const kept = (folder ?? before?.get(id))?.slice(0, SET_LENGTH);
+      await backend.put({ id, name: file.name, kind, size: file.size, added: Date.now(), ...(await measured(file, kind)), ...(kept ? { set: kept } : {}) }, file);
     } catch { lost = file; }
   }
   if (lost) say(media.sourceFile === lost || media.songFile === lost ? "That file is in use but couldn't be kept in the library" : "That file couldn't be kept in the library");
@@ -946,6 +960,11 @@ export async function addToLibrary(files: File[], measured = measure): Promise<v
 export async function removeFromLibrary(id: string): Promise<void> {
   if (id.startsWith('demo:')) return;
   try { await backend.remove(id); } catch { /* the library cannot be written: the item stays */ }
+  await refreshLibrary();
+}
+// every item of a set, as removeFromLibrary removes one; shuffle drawing from it falls back to every video
+export async function removeSet(name: string): Promise<void> {
+  for (const i of await backend.list().catch(() => [])) if (i.set === name) await backend.remove(i.id).catch(() => {});
   await refreshLibrary();
 }
 // As if the file had been dropped: a video or picture becomes the project's video, a song its song. A demo item comes

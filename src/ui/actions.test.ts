@@ -7,7 +7,7 @@ import {
   wireOptions, disconnectNode, hasOwnUndo, insertWord, DEMO, demoWanted, start, lengthOnLoad, hint, spacePlays, scrub, snap, searchNodes,
   wireTargets, addToLibrary, removeFromLibrary, relink, openMedia, useFromLibrary, saveProject, dragItem, dropItem, windowDrag,
   openDroppedPaths, loadSong, OFFER, videoSound, setSliderFormula, foldCode, canFold, pullFormula,
-  addFrame, moveFrame, removeFrame, renameFrame, resizeFrame, startLive, stopLive, setShuffle, toggleShuffle, addFolder, fFills, openDropped,
+  addFrame, moveFrame, removeFrame, renameFrame, resizeFrame, startLive, stopLive, setShuffle, toggleShuffle, addFolder, fFills, openDropped, setShuffleSet, removeSet,
 } from './actions';
 import type { Input, Listening, NotListening } from '../audio/capture';
 import { LiveAnalysis } from '../audio/live';
@@ -29,7 +29,7 @@ import { EFFECTS, REGISTRY } from '../model/registry';
 import { PACK } from '../effects';
 import { TEMPLATES } from '../model/templates';
 import type { NodeId, NodeType, PictureType, Project, Timing } from '../model/types';
-import { followLive, media, timing, usable } from './media';
+import { followLive, lampLit, media, quietFrom, timing, usable, watchQuiet } from './media';
 import { followShuffle, startAt, type Clip } from './shuffle';
 import { sourceTime } from '../model/time';
 import { GROUPS, movedFrom, rings, type Point } from './Picker';
@@ -107,7 +107,7 @@ function memory(full = false): Backend {
 // or opened project with no video asks for it, and this fetch never answers, so nothing changes after a test. The
 // library starts empty.
 beforeEach(() => {
-  stopLive(); setShuffle(0); store.reset(); Object.assign(media, { sourceFile: null, video: null, clip: null });
+  stopLive(); setShuffle(0); setShuffleSet(null); store.reset(); Object.assign(media, { sourceFile: null, video: null, clip: null });
   vi.unstubAllGlobals(); vi.stubGlobal('fetch', () => new Promise(() => {}));
   setBackend(memory());
   Object.assign(desktop, { on: false, title: null, asked: [], answer: null, written: [], held: null, ...folders() });
@@ -1275,9 +1275,9 @@ const measured = async (_: Blob | string, kind: Kind) => ({ seconds: kind === 'p
 test('files added to the library are listed after the demo pair, newest first, measured; the same file twice is one item', async () => {
   const clip = new File(['clip'], 'a.mp4', { type: 'video/mp4' }), beat = new File(['beat'], 'b.wav', { type: 'audio/wav' });
   const now = vi.spyOn(Date, 'now').mockReturnValue(1000);
-  await addToLibrary([clip, new File(['{}'], 'p.json', { type: 'application/json' })], measured);   // not media: not kept
+  await addToLibrary([clip, new File(['{}'], 'p.json', { type: 'application/json' })], undefined, measured);   // not media: not kept
   now.mockReturnValue(2000);
-  await addToLibrary([beat], measured);
+  await addToLibrary([beat], undefined, measured);
   now.mockRestore();
   const library = store.get().library;
   expect(library.map((i) => [i.name, i.kind, !!i.demo])).toEqual([
@@ -1285,12 +1285,12 @@ test('files added to the library are listed after the demo pair, newest first, m
   ]);
   expect(library[3]).toEqual({ id: idOf('a.mp4', 4), name: 'a.mp4', kind: 'video', size: 4, added: 1000, seconds: 75, thumb: 'data:image/jpeg,x' });
   expect(library[2]).toMatchObject({ seconds: 75, thumb: null });
-  await addToLibrary([clip], measured);
+  await addToLibrary([clip], undefined, measured);
   expect(store.get().library).toHaveLength(4);
 });
 test('removing takes an item out of the library, never a demo item', async () => {
   const clip = new File(['clip'], 'a.mp4', { type: 'video/mp4' });
-  await addToLibrary([clip], measured);
+  await addToLibrary([clip], undefined, measured);
   await removeFromLibrary(idOf('a.mp4', 4));
   expect(store.get().library.map((i) => i.name)).toEqual([DEMO.source, DEMO.song]);
   for (const { id } of store.get().library) await removeFromLibrary(id);
@@ -1317,13 +1317,13 @@ test('a file the library cannot keep is still in use, and says so', async () => 
   expect(store.get().project.media.song).toBe('b.wav');
   // one added in the drawer is not in use
   say(null);
-  await addToLibrary([new File(['x'], 'c.wav', { type: 'audio/wav' })], measured);
+  await addToLibrary([new File(['x'], 'c.wav', { type: 'audio/wav' })], undefined, measured);
   expect(store.get().message).toBe("That file couldn't be kept in the library");
 });
 test('a project naming a song in the library opens with it, its undo steps kept; a name not there is left to its prompt', async () => {
   decodesSongs();
   const seen = counting();
-  await addToLibrary([new File(['beat'], 'beat.wav', { type: 'audio/wav' })], measured);
+  await addToLibrary([new File(['beat'], 'beat.wav', { type: 'audio/wav' })], undefined, measured);
   add('kick', 0, 0);
   await openProject(new File([serialise({ ...createProject(), media: { source: null, song: 'beat.wav' } })], 'p.json'));
   expect(media.songFile?.name).toBe('beat.wav');
@@ -1355,7 +1355,7 @@ function counting(): { puts: number } {
 test('a song used from the library becomes the song, and is not stored again', async () => {
   decodesSongs();
   const seen = counting();
-  await addToLibrary([new File(['beat'], 'beat.wav', { type: 'audio/wav' })], measured);
+  await addToLibrary([new File(['beat'], 'beat.wav', { type: 'audio/wav' })], undefined, measured);
   const [item] = store.get().library.filter((i) => !i.demo);
   await useFromLibrary(item.id);
   expect(media.songFile?.name).toBe('beat.wav');
@@ -1386,7 +1386,7 @@ function playsVideos(seconds: number): (() => void)[] {
 }
 test('relink loads the media and leaves the project as it was: a bare graph keeps the length set, and the undo steps', async () => {
   const waiting = playsVideos(12);
-  await addToLibrary([new File(['clip'], 'clip.mp4', { type: 'video/mp4' })], measured);
+  await addToLibrary([new File(['clip'], 'clip.mp4', { type: 'video/mp4' })], undefined, measured);
   restore(serialise({ ...createProject(), media: { source: 'clip.mp4', song: null } }));   // video into out, nothing else
   setDuration(30);
   const project = store.get().project, steps = history.undo;
@@ -1399,7 +1399,7 @@ test('relink loads the media and leaves the project as it was: a bare graph keep
 });
 test('a video dropped while relink loads the library\'s copy wins, whichever loads first, and clears the undo steps', async () => {
   const waiting = playsVideos(12);
-  await addToLibrary([new File(['clip'], 'clip.mp4', { type: 'video/mp4' })], measured);
+  await addToLibrary([new File(['clip'], 'clip.mp4', { type: 'video/mp4' })], undefined, measured);
   const mine = new File(['mine'], 'mine.mp4', { type: 'video/mp4' });
   for (const first of [0, 1]) {   // 0: relink's copy loads first; 1: the dropped one does
     store.reset(); Object.assign(media, { sourceFile: null, video: null }); waiting.length = 0;
@@ -1429,7 +1429,7 @@ test('relink takes the newest of the items with the name the project gives', asy
 test('undo and redo find a project\'s media in the library, keeping the undo steps', async () => {
   decodesSongs();
   const beat = new File(['beat'], 'beat.wav', { type: 'audio/wav' });
-  await addToLibrary([beat], measured);
+  await addToLibrary([beat], undefined, measured);
   // undo: a New taken back brings back a project naming a song not loaded
   restore(serialise({ ...createProject(), media: { source: null, song: 'beat.wav' } }));
   newProject();
@@ -1441,7 +1441,7 @@ test('undo and redo find a project\'s media in the library, keeping the undo ste
   store.reset(); setBackend(memory());
   await openProject(new File([serialise({ ...createProject(), media: { source: null, song: 'beat.wav' } })], 'p.json'));
   expect(missingSong()).toBe('beat.wav');
-  await addToLibrary([beat], measured);
+  await addToLibrary([beat], undefined, measured);
   undo(); redo();
   await vi.waitFor(() => expect(media.songFile?.name).toBe('beat.wav'));
   await new Promise((r) => setTimeout(r));
@@ -1541,7 +1541,7 @@ test('in the app, a library item dragged out of the drawer is used once, whether
   const lib = memory();
   let reads = 0;
   setBackend({ ...lib, file: (id) => { reads++; return lib.file(id); } });
-  await addToLibrary([new File(['beat'], 'beat.wav', { type: 'audio/wav' })], measured);
+  await addToLibrary([new File(['beat'], 'beat.wav', { type: 'audio/wav' })], undefined, measured);
   const id = idOf('beat.wav', 4);
   desktop.on = true;
   dragItem(id); windowDrag('drop', []); dropItem(id);           // the window hears it first
@@ -1558,7 +1558,7 @@ test('each file relink looks for stands alone: a song that cannot be read leaves
   const waiting = playsVideos(12);
   const lib = memory();
   setBackend({ ...lib, file: async (id) => { if (id.endsWith('beat.wav')) throw new Error('unreadable'); return lib.file(id); } });
-  await addToLibrary([new File(['clip'], 'clip.mp4', { type: 'video/mp4' }), new File(['beat'], 'beat.wav', { type: 'audio/wav' })], measured);
+  await addToLibrary([new File(['clip'], 'clip.mp4', { type: 'video/mp4' }), new File(['beat'], 'beat.wav', { type: 'audio/wav' })], undefined, measured);
   restore(serialise({ ...createProject(), media: { source: 'clip.mp4', song: 'beat.wav' } }));
   const run = relink();
   await vi.waitFor(() => expect(waiting).toHaveLength(1));
@@ -1839,7 +1839,9 @@ test('the desktop start screen: with no projects folder, choosing one; with one,
     const html = renderToStaticMarkup(createElement(StartDialog, { ref: { current: null }, onClose: () => {} }));
     return [/<h2[^>]*>(.*?)<\/h2>/.exec(html)![1], ...[...html.matchAll(/<button[^>]*>(.*?)<\/button>/g)].map((m) => m[1].split(/<[^>]+>/).find(Boolean))];
   };
-  expect(shown()).toEqual(['Start from', ...TEMPLATES.map((t) => t.name), 'Cancel']);   // the web's, as it was
+  // the web's: the templates for live after the others
+  const forLive = (live: boolean) => TEMPLATES.filter((t) => t.id.startsWith('live-') === live).map((t) => t.name);
+  expect(shown()).toEqual(['Start from', ...forLive(false), ...forLive(true), 'Cancel']);
   desktop.on = true;
   store.set({ recent: ['/x/lone.desin', '/p/rose/rose.desin'] });
   expect(shown()).toEqual(['Projects', 'Choose a projects folder', 'lone.desin', 'rose.desin', 'Cancel']);
@@ -1866,7 +1868,7 @@ test('live: starting plays from 0, stopping lets the input go, pauses and rewind
   const project = store.get().project, steps = history.undo.length;
   seek(4);
   await startLive('mic', open);
-  expect([store.get().live, store.get().playing, clock.t, got.opened]).toEqual([{ input: 'mic', shuffle: 0 }, true, 0, ['mic']]);
+  expect([store.get().live, store.get().playing, clock.t, got.opened]).toEqual([{ input: 'mic', shuffle: 0, shuffleSet: null }, true, 0, ['mic']]);
   await startLive('tab', open);   // live already: nothing
   expect(got.opened).toEqual(['mic']);
   clock.t = 30;
@@ -1950,12 +1952,12 @@ test('live: export is refused while live; a new or opened project stops it first
   await startLive('mic', open);
   let runs = 0;
   await exportVideo({ canExport: () => true, download() {}, exportMp4: async () => { runs++; return { blob: new Blob([]), frames: 0 }; } });
-  expect([runs, store.get().exporting, store.get().live]).toEqual([0, null, { input: 'mic', shuffle: 0 }]);
+  expect([runs, store.get().exporting, store.get().live]).toEqual([0, null, { input: 'mic', shuffle: 0, shuffleSet: null }]);
   newProject('empty');
   expect([store.get().live, got.stops]).toEqual([null, 1]);
   await startLive('mic', open);
   await openProject(new File(['nope'], 'b.json'));
-  expect(store.get().live).toEqual({ input: 'mic', shuffle: 0 });
+  expect(store.get().live).toEqual({ input: 'mic', shuffle: 0, shuffleSet: null });
   await openProject(new File([serialise(createProject())], 'a.json'));
   expect([store.get().live, store.get().playing, got.stops]).toEqual([null, false, 2]);
 });
@@ -1964,14 +1966,14 @@ test('shuffle: off for the session until turned on, then every 8 bars; a count c
   const { open } = granted();
   await startLive('mic', open);
   const project = store.get().project, steps = history.undo;
-  expect(store.get().live).toEqual({ input: 'mic', shuffle: 0 });
+  expect(store.get().live).toEqual({ input: 'mic', shuffle: 0, shuffleSet: null });
   toggleShuffle();
   expect(store.get().live?.shuffle).toBe(8);
   setShuffle(16);
   stopLive();
   expect(store.get().live).toBeNull();
   await startLive('tab', open);
-  expect(store.get().live).toEqual({ input: 'tab', shuffle: 16 });
+  expect(store.get().live).toEqual({ input: 'tab', shuffle: 16, shuffleSet: null });
   toggleShuffle();
   expect(store.get().live?.shuffle).toBe(0);
   expect(store.get().project).toBe(project);
@@ -2002,7 +2004,7 @@ function clips() {
 // hear(s): the sound heard up to s seconds, then a frame.
 async function shuffling(names = ['a.mp4', 'b.mp4', 'c.mp4']) {
   const files = names.map((n) => new File([n], n, { type: 'video/mp4' }));
-  await addToLibrary([...files, new File(['p'], 'p.png', { type: 'image/png' }), new File(['s'], 's.wav', { type: 'audio/wav' })], measured);
+  await addToLibrary([...files, new File(['p'], 'p.png', { type: 'image/png' }), new File(['s'], 's.wav', { type: 'audio/wav' })], undefined, measured);
   const own = element(30), c = clips(), { got, open } = granted();
   Object.assign(media, { sourceFile: files[0], video: own, sourceWidth: 640, sourceHeight: 360, sourceDuration: 30 });
   await startLive('mic', open);
@@ -2129,6 +2131,7 @@ test('in the app, Add folder keeps every video, picture and song in the folder p
   desktop.answer = '/v';
   await addFolder();
   expect(kept()).toEqual(['a.mp4', 'b.wav', 'c.png']);
+  expect(store.get().library.filter((i) => !i.demo).every((i) => i.set === 'v')).toBe(true);   // in a set named after the folder
 });
 
 // Live with the browser still asking: open waits for grant(), then grants as a browser would; `ended` is what the input
@@ -2175,7 +2178,7 @@ test('live: a second start while the browser asks opens nothing more; after a st
   const { got, open } = asked();
   const first = startLive('mic', open), second = startLive('tab', open);
   got.grant(); await Promise.all([first, second]);
-  expect([got.opened, got.stops, store.get().live]).toEqual([1, 0, { input: 'mic', shuffle: 0 }]);
+  expect([got.opened, got.stops, store.get().live]).toEqual([1, 0, { input: 'mic', shuffle: 0, shuffleSet: null }]);
   stopLive();
   const third = startLive('mic', open);
   stopLive();
@@ -2195,4 +2198,88 @@ test('F fills the screen from the page, a button, a slider or a checkbox; not fr
   expect(fFills('div', '', around('[contenteditable]'))).toBe(false);
   expect(fFills('div', '', around('[data-radix-popper-content-wrapper]'))).toBe(false);   // a list or right-click menu
   expect(fFills('button', 'submit', around('.live-menu'))).toBe(false);
+});
+
+// a file as a page's folder input gives it: its path inside the folder chosen, the folder first
+function inFolder(path: string): File {
+  const file = new File([path], path.split('/').pop()!, { type: 'video/mp4' });
+  Object.defineProperty(file, 'webkitRelativePath', { value: path });
+  return file;
+}
+const sets = () => Object.fromEntries(store.get().library.filter((i) => !i.demo).map((i) => [i.name, i.set ?? null]));
+test('a folder added on the web keeps its files in a set named after it; a set given is kept, cut to 80; a file added again keeps its set', async () => {
+  await addToLibrary([inFolder('house/a.mp4'), inFolder('house/deep/b.mp4'), new File(['c'], 'c.mp4', { type: 'video/mp4' })], undefined, measured);
+  expect(sets()).toEqual({ 'a.mp4': 'house', 'b.mp4': 'house', 'c.mp4': null });
+  await addToLibrary([new File(['house/a.mp4'], 'a.mp4', { type: 'video/mp4' })], undefined, measured);   // the same file, dropped
+  await addToLibrary([new File(['d'], 'd.mp4', { type: 'video/mp4' })], 'x'.repeat(100), measured);
+  expect(sets()).toMatchObject({ 'a.mp4': 'house', 'c.mp4': null, 'd.mp4': 'x'.repeat(80) });
+});
+test('a set is removed whole; the rest stays', async () => {
+  await addToLibrary([inFolder('house/a.mp4'), inFolder('house/b.mp4'), inFolder('rap/c.mp4'), new File(['d'], 'd.mp4', { type: 'video/mp4' })], undefined, measured);
+  await removeSet('house');
+  expect(sets()).toEqual({ 'c.mp4': 'rap', 'd.mp4': null });
+});
+test('shuffle: another set chosen mid-set brings the next change at the next bar line, from that set; with the set gone, from every video', async () => {
+  const { c, hear } = await shuffling(['a.mp4', 'b.mp4']);   // every 4 bars: a line every 8 s
+  await addToLibrary(['h1.mp4', 'h2.mp4'].map((n) => new File([n], n, { type: 'video/mp4' })), 'house', measured);
+  hear(2.1);
+  setShuffleSet('house');
+  expect(store.get().live?.shuffleSet).toBe('house');
+  hear(2.2);                                                  // beat 4.4: the next bar line is beat 8, at 4 s
+  await vi.waitFor(() => expect(c.at).toHaveLength(1));
+  expect(['h1.mp4', 'h2.mp4']).toContain(c.opened[0]);
+  hear(3.9);
+  expect(media.clip).toBeNull();
+  hear(4.1);
+  expect(media.clip?.file.name).toBe(c.opened[0]);            // not 8 s on
+  hear(6.1);                                                  // then on the 4-bar lines again, from the set
+  await vi.waitFor(() => expect(c.at).toHaveLength(2));
+  hear(8.1);
+  expect(media.clip?.file.name).toBe(['h1.mp4', 'h2.mp4'].find((n) => n !== c.opened[0]));
+  await removeSet('house');
+  hear(14.1);
+  await vi.waitFor(() => expect(c.at).toHaveLength(3));
+  expect(['a.mp4', 'b.mp4']).toContain(c.opened[2]);
+});
+test("shuffle's set is the page session's, as its bar count is", async () => {
+  setShuffleSet('house');
+  const { open } = granted();
+  await startLive('mic', open);
+  expect(store.get().live).toEqual({ input: 'mic', shuffle: 0, shuffleSet: 'house' });
+  setShuffleSet(null);
+  expect(store.get().live?.shuffleSet).toBeNull();
+});
+test("a lamp is lit while its band's newest hit is under 0.12 s old", () => {
+  expect(lampLit([], 5)).toBe(false);
+  expect(lampLit([1, 4.9], 5)).toBe(true);
+  expect(lampLit([4.875], 5)).toBe(false);    // 0.125 s old
+  expect(lampLit([5], 5)).toBe(true);
+  expect(lampLit([4.75, 2], 5)).toBe(false);  // only the newest counts
+});
+test('no sound: under 0.005, or none coming in, for 5 s on end from the start is said once a stretch, and cleared when sound comes back', () => {
+  // frames every quarter second on the page's clock, to `end` s: the level and the seconds heard at each
+  const said = (end: number, level: (t: number) => number, heard: (t: number) => number = (t) => t) => {
+    let q = quietFrom(0);
+    const out: [number, string][] = [];
+    for (let k = 1; k <= end * 4; k++) {
+      const t = k / 4, r = watchQuiet(q, t, level(t), heard(t));
+      q = r.q;
+      if (r.say) out.push([t, r.say]);
+    }
+    return out;
+  };
+  // silent from the start to 12 s, sound to 15 s, silent again
+  expect(said(25, (t) => (t >= 12 && t < 15 ? 0.2 : 0.001))).toEqual([[5, 'quiet'], [12, 'back'], [19.75, 'quiet']]);
+  expect(said(25, () => 0.2)).toEqual([]);
+  expect(said(25, (t) => (t % 4 < 3 ? 0.001 : 0.3))).toEqual([]);   // quiet stretches under 5 s
+  // loud, but no sound coming in from 10 s to 18 s (the level stands where it was)
+  expect(said(25, () => 0.3, (t) => (t < 10 ? t : t < 18 ? 10 : t - 8))).toEqual([[15.25, 'quiet'], [18.25, 'back']]);
+});
+test('the New dialog shows the templates for live after the others, under their own heading', () => {
+  const html = renderToStaticMarkup(createElement(StartDialog, { ref: { current: null }, onClose: () => {} }));
+  const live = TEMPLATES.filter((t) => t.id.startsWith('live-'));
+  expect(live.length).toBeGreaterThan(0);
+  const heading = html.indexOf('>for live<');
+  expect(heading).toBeGreaterThan(0);
+  for (const t of TEMPLATES) expect(html.indexOf(`<span>${t.name}</span>`) > heading, t.id).toBe(t.id.startsWith('live-'));
 });

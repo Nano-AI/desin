@@ -95,6 +95,9 @@ export const LIVE = {
   stop: 'stop', stopHint: 'Stop listening.',
   shuffle: 'shuffle', shuffleHint: 'Change to another video from the library every few bars.',
   bars: 'bars', every: (n: number) => `every ${n} bars`, barsHint: 'How many bars each video shows for.',
+  all: 'all', sets: 'videos from', setHint: 'Which videos shuffle draws from: all of them, or one set from the library.',
+  lamps: 'kick, snare and hat', lampsLabel: 'kick, snare and hat lamps, each flashing on a hit heard',
+  quiet: 'no sound is arriving: check the input and its volume',
   refused: { mic: 'the microphone was not allowed', tab: 'sharing was not allowed' },
   missing: 'no microphone was found',
   silent: 'that share has no sound: share again and tick its sound',
@@ -103,8 +106,12 @@ export const LIVE = {
   full: 'Show only the result, on the whole screen. F does the same; Esc leaves.',
 };
 
-// the library drawer's Add folder
-export const ADD_FOLDER_HINT = 'Keep every video, picture and song in a folder, and in the folders inside it.';
+// the library drawer's Add folder, which keeps what it adds in a set named after the folder, and a set's remove button
+export const ADD_FOLDER_HINT = 'Keep every video, picture and song in a folder, and in the folders inside it, as a set.';
+export const REMOVE_SET = (name: string): string => `remove the set ${name}`;
+
+// the New dialog's heading over the templates made for live
+export const FOR_LIVE = 'for live';
 
 // The desktop app's project folders: the start screen's words, why a new project cannot have a name (said under the
 // name box), and in the message line the files a project opened could not find, a project the disk refused, and the

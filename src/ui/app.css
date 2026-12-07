@@ -86,6 +86,15 @@ button:active:not(:disabled) { scale: .97; }
 .top .live-menu [aria-pressed=true] { color: var(--number); text-decoration: underline; text-underline-offset: 4px; }
 .live-menu .bars { display: flex; padding: 0 6px; }
 .top .live-menu .bars button { flex: 1; width: auto; justify-content: center; padding: 0; font-variant-numeric: tabular-nums; }
+/* the sets shuffle can draw from, one a row under a rule; a long name cut short */
+.live-menu .sets { border-top: 1px solid var(--line); margin-top: 4px; padding-top: 4px; }
+.top .live-menu .sets button { display: block; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+/* kick, snare and hat: dots quiet in the line's grey, lit in the music pink, white and grey on a hit */
+.lamps { display: flex; gap: 4px; }
+.lamp { width: 6px; height: 6px; border-radius: 50%; background: var(--line); }
+.lamp.kick.on { background: var(--number); }
+.lamp.snare.on { background: var(--text); }
+.lamp.hat.on { background: var(--text-2); }
 
 /* Floating layers, over the canvas or the page: the canvas tools, the add menu's hub, the start dialog and the library
    drawer. They are the only things with a shadow; asked for less transparency, they are solid. */
@@ -282,6 +291,10 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 .library .used { color: var(--text); }
 .library li button { flex: none; height: 28px; padding: 0 10px; }
 .library li .remove { width: 28px; padding: 0; color: var(--text-2); }
+/* a set: its name over its items, the button that removes it at the heading's end */
+.library .set { display: flex; flex-direction: column; gap: 2px; }
+.library .set h3 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.library .set h3 .remove { flex: none; width: 28px; height: 28px; padding: 0; color: var(--text-2); }
 
 /* the panel: the selected node's name and what it does, then a picture input or a slider per row; with nothing
    selected, how to begin */
@@ -368,6 +381,8 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border: 0; bord
 dialog::backdrop { background: rgb(0 0 0 / .5); }
 .start > div { display: flex; flex-direction: column; gap: 16px; padding: 20px; }
 .start h2 { margin: 0; font-size: 15px; font-weight: normal; }
+/* the heading over the templates for live */
+.start h3 { margin: 0; font-size: 12px; font-weight: normal; color: var(--text-2); }
 .templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
 .templates button { flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 4px; padding: 12px; text-align: left;
   background: var(--raised); }
