@@ -78,7 +78,8 @@ button:active:not(:disabled) { scale: .97; }
 .listening { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .listening .level { width: 32px; height: 2px; background: var(--line); }
 .listening .level span { display: block; height: 100%; background: var(--text); transform: scaleX(0); transform-origin: 0 0; }
-.live-menu { position: fixed; inset: auto; margin: 0; padding: 4px 0; min-width: 140px; }
+/* scrolls inside the window when the sets are many, so stop and keyboard focus stay on screen */
+.live-menu { position: fixed; inset: auto; margin: 0; padding: 4px 0; min-width: 140px; max-height: calc(100vh - 64px); overflow-y: auto; }
 .top .live-menu button { width: 100%; height: 28px; justify-content: flex-start; padding: 0 12px; border: 0; border-radius: 0; background: none; }
 .top .live-menu button:hover { outline: 1px solid var(--text-2); outline-offset: -1px; }
 .top .live-menu button:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
