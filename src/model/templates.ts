@@ -3,9 +3,12 @@ import { parseProject } from './file';
 import { tidy } from './layout';
 import type { NodeId, NumberType, PictureType, Project } from './types';
 import backdrop from '../../docs/samples/live-backdrop.desin.json?raw';
+import house from '../../docs/samples/live-house.desin.json?raw';
+import hyperpop from '../../docs/samples/live-hyperpop.desin.json?raw';
 import night from '../../docs/samples/live-night.desin.json?raw';
 import print from '../../docs/samples/live-print.desin.json?raw';
 import rain from '../../docs/samples/live-rain.desin.json?raw';
+import techno from '../../docs/samples/live-techno.desin.json?raw';
 
 // a starting point: a graph with no media named
 export interface Template { id: string; name: string; hint: string; build(): Project }
@@ -62,4 +65,7 @@ export const TEMPLATES: Template[] = [
   sample('live-night', 'Live night', 'For Live: dark, and hard on the drums.', night),
   sample('live-rain', 'Live rain', 'For Live: quiet faded tape that breathes.', rain),
   sample('live-print', 'Live print', 'For Live: a wall of text and print looks.', print),
+  sample('live-hyperpop', 'Live hyperpop', 'For Live: loud candy colour, a new look each bar.', hyperpop),
+  sample('live-house', 'Live house', 'For Live: a slow, turning kaleidoscope.', house),
+  sample('live-techno', 'Live techno', 'For Live: stark black and white, a shutter kick.', techno),
 ];

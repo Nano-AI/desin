@@ -13,7 +13,7 @@ function chain(p: Project): NodeType[] {
 }
 
 test('every template saves and opens unchanged, shows a picture, names no media, and keeps its cards apart', () => {
-  expect(TEMPLATES.map((t) => t.id)).toEqual(['empty', 'terminal', 'tape', 'print', 'neon', 'kaleido', 'live-backdrop', 'live-night', 'live-rain', 'live-print']);
+  expect(TEMPLATES.map((t) => t.id)).toEqual(['empty', 'terminal', 'tape', 'print', 'neon', 'kaleido', 'live-backdrop', 'live-night', 'live-rain', 'live-print', 'live-hyperpop', 'live-house', 'live-techno']);
   for (const t of TEMPLATES) {
     const p = t.build();
     expect(parseProject(serialise(p)), t.id).toEqual(p);
@@ -66,7 +66,7 @@ test('each template is the chain and the wiring it promises', () => {
 });
 
 test('the live templates: a sample graph with its frames, on a new project, with no move tied to the project\'s length', () => {
-  for (const id of ['live-backdrop', 'live-night', 'live-rain', 'live-print']) {
+  for (const id of ['live-backdrop', 'live-night', 'live-rain', 'live-print', 'live-hyperpop', 'live-house', 'live-techno']) {
     const p = TEMPLATES.find((t) => t.id === id)!.build();
     expect(Object.keys(p.nodes).length, id).toBeGreaterThan(10);
     expect(Object.keys(p.frames ?? {}).length, id).toBeGreaterThan(2);
